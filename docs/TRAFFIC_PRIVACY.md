@@ -55,13 +55,14 @@ Goal: **measurable** reduction of network-metadata exposure, protocol fingerprin
 - GPLv3 §11 only covers patents of *contributors*. Under §12, if a third-party patent licence imposes conditions that contradict the GPL (royalties, no sublicensing, field-of-use limits), the code **cannot be distributed** under GPLv3 at all. Distribution from GitHub reaches US users, where the patent applies; the missing EU family only reduces, not removes, the risk.
 - Options, in order: (1) ask Illinois OTM / UCCS for a **royalty-free, GPLv3-compatible licence covering all recipients**; (2) a design that clearly does not practise the claims, assessed by a patent attorney (e.g. RFC 8467 padding plus dummy queries **not** driven by a fixed send-interval/queue check) – CLUCKIFY's authors cannot judge this alone, and this is not legal advice; (3) do not implement.
 - Until one of these is settled, CLUCKDNS obfuscation stays **research only**.
+- **Decision (2026-12-17):** the patented method is **on hold**. It will not be implemented or reproduced (not even in a lab prototype) until patent rights and GPLv3 compatibility are clarified. The family appears to be US-only, but CLUCKIFY is distributed worldwide via GitHub, so that does not remove the issue.
 
 **Jimenez-Berenguel, Moure-Garrido, Campo, Garcia-Rubio – "DNS Privacy Leaking Mitigation and Energy Costs" (Sensors 26(20) 6577, Oct 2026, open access)** [PR]
 - Setup: one unrooted Pixel 8 Pro (Android 15), one mobile operator in Madrid; Do53, DoT, DoH, DoH/3, DoQ; Google, Cloudflare, Quad9, AdGuard (DoQ only Quad9/AdGuard); 100/300/500 dummy queries per 2 min, **burst vs. periodic**, 10 runs each; names from the Tranco list.
 - Results: Do53 fastest, DoT/DoH slowest, DoH/3 and DoQ in between; Quad9 and AdGuard slower than Google/Cloudflare (AdGuard minimum RTT ≈45–50 ms vs. 15–25 ms). **Sending dummy queries as one burst costs about half the power of spreading them periodically** (e.g. DoT ≈1400 → 700 mW peak average).
 - **Privacy effect not measured** in this paper – it refers to the authors' earlier DQF work (KL divergence). Burst vs. periodic is compared on energy only; whether a burst protects as well as periodic dummies against a timing classifier is not shown.
 - Limitations stated by the authors: single device, OS, operator and location; BatteryStats at 1 Hz (no per-query energy); wall-clock timer; some low statistical power; resolver ranking depends on vantage point. No bandwidth figures.
-- Code and data: github.com/perlab-uc3m/PowerConsumptionMeasurementsDNSqueries – **not reviewed** (could not be fetched; licence unknown).
+- Code: github.com/perlab-uc3m/PowerConsumptionMeasurementsDNSqueries – **checked by cloning (2026-12-17): MIT licence** (GPLv3-compatible). Contents: an Android/Kotlin benchmark app (Do53, DoT, DoH, DoH/3 via Cronet, DoQ), Tranco domain lists and helper scripts (pull results and TLS key logs from a device). **The measurement results themselves are not in the repository** – the app writes CSVs on the phone. Useful as a reference design for a CLUCKDNS latency/cost benchmark; the MIT licence covers this code only and grants **no rights to the separate patented obfuscation method**.
 - Relevance to CLUCKDNS (Windows desktop): energy matters mainly on laptops; the useful lesson is that **scheduling drives cost**, and that resolver choice changes latency more than protocol choice. Any CLUCKDNS experiment must measure privacy and cost together, since this paper and the patent each report only one side.
 
 ### 2.2 Encrypted Client Hello (RFC 9849, Standards Track, March 2026)
@@ -92,6 +93,15 @@ Goal: **measurable** reduction of network-metadata exposure, protocol fingerprin
   - Practical issue: a network-layer defence does not know when a page load ends → "soft stop" after ~1 s without real packets, plus signalling between client and proxy.
   - The bridge must be trusted (it sees the defended traffic); the authors note it could itself be the attacker.
   - **Reading together with PoPETs 2026:** WFDefProxy's attacks trained for 30 epochs; with unlimited training (PoPETs 2026) FRONT-style padding-only defences no longer helped (≈96 % accuracy). Only regularising/blocking defences such as Tamaraw held up in both studies – at roughly +130–180 % data.
+
+- **Adaptive Tamaraw** (Khajavi & Wang, *"Lightening the Load: A Cluster-Based Framework for a Lower-Overhead, Provable Website Fingerprinting Defense"*, NDSS 2026) [PR]:
+  - Idea: start every page load with global Tamaraw rates; once an early classifier recognises the trace's **anonymity set** (sites clustered offline with k-anonymity / l-diversity), switch to that set's lighter rates. Keeps an information-theoretic (average-case) bound.
+  - Threat model: local passive observer between client and Tor guard. Deployment: proposed as a pluggable transport in WFDefProxy / Tor Browser → like Tamaraw it needs a **cooperating endpoint** that pads and paces the other direction (the paper does not discuss a VPN setting).
+  - Evaluation: **trace-based, not a live deployment**; closed world only (Sirinam 95 sites, AWF 100 sites; onion-service traces for generalisation); kFP, Tik-Tok, RF, LASERBEAK retrained on defended traces. **No open-world results.**
+  - Overhead (L=1000, k=2): Sirinam bandwidth 258 % → 223 %, time 199 % → 135 %; AWF 182 %/207 % → 145 %/154 %. Out-of-training sites gain only ~2–7 points. Still far more expensive than anything a typical user would accept as an always-on feature.
+  - Security: bound ≈41–43 % at k=7, L=100 (RF reaches 38–40 %); lower in a high-privacy mode at higher cost. Limitations stated by the authors: average-case bound, not per trace; **the switch itself leaks the anonymity set**; ~10 % of traces never switch and ~9 % switch to the wrong set; savings shrink as k grows; only Tamaraw instantiated.
+  - Code: github.com/khashayarkhaj/Adaptive-Tamaraw – Python research code for offline trace experiments; **no licence file** (checked by cloning), so it is all-rights-reserved by default and cannot be reused in CLUCKIFY.
+  - Relevance: confirms that provable WF defences remain heavy (>100 % bandwidth and time) and need a cooperating server; nothing CLUCKIFY can ship client-side.
 
 **Key consequence:** padding/cover traffic only works **inside an encrypted tunnel whose other end cooperates** (drops dummy packets, pads its own direction). A client-only proxy that sends extra bytes to a normal website does not hide the site's response pattern and may break connections.
 
@@ -132,7 +142,15 @@ Goal: **measurable** reduction of network-metadata exposure, protocol fingerprin
 
 Wording rules: never "invisible", "undetectable", "DPI-proof", "anonymous". Always name the observer the measure helps against and what stays visible.
 
-## 7. Proposed next steps (after LEARNING / 0.3 service work)
+## 7. Decisions and next steps
+
+**Decisions (2026-12-17):**
+- Traffic-obfuscation research must **not delay** the security roadmap (WFP enforcement, anti-bypass, CLUCKROUTE, PQ verification).
+- Experimental obfuscation stays **separate from production security features** (own module, off by default, audit level *research-stage*) until effectiveness is measured and licensing is clear.
+- The patented DNS obfuscation method (US 12,375,501) is on hold; no reproduction.
+- Preferred path for website-fingerprinting protection: **optional integration with existing, audited defences** (e.g. a VPN providing Maybenot/DAITA), reported honestly as *provided by a third party – unknown effectiveness to CLUCKIFY*.
+
+Earlier notes:
 1. Audit text: show "DoH query padding: verified (128-byte blocks)" and "response padding: not checked" honestly.
 2. **Patent first:** settle US 12,375,501 (licence or attorney-reviewed non-infringing design) before any CLUCKDNS obfuscation code. Then lab-measure privacy (multi-class *and* binary attacker) together with page-load latency and bandwidth (expect ≈11–14× DNS traffic, ≈170–210 KB per page). Only after that could a **client-only "CLUCKDNS obfuscation" mode** (opt-in, research-stage in the audit) be considered.
 3. **Conclusion so far:** a client-only CLUCKIFY feature cannot provide website-fingerprinting protection, and padding-only would be marketing, not protection. Realistic options are (a) detect/report a VPN that provides such defences (as *unknown effectiveness* – not measurable by CLUCKIFY) and (b) only if ever justified, an own tunnel with blocking defences, accepting roughly +100 % bandwidth and +70 % delay.

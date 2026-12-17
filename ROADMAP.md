@@ -56,8 +56,17 @@
 - Research and prototype: WinDivert (signed, LGPL-3.0) vs. own WFP connect-redirect callout driver; child processes, existing connections, UDP, IPv6, loop exclusion of CLUCKIFY itself
 - "Route this program through endpoint X" from the network task manager – aims to replace Proxifier
 
+## Priorities (decided 2026-12-17)
+1. **0.3 – WFP application firewall and system-wide enforcement** (with the recovery policies) and **anti-bypass** (direct DNS/DoT, QUIC, IPv6, unproxied apps).
+2. **0.4 – CLUCKROUTE**, aiming to replace Proxifier.
+3. **Post-quantum TLS verification and crypto agility** for CLUCKDNS (audit handshake, Standard / Prefer / Require-PQ).
+4. Research: **ODoH**, **ECH and browser integration (CLUCKCOMPANION)**, optional integration with existing traffic-analysis defences (Maybenot/DAITA via the VPN).
+5. Experimental traffic obfuscation: separate, research-only, never mixed into production protection; the patented DNS method is on hold.
+
+Core rule: **documented protection, measurable effectiveness, open standards, no telemetry, no false promises.**
+
 ## Research tracks (no code yet)
-- **CLUCKOBSCURA** – traffic-analysis protection: [docs/TRAFFIC_PRIVACY.md](docs/TRAFFIC_PRIVACY.md). Padding/cover traffic needs a cooperating tunnel endpoint; only lab-measured results (classifier accuracy against adaptive attackers + overhead) may be claimed.
+- **CLUCKOBSCURA** – traffic-analysis protection: [docs/TRAFFIC_PRIVACY.md](docs/TRAFFIC_PRIVACY.md). Website-fingerprinting defences that work (Tamaraw, Adaptive Tamaraw, ephemeral blocking) need a cooperating endpoint and cost roughly +100–250 % bandwidth; padding-only fails against adaptively trained attackers. The only client-side candidate (DNS obfuscation) is patented (US 12,375,501) and on hold. Only lab-measured results may ever be claimed.
 - **CLUCKQUANTUM** – post-quantum crypto: [docs/POST_QUANTUM.md](docs/POST_QUANTUM.md). CLUCKDNS already *offers* X25519MLKEM768 (Go 1.24 default); next: audit handshake to *verify* resolver support, and Standard / Prefer / Require-PQ policies for DNS.
 
 ## Long-term

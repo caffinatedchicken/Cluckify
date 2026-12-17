@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## Decisions 2026-12-17 – priorities and obfuscation research
+
+- Priorities set (see ROADMAP): WFP enforcement + anti-bypass → CLUCKROUTE → PQ verification → ODoH / ECH / browser / Maybenot-DAITA integration. Obfuscation research must not delay these.
+- Patented DNS obfuscation (US 12,375,501) on hold – no implementation or reproduction until licensing/GPLv3 is clarified.
+- Reviewed: NDSS 2026 Adaptive Tamaraw (trace-based, closed world, still >100 % bandwidth/time, cooperating endpoint, code without licence); perlab-uc3m benchmark repo (MIT, Android app – results not included).
+- New architecture decision AD-14: experimental obfuscation separated from production features.
+
 ## Research added after 0.2.5 – CLUCKOBSCURA and CLUCKQUANTUM
 
 - docs/TRAFFIC_PRIVACY.md: what observers see today, RFC 8467/9230/9849, Maybenot/DAITA, ephemeral defences, WFDefProxy, VPN fingerprinting; client-only vs. cooperating endpoint; verification plan and audit levels (verified / simulated / research-stage / unsupported / unknown effectiveness). PoPETs 2026 and WFDefProxy full texts read (supplied by the user); C&S 2022 DNS defence paper: abstract and introduction read – the only client-only measure found (padding + decoy queries + delays, accuracy >95 % → 7–9 %); overhead figures now from US patent 12,375,501 (totals inconsistent – baseline apparently subtracted twice); patent blocks implementation until licensing is settled; Sensors 2026 energy study added.
