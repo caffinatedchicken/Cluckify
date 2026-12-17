@@ -375,3 +375,40 @@ func Route(st proxy.Settings) string {
 type errUnknownProfile string
 
 func (e errUnknownProfile) Error() string { return "unknown profile " + string(e) }
+
+// Snapshot is a consistent view of one endpoint for self-tests (CLUCKAUDIT).
+type Snapshot struct {
+	Endpoint config.Endpoint
+	Settings proxy.Settings
+	Rules    *rules.Engine
+	Running  bool
+	Addr     string // actual listening address when running
+	Lists    []rules.List
+	Missing  int
+}
+
+// Snapshots returns one snapshot per endpoint, in configuration order.
+func (g *Gateway) Snapshots() []Snapshot {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []Snapshot
+	for _, id := range g.order {
+		in := g.inst[id]
+		if in == nil {
+			continue
+		}
+		s := Snapshot{Endpoint: in.ep, Settings: in.srv.Settings(), Rules: in.srv.Rules(), Running: in.srv.Running()}
+		if a := in.srv.Addrs(); len(a) > 0 {
+			s.Addr = a[0]
+		}
+		if s.Rules != nil {
+			s.Lists = s.Rules.Lists()
+		}
+		s.Missing = g.listInfo[in.ep.Profile][1]
+		out = append(out, s)
+	}
+	return out
+}
+
+// Lookup returns the process lookup used by the endpoints.
+func (g *Gateway) ProcessLookup() proxy.ProcessLookup { return g.Lookup }

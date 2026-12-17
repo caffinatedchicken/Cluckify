@@ -43,7 +43,8 @@
 | T16 | DoH bootstrap lookup leaks | Reveal resolver use via plaintext DNS | ✅ 0.2: presets carry bootstrap IPs; custom URLs (no bootstrap) resolve the resolver's own name via Windows once per connection | Custom URL without IP |
 | T17 | External diagnostic service | Learn the user's IP / usage | External tests off by default, named before running, never automatic | User-initiated tests reveal the IP to that service |
 | T18 | Another local user or app using a higher-privacy endpoint | Abuse a VPN-only route | Optional per-endpoint SOCKS5 auth and allowed-app list | Same-user malware |
-| T19 | False sense of security | User believes all traffic is protected | CLUCKAUDIT separates *Verified* / *Assumed* / *Not protected*; protection layer named on every indicator | Users ignoring warnings |
+| T19 | False sense of security | User believes all traffic is protected | ✅ 0.2: CLUCKAUDIT separates *Verified* / *Assumed* / *Not protected* / *Failed* using live tests and simulations; protection layer named on every indicator | Users ignoring warnings |
+| T21 | Proxy loop (e.g. Proxifier redirecting CLUCKIFY into itself) | Resource exhaustion, system freeze | ✅ 0.2: connections from CLUCKIFY's own PID are refused and reported; documented Proxifier rule | Loops via other tools that hide the PID |
 | T20 | Anti-DPI features | Legal exposure, broken connections | Research only; never default; legal warning if ever offered | — |
 
 ## Explicit non-goals (0.1)

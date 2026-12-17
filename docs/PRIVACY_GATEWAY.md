@@ -2,7 +2,7 @@
 
 _Status: planning document · added 2026-12-17 · extends the original project vision_
 
-**Progress:** multiple endpoints ✅ (0.2.0-alpha.1) · CLUCKDNS DoH ✅ (0.2.0-alpha.2) · CLUCKFILTER v1 ✅ (0.2.0-alpha.3) · CLUCKAUDIT v1 ⏳ next
+**Progress:** multiple endpoints ✅ (0.2.0-alpha.1) · CLUCKDNS DoH ✅ (0.2.0-alpha.2) · CLUCKFILTER v1 ✅ (0.2.0-alpha.3) · CLUCKAUDIT v1 ✅ (0.2.0-alpha.4)
 
 This document turns the "Privacy Gateway" feature brief into a staged, verifiable plan. **Nothing described here is implemented yet** unless it is marked ✅ (already shipped in 0.1). The rule from the brief applies everywhere: *never report protection as active unless the enforcement mechanism is operational.*
 

@@ -1,6 +1,20 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.3_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.4_
+
+## First real-Windows test (user report, 2026-12-17)
+
+- ✅ Blocklists, Proxifier → CLUCKIFY and Chrome through it work.
+- ⚠ The PC froze once and needed a hard reset; cause unknown. Most plausible contributor: **Proxifier redirecting CLUCKIFY's own outbound connections back into CLUCKIFY** (a proxy loop that multiplies connections). CLUCKIFY itself is user-mode only and installs no drivers. Mitigation shipped in alpha.4 (loop protection) + documented Proxifier rule `Cluckify.exe → Direct`.
+
+## 0.2.0-alpha.4 – CLUCKAUDIT v1 + loop protection (checkpoint 4)
+
+- [x] **Proxy loop protection**: a client connection owned by CLUCKIFY's own process is refused (reason tells the user to add the Proxifier rule), with a rate-limited notification.
+- [x] `internal/audit`: per-endpoint live self-tests reporting **Verified / Assumed / Not protected / Failed / Info** – exposure (loopback), SOCKS5 + HTTP answer, end-to-end relay, direct-connection refusal, upstream reachability, **simulated dead upstream** (fail-closed), adapter binding, kill switch state + **simulated adapter drop**, DNS (Windows / DoH / remote) with optional test query and **simulated DNS failure** (fail-closed), blocklist sample check (side-effect-free `Peek`), missing lists, allowlist mode; global: proxy loops seen, apps bypassing the proxy, TLS statement.
+- [x] Simulations use throw-away proxy instances on 127.0.0.1 – the audit never changes configuration or running endpoints (tested).
+- [x] UI: new *Self-test* page (run in background, optional DNS test query, colour-coded results, summary line).
+- [x] Tests: 51 passing (`-race`).
+- [ ] Audit check names/details are English only in this alpha (levels and UI are translated).
 
 ## 0.2.0-alpha.3 – CLUCKFILTER v1 (checkpoint 3)
 
@@ -70,5 +84,5 @@ _Last updated: 2026-12-17 · version 0.2.0-alpha.3_
 
 1. Run `dist/Cluckify.exe` on Windows 11, configure Firefox with SOCKS5 `127.0.0.1:3686` + "Proxy DNS", browse, block a host from *Connections*, and confirm the block, the notification and the System monitor marking.
 2. Fix any UI issues found, then add a GitHub Actions workflow (`go test ./...` + `./build.sh` + checksum) and tag `v0.1.1`.
-3. Continue 0.2: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → ~~CLUCKFILTER v1~~ (alpha.3) → **CLUCKAUDIT v1** (next: local self-tests per endpoint reporting Verified / Assumed / Not protected). Then 0.2.0 final after a Windows test round.
+3. 0.2 feature-complete: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → ~~CLUCKFILTER v1~~ (alpha.3) → ~~CLUCKAUDIT v1~~ (alpha.4). **Next: Windows test round** (UI on 100–200 % DPI, DoH against real resolvers, list downloads, Proxifier with the Direct rule, long-running stability), fix findings, then tag **0.2.0**.
 4. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.

@@ -47,6 +47,7 @@ const (
 	pgEndpoints
 	pgConn
 	pgSys
+	pgAudit
 	pgRules
 	pgLists
 	pgProxy
@@ -182,6 +183,7 @@ type App struct {
 
 	ep                                                        endpointPage
 	lp                                                        listsPage
+	au                                                        auditPage
 	statuses                                                  []gateway.Status
 	rulesProfLbl, rulesProf                                   HWND
 	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
@@ -456,7 +458,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.rules", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -525,6 +527,10 @@ func (a *App) build() {
 			}
 			return ""
 		})
+
+	// Self-test
+	a.building = pgAudit
+	a.buildAudit()
 
 	// Rules
 	a.building = pgRules
@@ -675,7 +681,7 @@ func (a *App) layout() {
 
 	move(a.sidebar[0], S(20), S(18), side-S(30), S(32))
 	for i, h := range a.nav {
-		move(h, S(10), S(70)+i*S(42), side-S(20), S(36))
+		move(h, S(10), S(64)+i*S(40), side-S(20), S(35))
 	}
 	move(a.btnToggle, S(10), H-S(56), side-S(20), S(40))
 
@@ -822,6 +828,8 @@ func (a *App) layout() {
 		a.layoutEndpoints(x0, y, cw, ch)
 	case pgLists:
 		a.layoutLists(x0, y, cw, ch)
+	case pgAudit:
+		a.layoutAudit(x0, y, cw, ch)
 	case pgNet:
 		move(a.netNote, x0, y, cw-S(140), S(40))
 		move(a.netRefresh, x0+cw-S(120), y, S(120), S(30))
@@ -1039,7 +1047,7 @@ func wndProc(hwnd HWND, msg uint32, wp, lp uintptr) (ret uintptr) {
 		return 0
 	case WM_GETMINMAXINFO:
 		mm := (*[10]int32)(unsafe.Pointer(lp))
-		mm[6], mm[7] = int32(a.S(1000)), int32(a.S(640))
+		mm[6], mm[7] = int32(a.S(1000)), int32(a.S(660))
 		return 0
 	case WM_ERASEBKGND:
 		var rc RECT
@@ -1876,6 +1884,7 @@ func (a *App) tick() {
 	}
 
 	a.pollLists()
+	a.pollAudit()
 	if a.page == pgLists && a.ticks%5 == 0 {
 		pInvalidateRect.Call(a.lp.list.h, 0, 0)
 	}

@@ -229,6 +229,37 @@ func (e *Engine) SetLists(ls []List) {
 	e.mu.Unlock()
 }
 
+// Lists returns a copy of the attached blocklists.
+func (e *Engine) Lists() []List {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return append([]List(nil), e.lists...)
+}
+
+// Peek evaluates a request without counting hits (used by self-tests).
+func (e *Engine) Peek(req Request) Decision {
+	now := e.nowFn()
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for i := range e.rules {
+		r := &e.rules[i]
+		if r.matches(req, now) {
+			return Decision{Action: r.Action, RuleID: r.ID, Reason: describe(r)}
+		}
+	}
+	if net.ParseIP(strings.Trim(req.Host, "[]")) == nil {
+		for _, l := range e.lists {
+			if l.M != nil && l.M.Match(req.Host) {
+				return Decision{Action: Block, RuleID: "list:" + l.ID, Reason: "blocklist: " + l.Name}
+			}
+		}
+	}
+	if e.def == Block {
+		return Decision{Action: Block, Reason: "default policy: deny"}
+	}
+	return Decision{Action: Allow, Reason: "default policy: allow"}
+}
+
 // ListCount returns how many blocklists are attached.
 func (e *Engine) ListCount() int {
 	e.mu.RLock()

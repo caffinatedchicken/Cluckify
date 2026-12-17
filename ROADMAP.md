@@ -18,7 +18,8 @@
 - ✅ (alpha.1) Profiles: duplicate; per-profile rules, upstream, adapter, kill switch, fail-closed policy, log level; "direct connections allowed?" switch
 - ✅ (alpha.2) **CLUCKDNS**: DoH resolver per endpoint with cache, fail-closed (no silent fallback to Windows DNS), DNS through the bound adapter, remote DNS via upstream, verified presets (Quad9, Cloudflare, AdGuard, Control D) + custom
 - ✅ (alpha.3) **CLUCKFILTER v1**: blocklists (hosts / domain / adblock-domain), wildcard + subdomain matching, de-dup, per-profile selection, own rules override lists, manual update with validation, SHA-256, 3 versions + rollback
-- **CLUCKAUDIT v1**: local tests only, reporting *Verified* / *Assumed* / *Not protected*
+- ✅ (alpha.4) **CLUCKAUDIT v1**: local live tests and simulations, reporting *Verified* / *Assumed* / *Not protected* / *Failed*
+- ✅ (alpha.4) Proxy loop protection (e.g. Proxifier redirecting CLUCKIFY into itself)
 - Optional SOCKS5 username/password on the listener, SOCKS5 UDP ASSOCIATE
 - Rule editing in place, rule search, wildcard app paths
 - Optional "run at sign-in" (per-user Run key, opt-in)

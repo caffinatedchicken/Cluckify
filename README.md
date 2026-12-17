@@ -18,7 +18,7 @@ One small portable `.exe`, no installer, no drivers, no administrator rights, no
 | **CLUCKMONITOR** | ✅ working | Live list of proxied connections (app, PID, destination, route, bytes, duration, status), one-click block/allow, plus a read-only **system-wide** view that clearly marks connections that bypass the proxy as *not protected*. Optional on-disk logs with retention and a privacy mode. |
 | **CLUCKDNS** | ✅ new in 0.2 (alpha) | Encrypted DNS (DoH) per endpoint, fail-closed, with verified presets (Quad9, Cloudflare, AdGuard, Control D) or a custom URL; bootstrap IPs avoid plaintext lookups. |
 | **CLUCKFILTER** | ✅ new in 0.2 (alpha) | Blocklists per profile (HaGeZi, StevenBlack or your own URL/file), subdomain matching, own rules override lists, downloads only on click, SHA-256 + 3 versions with rollback. |
-| **CLUCKAUDIT** | 🗺️ next (0.2) | Diagnostics that separate *verified* from *assumed* protection. |
+| **CLUCKAUDIT** | ✅ new in 0.2 (alpha) | Self-test page: live tests and simulations per endpoint (relay, fail-closed upstream/DNS, kill-switch drop, blocklists, exposure) reported as *verified*, *assumed*, *not protected* or *failed*. |
 | **CLUCKCOMPANION** | 🗺️ long-term | Optional browser extension for what a proxy cannot see inside HTTPS (tracking parameters, WebRTC, status). |
 | **CLUCKBOX** | 🗺️ planned | Application isolation. Research only – see [ROADMAP.md](ROADMAP.md). |
 
@@ -32,10 +32,11 @@ UI: native Win32 (no web framework, no runtime), dark and light theme, system tr
 3. Point an application at it, for example:
    - **Firefox:** Settings → Network Settings → Manual proxy → *SOCKS Host* `127.0.0.1`, Port `3686`, SOCKS v5, and tick *Proxy DNS when using SOCKS v5*.
    - **Chrome/Edge:** start with `--proxy-server="socks5://127.0.0.1:3686"`.
-   - **Proxifier:** add proxy `127.0.0.1:3686`, type SOCKS5 (or HTTPS).
+   - **Proxifier:** add proxy `127.0.0.1:3686`, type SOCKS5 (or HTTPS). **Important:** add a rule `Cluckify.exe → Direct` (first in the list), otherwise Proxifier sends CLUCKIFY's own connections back into CLUCKIFY (a loop). CLUCKIFY refuses such loops and tells you, but the rule avoids them entirely.
    - **curl:** `curl -x socks5h://127.0.0.1:3686 https://example.com`
 4. Watch connections appear under **Connections**; select one and press *Block host*.
-5. Want different protection for different apps? Open **Endpoints → New endpoint** (gets the next free port, e.g. `127.0.0.1:3687`, with its own profile), adjust that profile under **Profiles**, and point the other app at the new port.
+5. Open **Self-test** and click *Run self-test* to see what is verified, assumed or not protected.
+6. Want different protection for different apps? Open **Endpoints → New endpoint** (gets the next free port, e.g. `127.0.0.1:3687`, with its own profile), adjust that profile under **Profiles**, and point the other app at the new port.
 
 Settings live in `%APPDATA%\Cluckify\config.json`. Upstream passwords are encrypted with Windows DPAPI for your user account. Delete the folder to reset everything.
 

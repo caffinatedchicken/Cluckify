@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +75,12 @@ type Server struct {
 	Mon     *monitor.Monitor
 	Lookup  ProcessLookup
 	Adapter AdapterCheck
+	// SelfPID is CLUCKIFY's own process id. A client connection owned by it
+	// means a proxy loop (e.g. Proxifier redirecting CLUCKIFY's outbound
+	// traffic back into CLUCKIFY) and is refused.
+	SelfPID int
+
+	lastLoopEvent atomic.Int64
 
 	settings atomic.Pointer[Settings]
 	rules    atomic.Pointer[rules.Engine]
@@ -88,7 +95,7 @@ type Server struct {
 
 // New creates a server. Call Start to begin listening.
 func New(mon *monitor.Monitor, eng *rules.Engine) *Server {
-	s := &Server{Mon: mon, Adapter: netinfo.Status, sem: make(chan struct{}, maxConns)}
+	s := &Server{Mon: mon, Adapter: netinfo.Status, SelfPID: os.Getpid(), sem: make(chan struct{}, maxConns)}
 	s.settings.Store(&Settings{})
 	s.SetRules(eng)
 	return s
@@ -300,7 +307,29 @@ func (s *Server) begin(c net.Conn, proto, host string, port int) *monitor.Conn {
 }
 
 // authorize applies kill switch and rules. Returns a non-empty reason if blocked.
+// ReasonLoop is the block reason for proxy loops.
+const ReasonLoop = "proxy loop: CLUCKIFY's own connection came back into CLUCKIFY – add a Proxifier rule 'Cluckify.exe → Direct'"
+
+// auditTargets are local addresses CLUCKAUDIT may connect to through an
+// endpoint from CLUCKIFY's own process without being treated as a loop.
+var auditTargets sync.Map
+
+// AllowAuditTarget registers a self-test destination; the returned func removes it.
+func AllowAuditTarget(hostport string) func() {
+	auditTargets.Store(hostport, true)
+	return func() { auditTargets.Delete(hostport) }
+}
+
 func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
+	if mc.PID != 0 && mc.PID == s.SelfPID {
+		if _, ok := auditTargets.Load(net.JoinHostPort(mc.Host, strconv.Itoa(mc.Port))); !ok {
+			now := time.Now().Unix()
+			if last := s.lastLoopEvent.Load(); now-last >= 30 && s.lastLoopEvent.CompareAndSwap(last, now) {
+				s.Mon.Event(monitor.EventError, ReasonLoop)
+			}
+			return true, ReasonLoop
+		}
+	}
 	st := s.settings.Load()
 	if st.KillSwitch.Enabled {
 		if _, ok := s.Adapter(st.KillSwitch.Adapter); !ok {

@@ -200,3 +200,14 @@ func validDomain(d string) (string, bool, bool) {
 	}
 	return d, true, false
 }
+
+// Sample returns one listed domain (for self-tests), or "".
+func (s *Set) Sample() string {
+	if s == nil {
+		return ""
+	}
+	for d := range s.m {
+		return d
+	}
+	return ""
+}

@@ -361,3 +361,29 @@ func TestUpstreamIgnoresLocalResolver(t *testing.T) {
 		t.Fatal("local resolver was used although an upstream does remote DNS")
 	}
 }
+
+func TestProxyLoopIsRefused(t *testing.T) {
+	s, addr := startProxy(t, rules.Allow, nil)
+	_, _, port := origin(t)
+	s.SelfPID = 4242
+	s.Lookup = func(client, server net.Addr) (int, string) { return 4242, "Cluckify.exe" }
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != repNotAllowed {
+		t.Fatalf("loop not refused, rep=%d", rep)
+	}
+	waitFor(t, func() bool { return s.Mon.Stats().Blocked == 1 })
+	found := false
+	for _, e := range s.Mon.DrainEvents() {
+		if strings.Contains(e.Message, "proxy loop") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no loop event")
+	}
+	// A registered audit target is allowed from the own process.
+	undo := AllowAuditTarget(net.JoinHostPort("localhost", strconv.Itoa(port)))
+	defer undo()
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != 0 {
+		t.Fatalf("audit target refused, rep=%d", rep)
+	}
+}

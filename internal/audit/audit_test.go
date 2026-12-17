@@ -1,0 +1,159 @@
+package audit
+
+import (
+	"context"
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/filter"
+	"github.com/caffinatedchicken/Cluckify/internal/gateway"
+	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+)
+
+func freePort(t *testing.T) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := l.Addr().String()
+	l.Close()
+	return a
+}
+
+type lists map[string]*filter.Set
+
+func (l lists) Get(id string) *filter.Set { return l[id] }
+
+func find(rs []Result, endpointPrefix, check string) *Result {
+	for i := range rs {
+		if strings.HasPrefix(rs[i].Endpoint, endpointPrefix) && rs[i].Check == check {
+			return &rs[i]
+		}
+	}
+	return nil
+}
+
+func TestAuditDistinguishesVerifiedAssumedNotProtected(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	c.Endpoints[0].Name = "Open"
+	vpn := c.AddEndpoint("VPN")
+	vpn.Listen = freePort(t)
+	p := c.Profile(vpn.Profile)
+	p.DenyDirect = true
+	p.KillSwitch = config.KillSwitch{Enabled: true, Adapter: "definitely-not-an-adapter"}
+	up := c.AddEndpoint("Upstream")
+	up.Listen = freePort(t)
+	c.Profile(up.Profile).Upstream = config.Upstream{Type: "socks5", Address: c.Endpoints[0].Listen}
+	c.AddList("ads", config.BlockList{Name: "Ads", Enabled: true})
+	c.AddList("gone", config.BlockList{Name: "Gone", Enabled: true})
+	c.Profile("Default").Lists = []string{"ads", "gone"}
+	off := c.AddEndpoint("Off")
+	off.Listen = freePort(t)
+	off.Enabled = false
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	set, _, _ := filter.Parse(strings.NewReader("ads.test\n"))
+	g := gateway.New(monitor.New(100), nil)
+	g.Lists = lists{"ads": set}
+	g.Apply(c, true)
+	defer g.StopAll()
+
+	rs := Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
+	for _, r := range rs {
+		t.Logf("%-28s %-28s %-14s %s", r.Endpoint, r.Check, r.Level, r.Detail)
+	}
+	expect := []struct {
+		ep, check string
+		level     Level
+	}{
+		{"Open", "exposure", Verified},
+		{"Open", "SOCKS5", Verified},
+		{"Open", "HTTP", Verified},
+		{"Open", "relay", Verified},
+		{"Open", "kill switch", NotProtected},
+		{"Open", "DNS", NotProtected},
+		{"Open", "blocklist", Verified},
+		{"VPN", "direct internet", Verified},
+		{"VPN", "kill switch", Verified}, // tripped: adapter missing → blocking
+		{"VPN", "kill switch (simulated drop)", Verified},
+		{"Upstream", "upstream", Verified},
+		{"Upstream", "fail-closed (upstream)", Verified},
+		{"Upstream", "DNS", Assumed},
+		{"Off", "status", Info},
+		{"—", "proxy loop", Verified},
+		{"—", "TLS", Verified},
+	}
+	for _, e := range expect {
+		r := find(rs, e.ep, e.check)
+		if r == nil {
+			t.Errorf("missing check %s/%s", e.ep, e.check)
+			continue
+		}
+		if r.Level != e.level {
+			t.Errorf("%s/%s = %s (%s), want %s", e.ep, e.check, r.Level, r.Detail, e.level)
+		}
+	}
+	// The missing list must be reported as not protected.
+	gone := false
+	for _, r := range rs {
+		if strings.HasPrefix(r.Endpoint, "Open") && r.Check == "blocklist" && r.Level == NotProtected {
+			gone = true
+		}
+	}
+	if !gone {
+		t.Error("missing blocklist not reported as not protected")
+	}
+	// Audit must not change running state.
+	if g.RunningCount() != 3 {
+		t.Fatalf("audit changed running endpoints: %d", g.RunningCount())
+	}
+}
+
+func TestAuditReportsDeadUpstreamAndNotRunning(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	c.Active().Upstream = config.Upstream{Type: "http", Address: freePort(t)} // nothing listening
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	g := gateway.New(monitor.New(10), nil)
+	g.Apply(c, true)
+	rs := Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: 2})
+	if r := find(rs, "Default", "upstream"); r == nil || r.Level != Failed {
+		t.Fatalf("dead upstream: %+v", r)
+	}
+	if r := find(rs, "—", "apps outside the proxy"); r == nil || r.Level != NotProtected {
+		t.Fatalf("bypass: %+v", r)
+	}
+	g.StopAll()
+	rs = Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
+	if r := find(rs, "Default", "status"); r == nil || r.Level != Failed {
+		t.Fatalf("not running: %+v", r)
+	}
+}
+
+func TestAuditEncryptedDNSFailClosed(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	c.Active().DNS = config.DNSConfig{Mode: "doh", Preset: "quad9"}
+	g := gateway.New(monitor.New(10), nil)
+	g.Apply(c, true)
+	defer g.StopAll()
+	rs := Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1}) // no DNS query sent
+	if r := find(rs, "Default", "DNS"); r == nil || r.Level != Assumed {
+		t.Fatalf("DNS without test query must be 'assumed': %+v", r)
+	}
+	if r := find(rs, "Default", "fail-closed (DNS)"); r == nil || r.Level != Verified {
+		t.Fatalf("DNS fail-closed: %+v", r)
+	}
+	c.Active().DNS.AllowFallback = true
+	g.Apply(c, true)
+	rs = Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
+	if r := find(rs, "Default", "DNS"); r == nil || r.Level != NotProtected {
+		t.Fatalf("fallback must be 'not protected': %+v", r)
+	}
+}
