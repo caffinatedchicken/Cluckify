@@ -162,3 +162,28 @@ func TestCatalogURLsAreHTTPS(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerReportsWhyAListFailedToLoad(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir, nil)
+	// Not downloaded at all.
+	if m.Get("nope") != nil || m.LoadError("nope") == nil {
+		t.Fatal("missing list must fail with a reason")
+	}
+	// Corrupted on disk: integrity check must fail, not load silently.
+	src := filepath.Join(dir, "src.txt")
+	os.WriteFile(src, []byte("a.test\n"), 0o600)
+	v, err := m.ImportFile("ads", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := m.listDir("ads")
+	os.WriteFile(filepath.Join(d, filepath.Base(v.File)), []byte("tampered.test\n"), 0o600)
+	m2 := NewManager(dir, nil)
+	if m2.Get("ads") != nil {
+		t.Fatal("tampered list was loaded")
+	}
+	if e := m2.LoadError("ads"); e == nil || !strings.Contains(e.Error(), "integrity") {
+		t.Fatalf("reason = %v", e)
+	}
+}

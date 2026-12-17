@@ -54,6 +54,7 @@ type Manager struct {
 	mu   sync.Mutex
 	sets map[string]*Set
 	meta map[string]*Meta
+	errs map[string]error // last load failure per list
 }
 
 var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -118,9 +119,21 @@ func (m *Manager) Get(id string) *Set {
 	}
 	s, err := m.loadLocked(id)
 	if err != nil {
+		if m.errs == nil {
+			m.errs = map[string]error{}
+		}
+		m.errs[id] = err
 		return nil
 	}
+	delete(m.errs, id)
 	return s
+}
+
+// LoadError returns why the last Get(id) returned nil (nil if it did not).
+func (m *Manager) LoadError(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.errs[id]
 }
 
 func (m *Manager) readMeta(id string) (*Meta, error) {

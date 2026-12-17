@@ -239,8 +239,17 @@ func TestBlocklistPerProfileAndMissingLists(t *testing.T) {
 	g.Apply(c, true)
 	defer g.StopAll()
 
+	// A selected list that cannot be loaded keeps endpoint 2 closed (fail closed),
+	// while endpoint 1 (other profile) keeps running.
 	st := g.Statuses()
-	if st[1].ListsActive != 1 || st[1].ListsMissing != 1 || st[0].ListsActive != 0 {
+	if st[1].Running || !strings.Contains(st[1].Err, "Not downloaded") || !st[0].Running {
+		t.Fatalf("missing list must close only endpoint 2: %+v / %+v", st[0], st[1])
+	}
+	// Deselecting the missing list opens it again, with the loaded list enforced.
+	p2.Lists = []string{"ads"}
+	g.Apply(c, true)
+	st = g.Statuses()
+	if !st[1].Running || st[1].ListsActive != 1 || st[1].ListsMissing != 0 || st[0].ListsActive != 0 {
 		t.Fatalf("list status: %+v / %+v", st[0], st[1])
 	}
 	// Endpoint 2 (uses the list) refuses the listed domain without dialling;

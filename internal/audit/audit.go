@@ -120,6 +120,10 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		return r
 	}
 	if !s.Running {
+		if s.Err != "" {
+			add("status", Failed, "closed – apps pointed at it cannot connect: %s", s.Err)
+			return r
+		}
 		add("status", Failed, "enabled but not running – apps pointed at it cannot connect")
 		return r
 	}

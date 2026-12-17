@@ -145,7 +145,9 @@ type App struct {
 	dashAlert           HWND            // persistent "kill switch is blocking" line
 	ksSeen              map[string]bool // endpoint ID → tripped, for one notification per change
 	trayTip             string
-	loading             chan struct{} // closed when blocklists are loaded at start-up
+	loading             chan struct{}     // closed when blocklists are loaded at start-up
+	errSeen             map[string]string // endpoint ID → error already announced
+	startAfterLoad      bool              // start/stop pressed while loading (toggles the start-up wish)
 	dashKeys, dashVals  []HWND
 	dashStart, dashCopy HWND
 
@@ -1334,6 +1336,13 @@ func (a *App) exit() {
 // ---------------------------------------------------------------- actions
 
 func (a *App) toggleProxy() {
+	if a.loading != nil {
+		// Blocklists are still loading: never start without them. Remember
+		// the wish; loadingDone starts the endpoints once loading finished.
+		a.startAfterLoad = !a.startAfterLoad
+		a.tick()
+		return
+	}
 	if a.d.Gateway.Wanted() {
 		a.d.Gateway.StopAll()
 	} else {
@@ -1365,7 +1374,10 @@ func (a *App) save() bool {
 // applyRuntime pushes the saved config into the running backend. Endpoints
 // keep their running/stopped state; changed ones are restarted individually.
 func (a *App) applyRuntime() {
-	a.d.Gateway.Apply(a.cfg, a.d.Gateway.Wanted())
+	if a.loading == nil {
+		// While loading, loadingDone applies the (then current) config.
+		a.d.Gateway.Apply(a.cfg, a.d.Gateway.Wanted())
+	}
 	a.d.Mon.SetLogging(monitor.LogOptions{Enabled: a.cfg.Logging.Enabled, Dir: a.d.LogDir, RetentionDays: a.cfg.Logging.RetentionDays, OmitHosts: a.cfg.Logging.OmitHosts})
 }
 
@@ -1913,7 +1925,11 @@ func (a *App) tick() {
 	wanted := a.d.Gateway.Wanted()
 	switch {
 	case !a.loadingDone():
-		setText(a.hdrProxy, "● "+T("status.loading"))
+		if a.cfg.UI.StartProxy != a.startAfterLoad {
+			setText(a.hdrProxy, "● "+T("status.loadingStart"))
+		} else {
+			setText(a.hdrProxy, "● "+T("status.loading"))
+		}
 		a.roles[a.hdrProxy] = roleAccent
 	case running == 0:
 		setText(a.hdrProxy, "● "+T("status.stopped"))
@@ -2161,6 +2177,22 @@ func (a *App) killSwitchNotices() {
 			a.balloon(fmt.Sprintf(T("ks.title.ok"), e.Listen), fmt.Sprintf(T("ks.body.ok"), adapter), false)
 		}
 	}
+	// Endpoints kept closed (e.g. a required blocklist failed to load):
+	// one persistent line each, and one notice per new error.
+	if a.errSeen == nil {
+		a.errSeen = map[string]string{}
+	}
+	for _, e := range a.statuses {
+		if e.Err == "" || !e.Enabled || !a.d.Gateway.Wanted() {
+			delete(a.errSeen, e.ID)
+			continue
+		}
+		lines = append(lines, fmt.Sprintf(T("ep.closed"), e.Name, e.Err))
+		if a.errSeen[e.ID] != e.Err && a.cfg.UI.Notify() != config.NotifyOff {
+			a.balloon(fmt.Sprintf(T("ep.closed.title"), e.Name), e.Err, true)
+		}
+		a.errSeen[e.ID] = e.Err
+	}
 	if len(lines) > 0 {
 		setText(a.dashAlert, "⚠ "+strings.Join(lines, "\n⚠ "))
 		a.setTrayTip(version.Name + " – " + T("ks.tray"))
@@ -2204,7 +2236,8 @@ func (a *App) loadingDone() bool {
 	case <-a.loading:
 		a.loading = nil
 		// Respect a manual start during loading.
-		a.d.Gateway.Apply(a.cfg, a.cfg.UI.StartProxy || a.d.Gateway.Wanted())
+		a.d.Gateway.Apply(a.cfg, a.cfg.UI.StartProxy != a.startAfterLoad)
+		a.startAfterLoad = false
 		return true
 	default:
 		return false

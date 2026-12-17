@@ -53,7 +53,11 @@ func TestAuditDistinguishesVerifiedAssumedNotProtected(t *testing.T) {
 	c.Profile(up.Profile).Upstream = config.Upstream{Type: "socks5", Address: c.Endpoints[0].Listen}
 	c.AddList("ads", config.BlockList{Name: "Ads", Enabled: true})
 	c.AddList("gone", config.BlockList{Name: "Gone", Enabled: true})
-	c.Profile("Default").Lists = []string{"ads", "gone"}
+	c.Profile("Default").Lists = []string{"ads"}
+	// An endpoint whose profile needs a list that cannot be loaded stays closed.
+	broken := c.AddEndpoint("Broken")
+	broken.Listen = freePort(t)
+	c.Profile(broken.Profile).Lists = []string{"gone"}
 	off := c.AddEndpoint("Off")
 	off.Listen = freePort(t)
 	off.Enabled = false
@@ -101,15 +105,9 @@ func TestAuditDistinguishesVerifiedAssumedNotProtected(t *testing.T) {
 			t.Errorf("%s/%s = %s (%s), want %s", e.ep, e.check, r.Level, r.Detail, e.level)
 		}
 	}
-	// The missing list must be reported as not protected.
-	gone := false
-	for _, r := range rs {
-		if strings.HasPrefix(r.Endpoint, "Open") && r.Key == "blocklist" && r.Level == NotProtected {
-			gone = true
-		}
-	}
-	if !gone {
-		t.Error("missing blocklist not reported as not protected")
+	// The endpoint with an unloadable list is closed and says why.
+	if r := find(rs, "Broken", "status"); r == nil || r.Level != Failed || !strings.Contains(r.Detail, "Gone") {
+		t.Errorf("broken endpoint: %+v", r)
 	}
 	// Audit must not change running state.
 	if g.RunningCount() != 3 {

@@ -144,4 +144,5 @@ var da = map[string]string{
 	"CLUCKIFY owns no WFP objects (enumerated) – stage A changes nothing in the network":        "CLUCKIFY ejer ingen WFP-objekter (opregnet) – trin A ændrer intet i netværket",
 	"%d CLUCKIFY WFP object(s) exist although stage A is read-only":                             "%d CLUCKIFY-WFP-objekt(er) findes, selvom trin A kun læser",
 	"ProtonVPN WFP filters detected – CLUCKIFY will never change them":                          "ProtonVPN-WFP-filtre fundet – CLUCKIFY ændrer dem aldrig",
+	"closed – apps pointed at it cannot connect: %s":                                            "lukket – programmer, der peger på den, kan ikke forbinde: %s",
 }

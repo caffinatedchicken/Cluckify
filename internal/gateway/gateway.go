@@ -13,9 +13,13 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
+	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,10 +56,11 @@ type Status struct {
 }
 
 type instance struct {
-	ep     config.Endpoint
-	srv    *proxy.Server
-	err    error
-	listen string // address the server was started with
+	ep       config.Endpoint
+	srv      *proxy.Server
+	err      error
+	listen   string // address the server was started with
+	reported string // last error announced (avoids repeating the same event)
 
 	resolver dns.Resolver // this endpoint's own CLUCKDNS instance (own cache)
 	dnsKey   string       // settings the resolver was built from
@@ -78,6 +83,8 @@ type Gateway struct {
 	wanted   bool                     // whether endpoints should be running
 
 	hard *rules.Engine // HARD DENY tier shared by all endpoints
+	// listFail: per profile, selected blocklists that could not be loaded.
+	listFail map[string][]string
 	// Learn records connections for LEARNING-mode profiles.
 	Learn *learn.Recorder
 	// session rules live in memory only (approved "for this session").
@@ -222,6 +229,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 	// Rule engines per profile: reuse to keep hit counters.
 	seen := map[string]bool{}
 	g.listInfo = map[string][2]int{}
+	g.listFail = map[string][]string{}
 	for _, p := range cfg.Profiles {
 		seen[p.Name] = true
 		pr := rules.PruneExpired(p.Rules, timeNow())
@@ -236,6 +244,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 		}
 		var ls []rules.List
 		missing := 0
+		var failed []string
 		for _, id := range p.Lists {
 			bl := cfg.List(id)
 			if bl == nil || !bl.Enabled {
@@ -246,13 +255,26 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 				set = g.Lists.Get(id)
 			}
 			if set == nil {
-				missing++ // configured but not downloaded: NOT enforced
+				// Selected but not loadable (not downloaded, corrupt or
+				// failed its integrity check): endpoints using this profile
+				// stay closed instead of running without the list.
+				missing++
+				name := bl.Name
+				if le, ok := g.Lists.(interface{ LoadError(string) error }); ok {
+					if err := le.LoadError(id); err != nil && !os.IsNotExist(err) && !errors.Is(err, fs.ErrNotExist) {
+						name += " (" + err.Error() + ")"
+					} else {
+						name += " (not downloaded)"
+					}
+				}
+				failed = append(failed, name)
 				continue
 			}
 			ls = append(ls, rules.List{ID: id, Name: bl.Name, M: set})
 		}
 		e.SetLists(ls)
 		g.listInfo[p.Name] = [2]int{len(ls), missing}
+		g.listFail[p.Name] = failed
 	}
 	for n := range g.engines {
 		if !seen[n] {
@@ -293,6 +315,18 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 			in.err = errUnknownProfile(e.Profile)
 			continue
 		}
+		if names := g.listFail[p.Name]; len(names) > 0 {
+			// Fail closed: never run an endpoint without a list its profile requires.
+			wasRunning := in.srv.Running()
+			in.srv.Stop()
+			in.err = errListsMissing(names)
+			if run && e.Enabled && (wasRunning || in.reported != in.err.Error()) {
+				g.Mon.Event(monitor.EventError, "Endpoint "+e.Name+": "+in.err.Error())
+			}
+			in.reported = in.err.Error()
+			continue
+		}
+		in.reported = ""
 		st := settingsFor(e, p)
 		res, err := in.resolverFor(p)
 		if err != nil {
@@ -505,6 +539,7 @@ type Snapshot struct {
 	Addr     string // actual listening address when running
 	Lists    []rules.List
 	Missing  int
+	Err      string // why an enabled endpoint is not running ("" = none)
 }
 
 // Snapshots returns one snapshot per endpoint, in configuration order.
@@ -525,6 +560,9 @@ func (g *Gateway) Snapshots() []Snapshot {
 			s.Lists = s.Rules.Lists()
 		}
 		s.Missing = g.listInfo[in.ep.Profile][1]
+		if in.err != nil {
+			s.Err = in.err.Error()
+		}
 		out = append(out, s)
 	}
 	return out
@@ -532,3 +570,11 @@ func (g *Gateway) Snapshots() []Snapshot {
 
 // Lookup returns the process lookup used by the endpoints.
 func (g *Gateway) ProcessLookup() proxy.ProcessLookup { return g.Lookup }
+
+type listsMissingError struct{ names []string }
+
+func (e listsMissingError) Error() string {
+	return "blocklist(s) " + strings.Join(e.names, ", ") + " could not be loaded – endpoint kept closed (download or deselect them on the Lists page)"
+}
+
+func errListsMissing(names []string) error { return listsMissingError{names} }
