@@ -145,6 +145,7 @@ type App struct {
 	dashAlert           HWND            // persistent "kill switch is blocking" line
 	ksSeen              map[string]bool // endpoint ID → tripped, for one notification per change
 	trayTip             string
+	loading             chan struct{} // closed when blocklists are loaded at start-up
 	dashKeys, dashVals  []HWND
 	dashStart, dashCopy HWND
 
@@ -297,7 +298,7 @@ func Run(d Deps) error {
 	if d.LoadErr != nil {
 		msgBox(h, d.LoadErr.Error(), version.Name, MB_ICONWARNING)
 	}
-	d.Gateway.Apply(a.cfg, a.cfg.UI.StartProxy)
+	a.startLoading()
 	a.tick()
 	pSetTimer.Call(h, timerID, 1000, 0)
 
@@ -1911,6 +1912,9 @@ func (a *App) tick() {
 	}
 	wanted := a.d.Gateway.Wanted()
 	switch {
+	case !a.loadingDone():
+		setText(a.hdrProxy, "● "+T("status.loading"))
+		a.roles[a.hdrProxy] = roleAccent
 	case running == 0:
 		setText(a.hdrProxy, "● "+T("status.stopped"))
 		a.roles[a.hdrProxy] = roleBad
@@ -2163,5 +2167,46 @@ func (a *App) killSwitchNotices() {
 	} else {
 		setText(a.dashAlert, "")
 		a.setTrayTip(version.Name)
+	}
+}
+
+// startLoading reads the selected blocklists from disk in the background
+// (large lists can take seconds right after boot, e.g. while antivirus scans
+// them). Endpoints are started only afterwards, so traffic never passes
+// without the lists the profile asks for.
+func (a *App) startLoading() {
+	a.loading = make(chan struct{})
+	ids := map[string]bool{}
+	for _, p := range a.cfg.Profiles {
+		for _, id := range p.Lists {
+			ids[id] = true
+		}
+	}
+	lists := a.d.Lists
+	go func() {
+		defer close(a.loading)
+		if lists == nil {
+			return
+		}
+		for id := range ids {
+			lists.Get(id) // cached by the manager
+		}
+	}()
+}
+
+// loadingDone applies the configuration once loading has finished (called
+// from tick). It returns false while still loading.
+func (a *App) loadingDone() bool {
+	if a.loading == nil {
+		return true
+	}
+	select {
+	case <-a.loading:
+		a.loading = nil
+		// Respect a manual start during loading.
+		a.d.Gateway.Apply(a.cfg, a.cfg.UI.StartProxy || a.d.Gateway.Wanted())
+		return true
+	default:
+		return false
 	}
 }

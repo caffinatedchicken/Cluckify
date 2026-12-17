@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.3 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.4 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.4
+- **Faster start:** the window/tray icon appears immediately; large blocklists load in the background ("LOADING BLOCKLISTS …") and the proxy starts right after – never without its lists.
+- WFP stage A confirmed on Windows (read-only service survives reboots, changes nothing).
 
 ### What's new in 0.3.0-alpha.3
 - **Start CLUCKIFY with Windows** (Profiles page): starts quietly in the notification area with the proxy running – so Proxifier always finds CLUCKIFY after a restart. No admin rights; visible and removable in Task Manager → Startup.

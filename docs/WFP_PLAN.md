@@ -83,7 +83,7 @@ Consequences:
 ## 7. Incremental rollout – each step a separate prerelease, tested on Windows, enabled only with explicit approval
 | Step | Content | System effect |
 |---|---|---|
-| **A** ✅ 0.3.0-alpha.1 (awaiting Windows test) | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
+| **A** ✅ 0.3.0-alpha.1 – confirmed on Windows 2026-12-17 | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
 | **B** | **Canary only**: rules for a non-existent test executable under Safe and Strict; automated crash (`taskkill /f`), service restart, BFE restart, reboot, sleep/resume tests; emergency procedures 1–3 verified | none for real apps |
 | **C** | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app |
 | **D** | **Strict Lockdown** for that app (persistent + boot-time), Unlock/Restore flows | one app, survives reboot |

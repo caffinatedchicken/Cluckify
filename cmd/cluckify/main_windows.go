@@ -29,7 +29,10 @@ func main() {
 	lists := filter.NewManager(filepath.Join(dir, "lists"), nil)
 	gw := gateway.New(mon, winapi.LookupClient)
 	gw.Lists = lists
-	gw.Apply(cfg, false) // the UI starts the endpoints if "start on launch" is set
+	// The UI loads the blocklists in the background and only then applies
+	// the configuration (and starts the endpoints if "start on launch" is
+	// set), so the window appears at once and no endpoint ever runs without
+	// its lists.
 
 	if err := gui.Run(gui.Deps{Store: store, Gateway: gw, Lists: lists, Mon: mon, LogDir: logDir, LoadErr: loadErr}); err != nil {
 		panic(err)

@@ -2,6 +2,12 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.4 – faster start-up; stage A confirmed
+
+- **Stage A confirmed on Windows (user):** reboot with the service installed – network fine, service running, 0 CLUCKIFY WFP objects; renaming a file in `Program Files\CLUCKIFY` as a normal user fails (only possible after an admin prompt, as intended); kill switch on 3687 re-enabled; recovery listing done.
+- **Slow start after reboot (reported):** blocklists were parsed synchronously before the window appeared (≈0.2 s per 300k domains, ≈0.8 s per 1M on a fast CPU; much slower right after boot with a busy disk/antivirus). Now the window and tray icon appear at once, the header shows "LOADING BLOCKLISTS …", lists load in the background, and endpoints start **only after** loading – no endpoint ever runs without its lists. A manual start during loading is respected.
+- Self-test duration: the first status query enumerates all WFP filters through the service; the service caches it for 10 s.
+
 ## 0.3.0-alpha.3 – start with Windows
 
 - **Windows test (user, 2026-12-17):** reboot with "Start CLUCKIFY with Windows", Proxifier autostart and ProtonVPN auto-connect – works. Confirms the earlier "no internet after reboot" was the start-up order (CLUCKIFY not running while Proxifier and the fail-closed kill switch were), not the stage A service. Remaining stage A item: reboot **with** the service installed.

@@ -135,6 +135,7 @@ var en = map[string]string{
 
 	"status.running":       "PROXY RUNNING",
 	"status.stopped":       "PROXY STOPPED",
+	"status.loading":       "LOADING BLOCKLISTS …",
 	"status.ks.off":        "Kill switch: off",
 	"status.ks.armed":      "Kill switch: ARMED",
 	"status.ks.tripped":    "Kill switch: TRIPPED – traffic blocked",
@@ -528,6 +529,7 @@ var da = map[string]string{
 
 	"status.running":       "PROXY KØRER",
 	"status.stopped":       "PROXY STOPPET",
+	"status.loading":       "INDLÆSER BLOKERINGSLISTER …",
 	"status.ks.off":        "Kill switch: slået fra",
 	"status.ks.armed":      "Kill switch: AKTIV",
 	"status.ks.tripped":    "Kill switch: UDLØST – trafik blokeret",
