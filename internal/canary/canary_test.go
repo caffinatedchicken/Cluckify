@@ -92,6 +92,13 @@ func TestOnStart(t *testing.T) {
 	if a, _ := OnStart(j, live(ModeStrict), now); a != StartVerifyOK || !j.Running {
 		t.Fatal(a)
 	}
+	// Strict, filters present but disabled by Windows → repair, never "intact".
+	j = &Journal{Mode: ModeStrict, AppID: appID}
+	dis := live(ModeStrict)
+	dis[0].Disabled, dis[1].Disabled = true, true
+	if a, msg := OnStart(j, dis, now); a != StartRepair || !strings.Contains(msg, "DISABLED") {
+		t.Fatal(a, msg)
+	}
 	// Strict, filters gone (e.g. removed outside CLUCKIFY) → repair, reported.
 	j = &Journal{Mode: ModeStrict, AppID: appID, Running: true}
 	if a, msg := OnStart(j, nil, now); a != StartRepair || !strings.Contains(msg, "4 of 4") {

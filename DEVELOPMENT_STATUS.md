@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.7 – stage B Windows results + service-link fix
+**Windows test (user, 2026-12-17, alpha.6):** passed – Safe Recovery (2/2 filters, crash → 0 objects + "ended uncleanly … NOT re-applied", clean stop → "service was stopped"), Strict Lockdown (4/4 incl. 2 boot-time filters, enumerable while BFE runs; crash, clean stop and reboot → intact), no real traffic affected (ProtonVPN, Proxifier/Chrome), no direct Safe↔Strict switching, emergency recovery with the service STOPPED (dry run and refusals leave the journal byte-identical by SHA-256; REMOVE → 6 objects removed, exit 0, 393→389 filters, every other provider unchanged; service start afterwards → no re-creation), non-admin writes refused (pipe and journal ACL), uninstall refused while objects exist. App-ID method matched Windows' own form.
+**Finding:** with the provider linked to the service, `sc config … start= disabled` immediately disabled the provider and both persistent filters (boot-time stayed enabled); the flag survived `auto` + reboot; the start check wrongly called it "intact". Replacing the objects (`canary strict`) cleared it.
+**Fixes:** provider without service name; start check repairs disabled filters; journal/log name who removed (`cluckify-svc canary remove` vs `cluckify-recover`); REMOVE prompt says capital letters; install verifies copied binaries (size + SHA-256, refuses empty files) and warns loudly when cluckify-recover.exe is missing. Remaining stage B items: blocklist check (item 1) and the alpha.7 service start-type test (item 5).
+
 ## 0.3.0-alpha.6 – stage B review fixes
 Independent review of alpha.5 found three issues; all fixed with regression tests (`internal/canary/recover_test.go`; each test was checked to fail when the old bug is put back):
 - **Dry run modified the journal** when no WFP objects existed (`markJournal` ran before the dry-run check). The dry run now changes nothing, with or without objects (also checked byte-for-byte on disk).

@@ -53,10 +53,11 @@ Put `Cluckify.exe`, `cluckify-svc.exe` and `cluckify-recover.exe` from the **sam
 - [ ] Start the service → `canary status`: *not active*, last event *… removed by cluckify-recover*. **The rules must NOT come back** (the service must not "repair" a deliberate removal).
 - [ ] `%ProgramData%\CLUCKIFY\recover.log` lists each use (dry run, not confirmed, removed).
 
-## 5. Emergency procedure 2: service disabled + reboot
-- [ ] `cluckify-svc canary strict` → 4 of 4. Then `sc config CluckifyService start= disabled` and reboot.
-- [ ] After login (service not running): `cluckify-recover --all` → CLUCKIFY row present; `cluckify-recover --list` → note `disabled=` on the provider and on each filter. Record exactly what Windows does with persistent **and** boot-time filters when the linked service is disabled. This decides whether procedure 2 is published as a recovery method.
-- [ ] `sc config CluckifyService start= auto`, `sc start CluckifyService` → `canary status`.
+## 5. Service start type must not switch Strict off (alpha.7)
+Result with alpha.6 (provider linked to the service): `start= disabled` disabled the provider and both persistent filters at once; it stuck through `auto` + reboot. alpha.7 removes the link.
+- [ ] Install alpha.7, then `cluckify-svc canary strict` (replaces the old objects) → `cluckify-recover --list`: provider `service=""`, all `disabled=false`.
+- [ ] `sc config CluckifyService start= disabled` → `cluckify-recover --list`: still all `disabled=false`. Reboot → still `disabled=false`, 6 objects.
+- [ ] `sc config CluckifyService start= auto`, `sc start CluckifyService`, `cluckify-svc canary status` → 4 of 4, no DISABLED.
 - [ ] Clean up: `cluckify-svc canary remove`.
 
 ## 6. Unauthorized changes

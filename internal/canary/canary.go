@@ -238,6 +238,12 @@ func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 	switch j.Mode {
 	case ModeStrict:
 		p := Compare(ModeStrict, live)
+		if p.Disabled > 0 {
+			// Disabled filters enforce nothing: this is not "intact".
+			msg := fmt.Sprintf("Strict Lockdown canary: %d of %d filters DISABLED by Windows at service start – repairing", p.Disabled, p.Expected)
+			j.LastEvent = msg
+			return StartRepair, msg
+		}
 		if len(p.Missing) == 0 {
 			msg := "Strict Lockdown canary intact after service start"
 			if unclean {

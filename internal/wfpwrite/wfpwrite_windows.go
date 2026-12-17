@@ -161,13 +161,14 @@ func provider(persistent bool) *wf.Provider {
 		Description: "CLUCKIFY privacy suite – owns all CLUCKIFY WFP objects",
 		Persistent:  persistent,
 	}
-	if persistent {
-		// Linked to the service: per Microsoft, BFE disables this provider's
-		// persistent filters at start if the service is not set to auto-start.
-		// This is emergency procedure 2 (sc config ... start= disabled +
-		// reboot); stage B verifies how it interacts with boot-time filters.
-		p.ServiceName = svcproto.ServiceName
-	}
+	// No ServiceName, deliberately. Verified on Windows (stage B, 2026-12-17):
+	// with the provider linked to CluckifyService, setting the service to
+	// "disabled" makes BFE disable the provider and all its persistent filters
+	// immediately; the flag survives re-enabling the service and a reboot.
+	// Strict Lockdown must only be unlocked by a deliberate, logged action
+	// (canary remove / cluckify-recover), never as a side effect of a service
+	// start-type change (e.g. by a "tuning" tool).
+	_ = persistent
 	return p
 }
 

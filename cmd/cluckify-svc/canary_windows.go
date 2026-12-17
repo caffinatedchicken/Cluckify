@@ -236,7 +236,7 @@ func (c *canaryMgr) remove() error {
 		c.safe.Close() // Safe Recovery objects disappear with the session
 		c.safe = nil
 	}
-	r := canary.Recover(canary.FileStore{Path: c.jPath}, wfpwrite.Live{}, false, time.Now())
+	r := canary.Recover(canary.FileStore{Path: c.jPath}, wfpwrite.Live{}, false, time.Now(), "cluckify-svc canary remove")
 	for _, l := range r.Lines {
 		c.log.printf("canary remove: %s", l)
 	}

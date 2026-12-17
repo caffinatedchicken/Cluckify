@@ -67,7 +67,7 @@ func (r *RecoverResult) say(f string, a ...any) { r.Lines = append(r.Lines, fmt.
 //  3. The result counts as full success only if the final journal note is
 //     written, the journal reads back as ModeNone, and no CLUCKIFY objects
 //     remain.
-func Recover(st Store, w WFP, dryRun bool, now time.Time) RecoverResult {
+func Recover(st Store, w WFP, dryRun bool, now time.Time, actor string) RecoverResult {
 	var r RecoverResult
 	n, err := w.Owned()
 	if err != nil {
@@ -84,7 +84,7 @@ func Recover(st Store, w WFP, dryRun bool, now time.Time) RecoverResult {
 
 	// 1. Record the unlock before deleting anything.
 	prev, perr := st.Load()
-	intent := &Journal{Mode: ModeNone, LastEvent: "emergency removal by cluckify-recover started " + ts}
+	intent := &Journal{Mode: ModeNone, LastEvent: "removal by " + actor + " started " + ts}
 	if prev != nil && perr == nil {
 		intent.Running = prev.Running // keep the service's crash marker
 	}
@@ -121,7 +121,7 @@ func Recover(st Store, w WFP, dryRun bool, now time.Time) RecoverResult {
 
 	// 3. Final note and verification.
 	partial := discarded
-	intent.LastEvent = fmt.Sprintf("%d CLUCKIFY object(s) removed by cluckify-recover at %s", r.Removed, ts)
+	intent.LastEvent = fmt.Sprintf("%d CLUCKIFY object(s) removed by %s at %s", r.Removed, actor, ts)
 	if !discarded {
 		if err := st.Save(intent); err != nil {
 			partial = true

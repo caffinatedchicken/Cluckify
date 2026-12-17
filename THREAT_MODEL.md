@@ -60,6 +60,7 @@
 | T40 | A local non-admin process asks the service to change WFP rules | Write ops need an elevated client token; requests carry no paths/rules; remote clients rejected |
 | T41 | A test rule accidentally affects real traffic | Canary path cannot exist (admin-only folder, checked); scope self-check of every CLUCKIFY filter; audit *failed* on any deviation |
 | T42 | Emergency unlock silently undone at next service start (incl. interrupted recovery, journal write failure, concurrent service write) | Unlock recorded before deletion (journal moved aside if unwritable, nothing removed if neither works); shared admin-only lock; service re-reads the journal; partial results never reported as success |
+| T46 | Strict Lockdown silently switched off by changing the service's start type (tuning tools) | Verified risk with a service-linked provider → provider has no service name (alpha.7); disabled filters are repaired at service start and reported *not protected* by the audit |
 | T45 | Policy switch leaves a gap (Safe dropped, Strict fails) | Direct Safe ↔ Strict switching refused until a safe transition exists |
 | T43 | Tampered journal makes the service re-create or drop rules | Journal ACL (users read-only) + SHA-256 integrity; on failure no automatic action, error reported |
 | T44 | Blocklist file missing/corrupt → traffic passes unfiltered | Endpoint kept closed with the reason (AD-19); integrity check on every load |

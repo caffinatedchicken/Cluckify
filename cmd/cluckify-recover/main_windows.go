@@ -150,7 +150,7 @@ func removeOwned() int {
 		return 0
 	}
 	if len(plan) > 0 && !assumeYes {
-		fmt.Print("\nType REMOVE and press Enter to delete them: ")
+		fmt.Print("\nType REMOVE (capital letters) and press Enter to delete them: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "REMOVE" {
 			fmt.Println("Not confirmed – nothing was changed.")
@@ -172,7 +172,7 @@ func removeOwned() int {
 		return 1
 	}
 	defer unlock()
-	r := canary.Recover(canary.FileStore{Path: filepath.Join(dir, canary.JournalName)}, wfpwrite.Live{}, false, time.Now())
+	r := canary.Recover(canary.FileStore{Path: filepath.Join(dir, canary.JournalName)}, wfpwrite.Live{}, false, time.Now(), "cluckify-recover")
 	fmt.Println()
 	for _, l := range r.Lines {
 		fmt.Println(l)

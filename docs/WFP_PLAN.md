@@ -61,7 +61,7 @@ cluckify-recover.exe (standalone, admin): list / dry-run / remove CLUCKIFY WFP o
 
 ## 5. Emergency recovery without CLUCKIFY running
 1. **cluckify-recover.exe** – standalone, admin, no service/GUI needed: lists all objects under the CLUCKIFY provider GUID, dry-run by default, removes after confirmation, logs to a file next to it. It touches nothing outside the CLUCKIFY provider.
-2. **No CLUCKIFY binary at all:** the provider is registered with the service name. Microsoft documents that a provider's filters are disabled when BFE starts if its service is not set to auto-start. Planned documented procedure: `sc config cluckify-svc start= disabled`, then reboot. **To be verified on Windows in step B** (including the interaction with boot-time filters) before it is published as a recovery method.
+2. ~~Service disabled + reboot~~ – **tested on Windows 2026-12-17 and dropped.** With the provider linked to `CluckifyService`, `sc config … start= disabled` made BFE disable the provider and both *persistent* filters **immediately** (no reboot needed); boot-time filters stayed enabled but only act before BFE runs. The flag survived setting the service back to `auto` and a reboot; replacing the objects in one transaction (`canary strict`) cleared it. Consequence: a service start-type change (e.g. by a "tuning" tool) silently switched Strict Lockdown off at runtime. From alpha.7 the provider has **no service name**; Strict is unlocked only by `canary remove` or `cluckify-recover` (logged). The service's start check treats disabled filters as a problem and repairs them in one transaction.
 3. Read-only inspection without CLUCKIFY: `netsh wfp show filters` lists active filters.
 4. All three are tested before Strict Lockdown can be enabled by users.
 

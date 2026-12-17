@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.6 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.7 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.7 – stage B fixes from the Windows test
+- **Strict Lockdown can no longer be switched off by changing the service's start type.** The Windows test showed that "disabled" made Windows deactivate the Strict rules at once (and it stuck after a reboot). Strict now ends only with *Kanariefugl: fjern* or the emergency tool, and the service repairs deactivated rules and says so.
+- The log says who removed the rules; the emergency tool says REMOVE must be in capital letters; installation verifies the copied files and warns if the emergency tool is missing.
 
 ### What's new in 0.3.0-alpha.6 – stage B review fixes (test version)
 - **Emergency recovery is safer:** `cluckify-recover --dry-run` really changes nothing (also not the service journal). `--remove` records the unlock *before* deleting anything, so an interrupted recovery can never bring Strict Lockdown rules back; if the journal cannot be updated it says so and does not claim success (exit code 4).
