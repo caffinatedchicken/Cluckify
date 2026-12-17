@@ -22,7 +22,7 @@ import (
 const Version = 1
 
 // Stage identifies what the service is allowed to do.
-const Stage = "A (read-only)"
+const Stage = "A"
 
 // Names shared by the service, the recovery tool and the GUI.
 const (

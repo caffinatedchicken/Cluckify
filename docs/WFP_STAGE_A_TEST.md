@@ -30,6 +30,8 @@ Put `Cluckify.exe`, `cluckify-svc.exe` and `cluckify-recover.exe` from the same 
 - [ ] `cluckify-recover --remove` says it is not available in stage A.
 
 ## 6. Restart and reboot
+> Before rebooting: make sure CLUCKIFY starts with Windows **or** that Proxifier does not – otherwise proxied programs have no internet after the reboot for reasons unrelated to the service (see README → Troubleshooting). Compare with a reboot **without** the service installed if anything is blocked.
+
 - [ ] `services.msc` → stop the service → Tjeneste shows "installed, not running"; network unaffected. Start it again → running.
 - [ ] Task Manager → end `cluckify-svc.exe` → Windows shows the service stopped; network unaffected; Cluckify.exe keeps working.
 - [ ] Reboot → service running again after login; status as before.

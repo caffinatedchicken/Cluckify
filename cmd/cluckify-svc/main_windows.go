@@ -71,10 +71,10 @@ func run(args []string) int {
 		fmt.Println(string(b))
 		return 0
 	case "version":
-		fmt.Printf("cluckify-svc %s – stage %s\n", version.Version, svcproto.Stage)
+		fmt.Printf("cluckify-svc %s – stage %s (read-only)\n", version.Version, svcproto.Stage)
 		return 0
 	}
-	fmt.Printf(`cluckify-svc %s – stage %s
+	fmt.Printf(`cluckify-svc %s – stage %s (read-only)
 This service only READS the Windows Filtering Platform state. It changes no
 network settings.
 

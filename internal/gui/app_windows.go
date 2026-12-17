@@ -142,6 +142,9 @@ type App struct {
 
 	// dashboard
 	dashTitle, dashNote HWND
+	dashAlert           HWND            // persistent "kill switch is blocking" line
+	ksSeen              map[string]bool // endpoint ID → tripped, for one notification per change
+	trayTip             string
 	dashKeys, dashVals  []HWND
 	dashStart, dashCopy HWND
 
@@ -492,6 +495,7 @@ func (a *App) build() {
 		a.dashVals = append(a.dashVals, a.label("", roleText))
 	}
 	a.dashNote = a.label(T("dash.honesty"), roleMuted)
+	a.dashAlert = a.label("", roleBad)
 	a.dashStart = a.button(T("btn.start"), rolePrimary, a.toggleProxy)
 	a.dashCopy = a.button(T("btn.copy"), roleButton, func() {
 		if addrs := a.d.Gateway.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, strings.Join(addrs, ", ")) {
@@ -730,7 +734,8 @@ func (a *App) layout() {
 	switch a.page {
 	case pgDash:
 		move(a.dashTitle, x0, y, cw, S(32))
-		yy := y + S(46)
+		move(a.dashAlert, x0, y+S(38), cw, S(44))
+		yy := y + S(88)
 		for i := range a.dashKeys {
 			move(a.dashKeys[i], x0, yy, S(300), rowH)
 			move(a.dashVals[i], x0+S(310), yy, cw-S(310), rowH)
@@ -1246,6 +1251,10 @@ func (a *App) addTray() {
 }
 
 func (a *App) setTrayTip(s string) {
+	if s == a.trayTip {
+		return
+	}
+	a.trayTip = s
 	a.tray.UFlags = NIF_TIP
 	a.tray.SzTip = [128]uint16{}
 	u := utf16.Encode([]rune(s))
@@ -1905,6 +1914,7 @@ func (a *App) tick() {
 		setText(a.btnToggle, T("btn.startall"))
 		setText(a.dashStart, T("btn.startall"))
 	}
+	a.killSwitchNotices()
 	switch {
 	case len(tripped) > 0:
 		setText(a.hdrKS, T("status.ks.tripped")+": "+strings.Join(tripped, ", "))
@@ -2016,9 +2026,8 @@ func (a *App) tick() {
 		a.lastEvent = e.Time.Format("15:04:05") + "  " + e.Message
 		switch e.Kind {
 		case monitor.EventKillSwitch:
-			if important {
-				a.balloon(T("notify.ks"), e.Message, true)
-			}
+			// Shown once per state change by killSwitchNotices (localized,
+			// with what to do); the raw event only goes to "last event".
 		case monitor.EventBan:
 			if important {
 				a.balloon(T("ban.notify"), a.banEventText(e.Message), true)
@@ -2037,7 +2046,9 @@ func (a *App) tick() {
 				a.balloon(version.Name, e.Message, true)
 			}
 		case monitor.EventBlocked:
-			if all {
+			// Connections refused because a kill switch is tripped are not
+			// announced one by one – the single kill switch notice covers them.
+			if all && !strings.Contains(e.Message, "(kill switch)") {
 				if time.Since(a.lastNotify) > 5*time.Second {
 					msg := e.Message
 					if a.pendingBlock > 0 {
@@ -2097,3 +2108,46 @@ func reportPanic(r any) {
 }
 
 var _ = winapi.ProcessName
+
+// killSwitchNotices shows ONE clear message when an endpoint's kill switch
+// starts or stops blocking (also right after start-up if it is already
+// blocking), keeps a persistent line on the dashboard and in the tray
+// tooltip, and never repeats per connection.
+func (a *App) killSwitchNotices() {
+	T := i18n.T
+	if a.ksSeen == nil {
+		a.ksSeen = map[string]bool{}
+	}
+	var lines []string
+	for _, e := range a.statuses {
+		if !e.KillSwitch || !e.Running {
+			delete(a.ksSeen, e.ID)
+			continue
+		}
+		adapter := e.KSAdapter
+		if adapter == "" {
+			adapter = "VPN"
+		}
+		prev, known := a.ksSeen[e.ID]
+		a.ksSeen[e.ID] = e.Tripped
+		if e.Tripped {
+			lines = append(lines, fmt.Sprintf(T("ks.line"), e.Listen, e.Name, adapter))
+		}
+		if a.cfg.UI.Notify() == config.NotifyOff {
+			continue
+		}
+		switch {
+		case e.Tripped && (!known || !prev):
+			a.balloon(fmt.Sprintf(T("ks.title.block"), e.Listen), fmt.Sprintf(T("ks.body.block"), adapter, e.Name), true)
+		case !e.Tripped && known && prev:
+			a.balloon(fmt.Sprintf(T("ks.title.ok"), e.Listen), fmt.Sprintf(T("ks.body.ok"), adapter), false)
+		}
+	}
+	if len(lines) > 0 {
+		setText(a.dashAlert, "⚠ "+strings.Join(lines, "\n⚠ "))
+		a.setTrayTip(version.Name + " – " + T("ks.tray"))
+	} else {
+		setText(a.dashAlert, "")
+		a.setTrayTip(version.Name)
+	}
+}

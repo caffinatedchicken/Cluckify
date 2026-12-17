@@ -81,3 +81,11 @@ CLUCKIFY er et lille, gratis open source-program til Windows. Det samler en loka
 ## License
 
 [GNU General Public License v3.0](LICENSE). Copyright © 2026 CLUCKIFY contributors.
+
+
+## Troubleshooting: "no internet after a restart" with Proxifier
+
+CLUCKIFY is fail-closed on purpose. Two situations look like "the internet is broken":
+
+1. **Proxifier starts with Windows, CLUCKIFY does not.** Proxifier then sends traffic to 127.0.0.1:3686/3687 where nothing listens, so every proxied program fails. Fix: enable **Start with Windows** in CLUCKIFY (Profiles page), or start CLUCKIFY before using the programs.
+2. **A port has the kill switch on and the VPN is not connected yet.** That port refuses all traffic until the VPN is up – nothing leaks. Since 0.3.0-alpha.2 CLUCKIFY says so once (notification), keeps a red line on the dashboard and in the tray tooltip, and tells you when traffic flows again. ProtonVPN's own (permanent) kill switch can block in the same way until ProtonVPN is connected.

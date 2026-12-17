@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.2 – clear kill-switch messages; stage A hardening
+
+- **Windows test of alpha.1:** self-test 22 verified · 10 simulated · 0 unstable · 1 assumed · 4 not protected · 0 failed; *WFP service* and *WFP objects (0 CLUCKIFY objects)* verified; ProtonVPN filters detected and read without error.
+- **Reported after a reboot:** no internet until the user intervened. Most likely cause (to be confirmed by a reboot without the service): Proxifier starts with Windows while CLUCKIFY did not, and/or a port's kill switch refused traffic before the VPN was connected – both fail-closed by design, but CLUCKIFY gave no clear explanation. `cluckify-recover` in stage A cannot change anything, so it cannot have been the fix.
+- **New:** one localized notification when a port's kill switch starts or stops blocking (also right after start-up), a persistent red line on the dashboard and in the tray tooltip, and no per-connection "blocked" notifications for kill-switch refusals (no notification flood).
+- **cluckify-svc hardening:** the pipe server can no longer spin on repeated errors (backoff up to 30 s, at most 5 log lines, 4 MB log cap); stage text "A (read-only)" shown consistently.
+- README troubleshooting section for start-up order with Proxifier.
+
 ## 0.3.0-alpha.1 – WFP stage A (read-only service)
 
 - **cluckify-svc.exe** (optional Windows service, LocalSystem): installs itself to `%ProgramFiles%\CLUCKIFY` with a protected ACL (administrators write, users read/execute), logs to `%ProgramData%\CLUCKIFY\service.log`. It **only reads** WFP (providers, sublayers, filters via a dynamic session that adds nothing) and the Windows Firewall profile policy. No network settings are changed.

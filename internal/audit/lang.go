@@ -140,8 +140,8 @@ var da = map[string]string{
 	"not installed – portable proxy mode: no system-wide enforcement, programs outside the proxy are not filtered": "ikke installeret – portabel proxy-tilstand: ingen håndhævelse for hele systemet, programmer uden om proxyen filtreres ikke",
 	"installed but not running":            "installeret, men kører ikke",
 	"no valid answer from the service: %s": "intet gyldigt svar fra tjenesten: %s",
-	"running (stage %s) – answer verified to come from the CLUCKIFY service process":     "kører (trin %s) – svaret er bekræftet at komme fra CLUCKIFY-tjenestens proces",
-	"CLUCKIFY owns no WFP objects (enumerated) – stage A changes nothing in the network": "CLUCKIFY ejer ingen WFP-objekter (opregnet) – trin A ændrer intet i netværket",
-	"%d CLUCKIFY WFP object(s) exist although stage A is read-only":                      "%d CLUCKIFY-WFP-objekt(er) findes, selvom trin A kun læser",
-	"ProtonVPN WFP filters detected – CLUCKIFY will never change them":                   "ProtonVPN-WFP-filtre fundet – CLUCKIFY ændrer dem aldrig",
+	"running (stage %s, read-only) – answer verified to come from the CLUCKIFY service process": "kører (trin %s, kun læsning) – svaret er bekræftet at komme fra CLUCKIFY-tjenestens proces",
+	"CLUCKIFY owns no WFP objects (enumerated) – stage A changes nothing in the network":        "CLUCKIFY ejer ingen WFP-objekter (opregnet) – trin A ændrer intet i netværket",
+	"%d CLUCKIFY WFP object(s) exist although stage A is read-only":                             "%d CLUCKIFY-WFP-objekt(er) findes, selvom trin A kun læser",
+	"ProtonVPN WFP filters detected – CLUCKIFY will never change them":                          "ProtonVPN-WFP-filtre fundet – CLUCKIFY ændrer dem aldrig",
 }

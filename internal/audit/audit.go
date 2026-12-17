@@ -831,7 +831,7 @@ func serviceChecks(si *ServiceInfo) []Result {
 	case si.Err != "":
 		add("WFP service", Failed, "no valid answer from the service: %s", si.Err)
 	default:
-		add("WFP service", Verified, "running (stage %s) – answer verified to come from the CLUCKIFY service process", si.Stage)
+		add("WFP service", Verified, "running (stage %s, read-only) – answer verified to come from the CLUCKIFY service process", si.Stage)
 		if si.CluckifyObjects == 0 {
 			add("WFP objects", Verified, "CLUCKIFY owns no WFP objects (enumerated) – stage A changes nothing in the network")
 		} else {
