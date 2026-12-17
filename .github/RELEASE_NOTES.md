@@ -1,8 +1,14 @@
-**CLUCKIFY 0.2.1 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.2.2 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.2.2
+- **New page "Protection"** with two tiers that apply to **all** endpoints:
+- **HARD DENY** – rules that block before everything else; no allow rule, list or profile can override them. **"Block everywhere"** on the Connections page is a one-click emergency block (asks first). Each rule needs a host, port or program.
+- **CLUCKBAN** (opt-in) – a program that keeps trying forbidden ports, local-network addresses or sends invalid proxy requests is quarantined on all endpoints (default: 10 violations in 60 s → 10 minutes). Ordinary blocklist and rule hits **never** count. The reason is shown, you get a notification, and you can release it at once or exclude it permanently. CLUCKIFY and Windows system processes are never quarantined. Purely defensive.
+- Self-test: HARD DENY priority and CLUCKBAN quarantine / release / "blocklist hits don't count" are checked by simulations.
 
 ### What's new in 0.2.1
 - **Honest self-test levels** – new **✓ simulated** (proven in an isolated simulation of the same code) and **⚠ unstable** (passed only after retries – something on the PC reset the connection). Retries no longer hide instability. A simulation only counts if it was refused *for the reason being tested*.

@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.2.2 – HARD DENY and CLUCKBAN
+
+- **HARD DENY** (config `hardDeny`, page *Protection*): global rules that only block, evaluated first on every endpoint – before CLUCKBAN, kill switch, CLUCKGUARD, rules and lists. A rule must name a host, port or program (a blanket rule is refused). "Block everywhere" on the Connections page is the emergency block (with confirmation). Hit counters per rule.
+- **CLUCKBAN v1** (config `ban`, opt-in): counts only these violations per program – forbidden port (CLUCKGUARD), local network (incl. names resolving to local addresses), invalid proxy requests, optional connection flood (off by default). Default 10 violations in 60 s → 10 min quarantine on all endpoints. Never: blocklist/rule hits, CLUCKIFY itself, unknown programs, Windows system processes, whitelisted programs. Reason, time and count shown; "Release now" and "Release and never quarantine"; tray notification. Quarantines live in memory and end on restart.
+- Evaluation order: loop protection → HARD DENY → CLUCKBAN → kill switch → CLUCKGUARD → rules → blocklists → default.
+- CLUCKAUDIT: HARD DENY priority (canary rule vs. allow-all rule), CLUCKBAN quarantine / release / "blocklist hits never count" simulations with a canary program; "CLUCKBAN off" is reported as not protected. All new texts in Danish.
+- Tests: 73 passing, `-race` clean. GUI page not run in the sandbox – needs a look on Windows.
+
 ## 0.2.1 – first application-protection slice
 
 - **CLUCKAUDIT levels:** new **simulated** (proven in an isolated in-memory simulation of the same code) and **unstable** (passed only after retries). Retried successes are no longer shown as verified. Each simulation must be refused *for the reason under test*; a refusal for another reason is reported as inconclusive.

@@ -252,3 +252,32 @@ func TestVerdictRequiresReason(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestAuditHardDenyAndBan(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	g := gateway.New(monitor.New(10), nil)
+	g.Apply(c, true)
+	defer g.StopAll()
+	rs := Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1, HardDeny: 0})
+	if r := find(rs, "—", "HARD DENY priority"); r == nil || r.Level != Simulated {
+		t.Fatalf("priority: %+v", r)
+	}
+	if r := find(rs, "—", "CLUCKBAN"); r == nil || r.Level != NotProtected {
+		t.Fatalf("ban off: %+v", r)
+	}
+	rs = Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1, HardDeny: -1,
+		Ban: gateway.BanSettings(config.Ban{Enabled: true, Threshold: 4})})
+	if find(rs, "—", "HARD DENY priority") != nil {
+		t.Fatal("HARD DENY reported although not requested")
+	}
+	for _, chk := range []string{"CLUCKBAN quarantine", "CLUCKBAN release", "CLUCKBAN and blocklists"} {
+		if r := find(rs, "—", chk); r == nil || r.Level != Simulated {
+			t.Errorf("%s: %+v", chk, r)
+		}
+	}
+	// The audit must not quarantine anything real.
+	if len(g.Ban.List()) != 0 {
+		t.Fatal("audit touched the live quarantine")
+	}
+}

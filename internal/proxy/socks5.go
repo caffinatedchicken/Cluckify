@@ -9,6 +9,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 )
@@ -66,10 +67,14 @@ func (s *Server) handleSOCKS5(c net.Conn, br *bufio.Reader) {
 	// Request: VER CMD RSV ATYP DST.ADDR DST.PORT
 	req := make([]byte, 4)
 	if _, err := io.ReadFull(br, req); err != nil || req[0] != 5 {
+		if err == nil {
+			s.invalidRequest(c, "malformed SOCKS5 request")
+		}
 		return
 	}
 	host, err := readSocksAddr(br, req[3])
 	if err != nil {
+		s.invalidRequest(c, "invalid SOCKS5 address")
 		socksReply(c, repAddrNotSupported)
 		return
 	}
@@ -103,6 +108,9 @@ func (s *Server) handleSOCKS5(c net.Conn, br *bufio.Reader) {
 		switch {
 		case blockedDialErr(err):
 			rep, st = repNotAllowed, monitor.StatusBlocked
+			if errors.Is(err, ErrLAN) {
+				s.violation(mc, ban.KindLAN, err.Error())
+			}
 		case errors.Is(err, ErrBind):
 			rep = repNetworkUnreachable
 		case errors.Is(err, ErrDNS):

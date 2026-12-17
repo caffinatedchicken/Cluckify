@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
@@ -67,6 +68,10 @@ type Options struct {
 	Bypass int
 	// Timeout per network test.
 	Timeout time.Duration
+	// HardDeny is the number of active HARD DENY rules (-1 = not reported).
+	HardDeny int
+	// Ban is the CLUCKBAN configuration in force.
+	Ban ban.Settings
 }
 
 const auditBanner = "cluckify-audit-ok\n"
@@ -87,6 +92,7 @@ func Run(ctx context.Context, snaps []gateway.Snapshot, mon *monitor.Monitor, op
 		out = append(out, checkEndpoint(ctx, s, tl, opt)...)
 	}
 	out = append(out, globalChecks(mon, opt)...)
+	out = append(out, protectionChecks(tl, opt)...)
 	return out
 }
 
@@ -471,6 +477,97 @@ func guardChecks(add func(string, Level, string, ...any), st proxy.Settings, tl 
 	}
 }
 
+// protectionChecks covers the global tiers: HARD DENY and CLUCKBAN.
+func protectionChecks(tl *testListener, opt Options) []Result {
+	var r []Result
+	add := func(check string, l Level, f string, a ...any) { r = append(r, result("—", check, l, f, a...)) }
+	_, tps, _ := net.SplitHostPort(tl.Addr())
+	tport, _ := strconv.Atoi(tps)
+	allowAll := func() *rules.Engine {
+		return rules.NewEngine(rules.Allow, []rules.Rule{{ID: "a", Enabled: true, Action: rules.Allow, Host: "*"}})
+	}
+
+	// HARD DENY priority: a canary HARD DENY rule must win over an explicit
+	// allow-everything rule.
+	if opt.HardDeny >= 0 {
+		if opt.HardDeny == 0 {
+			add("HARD DENY", Info, "no HARD DENY rules – nothing is blocked on all endpoints")
+		} else {
+			add("HARD DENY", Info, "%d HARD DENY rule(s) active on all endpoints", opt.HardDeny)
+		}
+		hard := rules.NewEngine(rules.Allow, []rules.Rule{{ID: "canary", Enabled: true, Action: rules.Block, Host: "127.0.0.1", Ports: tps}})
+		verdict(add, "HARD DENY priority", simulateWith(proxy.Settings{}, simEnv{rules: allowAll(), hard: hard}, tl.Addr(), opt.Timeout), proxy.ReasonHardDeny,
+			"a HARD DENY rule is enforced before an explicit allow rule",
+			"an allow rule overrode a HARD DENY rule")
+	}
+
+	// CLUCKBAN.
+	b := opt.Ban
+	if !b.Enabled {
+		add("CLUCKBAN", NotProtected, "off – programs that keep trying forbidden ports or local addresses are only refused one request at a time")
+		return r
+	}
+	sim := b
+	if sim.Threshold <= 0 {
+		sim.Threshold = ban.DefaultThreshold
+	}
+	if sim.Threshold > 1000 {
+		add("CLUCKBAN", Info, "threshold %d is too high to simulate quickly – mechanism tested with 10", sim.Threshold)
+		sim.Threshold = 10
+	}
+	sim.Whitelist = nil
+	sim.Flood = 0
+	const canary = "cluckify-audit-canary.exe"
+	guard := proxy.Guard{Ports: rules.PortSet(nil), PortSpec: ""}
+	if ps, err := rules.ParsePortSet("1"); err == nil && tport != 1 {
+		guard = proxy.Guard{Ports: ps, PortSpec: "1"}
+	}
+
+	// 1. Repeated violations lead to quarantine; afterwards even allowed
+	//    destinations are refused for that program.
+	m := ban.New()
+	m.Configure(sim)
+	st := proxy.Settings{Guard: guard}
+	for i := 0; i < sim.Threshold; i++ {
+		simulateWith(st, simEnv{ban: m, app: canary}, tl.Addr(), opt.Timeout)
+	}
+	verdict(add, "CLUCKBAN quarantine", simulateWith(proxy.Settings{}, simEnv{ban: m, app: canary}, tl.Addr(), opt.Timeout), "CLUCKBAN",
+		fmt.Sprintf(tr("after %d forbidden-port attempts the program is quarantined on all endpoints"), sim.Threshold),
+		fmt.Sprintf(tr("after %d forbidden-port attempts the program was NOT quarantined"), sim.Threshold))
+
+	// 2. Release works immediately.
+	m.Release(canary)
+	if rel := simulateWith(proxy.Settings{}, simEnv{ban: m, app: canary}, tl.Addr(), opt.Timeout); rel.err == nil && !rel.refused {
+		add("CLUCKBAN release", Simulated, "a released program can connect again immediately")
+	} else if rel.err != nil {
+		add("CLUCKBAN release", Info, "inconclusive: %v", rel.err)
+	} else {
+		add("CLUCKBAN release", Failed, "a released program was still refused (%s)", rel.reason)
+	}
+
+	// 3. Ordinary blocklist hits never count.
+	m2 := ban.New()
+	m2.Configure(sim)
+	eng := rules.NewEngine(rules.Allow, nil)
+	eng.SetLists([]rules.List{{ID: "audit", Name: "audit list", M: hostMatcher("ads.audit-canary.invalid")}})
+	for i := 0; i < sim.Threshold+2; i++ {
+		simulateWith(proxy.Settings{}, simEnv{rules: eng, ban: m2, app: canary}, net.JoinHostPort("ads.audit-canary.invalid", "443"), opt.Timeout)
+	}
+	if q, _ := m2.Check(canary); q {
+		add("CLUCKBAN and blocklists", Failed, "ordinary blocklist hits caused a quarantine")
+	} else {
+		add("CLUCKBAN and blocklists", Simulated, "%d blocklist hits did not cause a quarantine", sim.Threshold+2)
+	}
+	if len(b.Whitelist) > 0 {
+		add("CLUCKBAN", Info, "never quarantined (whitelist): %s", strings.Join(b.Whitelist, ", "))
+	}
+	return r
+}
+
+type hostMatcher string
+
+func (h hostMatcher) Match(host string) bool { return host == string(h) }
+
 type lanResolver struct{}
 
 func (lanResolver) Name() string { return "audit LAN resolver" }
@@ -482,12 +579,31 @@ func (lanResolver) Resolve(context.Context, string) ([]net.IP, error) {
 // over an in-memory pipe (no socket another program could intercept), asking
 // it to connect to target. It reports whether the request was refused.
 func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to time.Duration) simResult {
+	return simulateWith(st, simEnv{adapter: adapter}, target, to)
+}
+
+// simEnv holds optional extras of a simulated proxy instance.
+type simEnv struct {
+	adapter proxy.AdapterCheck
+	rules   *rules.Engine
+	hard    *rules.Engine
+	ban     proxy.Quarantine
+	app     string // simulated client executable
+}
+
+func simulateWith(st proxy.Settings, env simEnv, target string, to time.Duration) simResult {
 	mon := monitor.New(10)
-	srv := proxy.New(mon, rules.NewEngine(rules.Allow, nil))
+	srv := proxy.New(mon, env.rules)
 	srv.SelfPID = -1
-	if adapter != nil {
-		srv.Adapter = adapter
+	if env.adapter != nil {
+		srv.Adapter = env.adapter
 	}
+	if env.app != "" {
+		app := env.app
+		srv.Lookup = func(net.Addr, net.Addr) (int, string) { return 1, app }
+	}
+	srv.SetHardDeny(env.hard)
+	srv.SetQuarantine(env.ban)
 	st.EndpointID, st.LogMode = "audit-sim", "off"
 	srv.SetSettings(st)
 	cl, sv := net.Pipe()

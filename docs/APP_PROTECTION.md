@@ -148,7 +148,7 @@ All CLUCKIFY objects are created under **one CLUCKIFY provider GUID and one sub-
 
 ## 6. Proposed order (planning first, one module at a time)
 1. ✅ **0.2.1** – audit levels *simulated* / *unstable*; Danish audit texts; profile templates NORMAL/STRICT (port allowlist, no-LAN) in user mode.
-2. **0.2.2** – HARD DENY tier + emergency rules; CLUCKBAN v1 for proxied traffic (quarantine, thresholds, release, reasons).
+2. ✅ **0.2.2** – HARD DENY tier + emergency rules; CLUCKBAN v1 for proxied traffic (quarantine, thresholds, release, reasons).
 3. **0.2.3** – LEARNING mode + "approve once / session / permanent" prompts.
 4. **0.3** – `cluckify-svc` + WFP with the recovery policies of section 5a (Safe Recovery / Strict Lockdown, journal, emergency tool, crash/reboot audit) **before** any enforcement feature ships; then lock app to proxy, block app, port allowlists for all apps, inbound default-deny, QUIC/DNS anti-bypass, VPN-only per app, system-wide kill switch, recovery tools.
 5. **0.4** – research + prototype of transparent routing (WinDivert vs. own driver), then CLUCKROUTE "route this .exe through port X".

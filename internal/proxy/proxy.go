@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
@@ -89,6 +90,8 @@ type Server struct {
 
 	settings atomic.Pointer[Settings]
 	rules    atomic.Pointer[rules.Engine]
+	hard     atomic.Pointer[rules.Engine] // HARD DENY tier, shared by all endpoints
+	ban      atomic.Pointer[banHolder]
 	tripped  atomic.Bool
 
 	mu        sync.Mutex
@@ -112,6 +115,64 @@ func (s *Server) SetRules(eng *rules.Engine) {
 		eng = rules.NewEngine(rules.Allow, nil)
 	}
 	s.rules.Store(eng)
+}
+
+// Quarantine is the CLUCKBAN interface used by the proxy. Only the
+// violation kinds below are ever reported – never ordinary rule or
+// blocklist hits.
+type Quarantine interface {
+	Check(app string) (bool, string)
+	Violation(app string, kind ban.Kind, detail string)
+	Connection(app string)
+}
+
+type banHolder struct{ q Quarantine }
+
+// SetHardDeny sets the HARD DENY engine (nil = none). It is evaluated before
+// everything else; its rules can only block.
+func (s *Server) SetHardDeny(e *rules.Engine) { s.hard.Store(e) }
+
+// SetQuarantine sets the CLUCKBAN manager (nil = none).
+func (s *Server) SetQuarantine(q Quarantine) {
+	if q == nil {
+		s.ban.Store(nil)
+		return
+	}
+	s.ban.Store(&banHolder{q})
+}
+
+func (s *Server) quarantine() Quarantine {
+	if h := s.ban.Load(); h != nil {
+		return h.q
+	}
+	return nil
+}
+
+// ReasonHardDeny prefixes block reasons from the HARD DENY tier.
+const ReasonHardDeny = "HARD DENY"
+
+// violation reports a policy violation by the client of mc to CLUCKBAN.
+// CLUCKIFY's own connections are never reported.
+func (s *Server) violation(mc *monitor.Conn, kind ban.Kind, detail string) {
+	q := s.quarantine()
+	if q == nil || mc.App == "" || (mc.PID != 0 && mc.PID == s.SelfPID) {
+		return
+	}
+	q.Violation(mc.App, kind, detail)
+}
+
+// invalidRequest reports a malformed proxy request. The client process is
+// only looked up here (rare path), not for every handshake.
+func (s *Server) invalidRequest(c net.Conn, detail string) {
+	q := s.quarantine()
+	if q == nil || s.Lookup == nil {
+		return
+	}
+	pid, app := s.Lookup(c.RemoteAddr(), c.LocalAddr())
+	if app == "" || (pid != 0 && pid == s.SelfPID) {
+		return
+	}
+	q.Violation(app, ban.KindInvalid, detail)
 }
 
 // Rules returns the current rule engine.
@@ -428,16 +489,36 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 			return true, ReasonLoop
 		}
 	}
+	req := rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App}
+	// 1. HARD DENY – before everything, cannot be overridden.
+	if h := s.hard.Load(); h != nil {
+		if d := h.Evaluate(req); d.Action == rules.Block {
+			return true, ReasonHardDeny + ": " + d.Reason
+		}
+	}
+	// 2. CLUCKBAN quarantine.
+	if q := s.quarantine(); q != nil && mc.App != "" && (mc.PID == 0 || mc.PID != s.SelfPID) {
+		if in, why := q.Check(mc.App); in {
+			return true, why
+		}
+		q.Connection(mc.App)
+	}
 	st := s.settings.Load()
 	if st.KillSwitch.Enabled {
 		if _, ok := s.Adapter(st.KillSwitch.Adapter); !ok {
 			return true, "kill switch"
 		}
 	}
+	// 3. CLUCKGUARD (profile ports / local network).
 	if why := st.Guard.check(mc.Host, mc.Port); why != "" {
+		kind := ban.KindPort
+		if strings.HasPrefix(why, ReasonGuardLAN) {
+			kind = ban.KindLAN
+		}
+		s.violation(mc, kind, why)
 		return true, why
 	}
-	d := s.rules.Load().Evaluate(rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App})
+	d := s.rules.Load().Evaluate(req)
 	if d.Action == rules.Block {
 		return true, d.Reason
 	}

@@ -20,6 +20,8 @@ One small portable `.exe`, no installer, no drivers, no administrator rights, no
 | **CLUCKFILTER** | ✅ new in 0.2 (alpha) | Blocklists per profile (HaGeZi, StevenBlack or your own URL/file), subdomain matching, own rules override lists, downloads only on click, SHA-256 + 3 versions with rollback. |
 | **CLUCKAUDIT** | ✅ new in 0.2 (alpha) | Self-test page: live tests and simulations per endpoint (relay, fail-closed upstream/DNS, kill-switch drop, blocklists, exposure) reported as *verified*, *simulated*, *unstable*, *assumed*, *not protected* or *failed*. English and Danish. |
 | **CLUCKGUARD** | ✅ new in 0.2.1 (user mode) | Per profile: allowed destination ports and "block local network" (incl. DNS-rebinding protection), checked before every rule. Templates NORMAL / STRICT. System-wide per-app enforcement (WFP) planned for 0.3 – see [docs/APP_PROTECTION.md](docs/APP_PROTECTION.md). |
+| **HARD DENY** | ✅ new in 0.2.2 | Rules that block on **every** endpoint before anything else – no allow rule, list or profile can override them. One-click emergency block ("Block everywhere") from the Connections page. |
+| **CLUCKBAN** | ✅ new in 0.2.2 (opt-in) | Fail2Ban-inspired, purely defensive quarantine: a program that repeatedly tries forbidden ports, local addresses or sends invalid proxy requests is refused on all endpoints for a while. Blocklist hits never count; whitelist, manual release, reason shown, CLUCKIFY/system processes never quarantined. |
 | **CLUCKCOMPANION** | 🗺️ long-term | Optional browser extension for what a proxy cannot see inside HTTPS (tracking parameters, WebRTC, status). |
 | **CLUCKBOX** | 🗺️ planned | Application isolation. Research only – see [ROADMAP.md](ROADMAP.md). |
 

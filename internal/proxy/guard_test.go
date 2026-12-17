@@ -19,12 +19,14 @@ func guardFor(t *testing.T, ports string, lan bool) Guard {
 	return Guard{Ports: p, PortSpec: ports, BlockLAN: lan}
 }
 
+// lastReason returns all recorded block/failure reasons (newline-joined),
+// independent of the monitor's list order.
 func lastReason(s *Server) string {
-	l := s.Mon.List()
-	if len(l) == 0 {
-		return ""
+	var b []string
+	for _, c := range s.Mon.List() {
+		b = append(b, c.Reason)
 	}
-	return l[0].Reason
+	return strings.Join(b, "\n")
 }
 
 func TestGuardPortAllowlistBeatsAllowRules(t *testing.T) {

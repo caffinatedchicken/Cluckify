@@ -49,6 +49,7 @@ const (
 	pgSys
 	pgAudit
 	pgRules
+	pgProtect
 	pgLists
 	pgProxy
 	pgNet
@@ -184,6 +185,7 @@ type App struct {
 	ep                                                        endpointPage
 	lp                                                        listsPage
 	au                                                        auditPage
+	pp                                                        protectPage
 	statuses                                                  []gateway.Status
 	rulesProfLbl, rulesProf                                   HWND
 	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
@@ -460,7 +462,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -511,6 +513,7 @@ func (a *App) build() {
 		a.button(T("btn.allowhost"), roleButton, func() { a.ruleFromConn(rules.Allow, false, 0) }),
 		a.button(T("btn.allowhost1h"), roleButton, func() { a.ruleFromConn(rules.Allow, false, time.Hour) }),
 		a.button(T("btn.blockapp"), roleDanger, func() { a.ruleFromConn(rules.Block, true, 0) }),
+		a.button(T("btn.hardeverywhere"), roleDanger, a.hardDenyFromConn),
 		a.button(T("btn.clear"), roleButton, func() { a.d.Mon.ClearHistory(); a.refreshConns() }),
 	}
 
@@ -568,6 +571,9 @@ func (a *App) build() {
 	}
 
 	// Blocklists
+	a.building = pgProtect
+	a.buildProtect()
+
 	a.building = pgLists
 	a.buildLists()
 
@@ -850,6 +856,8 @@ func (a *App) layout() {
 		a.layoutEndpoints(x0, y, cw, ch)
 	case pgLists:
 		a.layoutLists(x0, y, cw, ch)
+	case pgProtect:
+		a.layoutProtect(x0, y, cw, ch)
 	case pgAudit:
 		a.layoutAudit(x0, y, cw, ch)
 	case pgNet:
@@ -903,6 +911,8 @@ func (a *App) showPage(p int) {
 		a.refreshEndpoints(true)
 	case pgLists:
 		a.refreshLists()
+	case pgProtect:
+		a.refreshProtect()
 	case pgConn:
 		a.refreshConns()
 	}
@@ -1450,6 +1460,17 @@ func (a *App) ruleFromConn(act rules.Action, byApp bool, dur time.Duration) {
 	a.balloon(i18n.T("rule.added"), fmt.Sprintf(i18n.T("rule.addedto"), c.Profile), false)
 }
 
+// hardDenyFromConn adds the selected connection's host as a HARD DENY rule
+// (emergency block on every endpoint).
+func (a *App) hardDenyFromConn() {
+	i := selIndex(a.connList.h)
+	if i < 0 || i >= len(a.conns) {
+		msgBox(a.hwnd, i18n.T("select.first"), version.Name, MB_ICONINFO)
+		return
+	}
+	a.addHardDeny(rules.Rule{Host: a.conns[i].Host, Note: "emergency block from connection monitor"})
+}
+
 func (a *App) importProfile() {
 	path, ok := fileDialog(a.hwnd, false, i18n.T("btn.import"), "")
 	if !ok {
@@ -1926,6 +1947,10 @@ func (a *App) tick() {
 
 	a.pollLists()
 	a.pollAudit()
+	if a.page == pgProtect && a.ticks%2 == 0 {
+		a.refreshQuarantine()
+		pInvalidateRect.Call(a.pp.hdList.h, 0, 0)
+	}
 	if a.page == pgLists && a.ticks%5 == 0 {
 		pInvalidateRect.Call(a.lp.list.h, 0, 0)
 	}
@@ -1936,6 +1961,8 @@ func (a *App) tick() {
 		switch e.Kind {
 		case monitor.EventKillSwitch:
 			a.balloon(T("notify.ks"), e.Message, true)
+		case monitor.EventBan:
+			a.balloon(T("ban.notify"), e.Message, true)
 		case monitor.EventError:
 			a.balloon(version.Name, e.Message, true)
 		case monitor.EventBlocked:

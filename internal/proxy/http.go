@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
@@ -45,6 +47,7 @@ func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {
 		host, portStr, err := net.SplitHostPort(req.Host)
 		port, perr := strconv.Atoi(portStr)
 		if err != nil || perr != nil || port < 1 || port > 65535 {
+			s.invalidRequest(c, "invalid CONNECT target")
 			writeHTTPError(c, http.StatusBadRequest, "CLUCKPROXY: invalid CONNECT target")
 			return
 		}
@@ -62,6 +65,9 @@ func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {
 			st := monitor.StatusFailed
 			if blockedDialErr(err) {
 				st = monitor.StatusBlocked
+				if errors.Is(err, ErrLAN) {
+					s.violation(mc, ban.KindLAN, err.Error())
+				}
 			}
 			s.Mon.Finish(mc, st, err.Error())
 			return
@@ -78,6 +84,7 @@ func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {
 
 	// Plain HTTP proxy request: requires an absolute URL.
 	if req.URL == nil || req.URL.Host == "" {
+		s.invalidRequest(c, "not a proxy request (direct request to the proxy port)")
 		writeHTTPError(c, http.StatusBadRequest, "This is CLUCKPROXY, a local HTTP/HTTPS/SOCKS5 proxy. Configure it as a proxy in your application.")
 		return
 	}
@@ -106,6 +113,9 @@ func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {
 		st := monitor.StatusFailed
 		if blockedDialErr(err) {
 			st = monitor.StatusBlocked
+			if errors.Is(err, ErrLAN) {
+				s.violation(mc, ban.KindLAN, err.Error())
+			}
 		}
 		s.Mon.Finish(mc, st, err.Error())
 		return

@@ -56,8 +56,8 @@
 | T30 | Gap during boot before the service starts | Boot-time filters hand over atomically to persistent filters; audit records the state at each boot |
 | T31 | Stale or tampered persistent filters (wrong rules survive) | State journal comparison and repair, one provider GUID, transactions, audit "expected filters present" |
 | T23 | Compromise of the privileged service | Minimal named-pipe API with ACL, input validation, no network listeners, no plugin loading; UI unprivileged |
-| T24 | False-positive quarantine disrupts work | Ad/tracker list hits excluded, conservative thresholds, whitelist, one-click release, reason shown, temporary by default |
-| T25 | Quarantine used as an attack (spoofed violations) | Only local, app-attributed events count; never quarantine CLUCKIFY or system-critical processes; rate limits |
+| T24 | False-positive quarantine disrupts work (0.2.2: implemented as described) | Ad/tracker list hits excluded, conservative thresholds, whitelist, one-click release, reason shown, temporary by default |
+| T25 | Quarantine used as an attack (spoofed violations) (0.2.2: implemented for proxied traffic) | Only local, app-attributed events count; never quarantine CLUCKIFY or system-critical processes; rate limits |
 | T26 | App bypasses via QUIC/UDP, direct DNS or IPv6 | WFP anti-bypass filters per profile (0.3); audit checks for each |
 | T27 | Driver risk (stability, signing, supply chain) | Prefer WFP filters; driver only for transparent routing, using a signed, maintained component (WinDivert) unless an own driver is justified |
 | T28 | Overclaiming exploit protection | CLUCKSHIELD documented as attack-surface reduction only; no zero-day claims; audit wording |

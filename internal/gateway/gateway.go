@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
@@ -74,6 +75,10 @@ type Gateway struct {
 	order    []string
 	engines  map[string]*rules.Engine // one engine per profile (shared hit counters)
 	wanted   bool                     // whether endpoints should be running
+
+	hard *rules.Engine // HARD DENY tier shared by all endpoints
+	// Ban is CLUCKBAN, shared by all endpoints (one app = one quarantine).
+	Ban *ban.Manager
 }
 
 // ListSource returns the loaded set for a list id (nil if not downloaded).
@@ -83,7 +88,27 @@ type ListSource interface {
 
 // New creates an empty gateway.
 func New(mon *monitor.Monitor, lookup proxy.ProcessLookup) *Gateway {
-	return &Gateway{Mon: mon, Lookup: lookup, inst: map[string]*instance{}, engines: map[string]*rules.Engine{}}
+	g := &Gateway{Mon: mon, Lookup: lookup, inst: map[string]*instance{}, engines: map[string]*rules.Engine{},
+		hard: rules.NewEngine(rules.Allow, nil), Ban: ban.New()}
+	g.Ban.OnQuarantine = func(e ban.Entry) {
+		if mon != nil {
+			mon.Event(monitor.EventBan, e.App+": "+e.Reason)
+		}
+	}
+	return g
+}
+
+// HardDeny returns the shared HARD DENY engine.
+func (g *Gateway) HardDeny() *rules.Engine {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.hard
+}
+
+// BanSettings converts the configuration to CLUCKBAN settings.
+func BanSettings(b config.Ban) ban.Settings {
+	return ban.Settings{Enabled: b.Enabled, Threshold: b.Threshold, Window: time.Duration(b.WindowSec) * time.Second,
+		Duration: time.Duration(b.Minutes) * time.Minute, Flood: b.FloodPer10s, Whitelist: b.Whitelist}
 }
 
 func settingsFor(e config.Endpoint, p *config.Profile) proxy.Settings {
@@ -108,6 +133,16 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.wanted = run
+
+	// HARD DENY and CLUCKBAN are global: the same for every endpoint.
+	var hd []rules.Rule
+	for _, r := range cfg.HardDeny {
+		if r.Enabled && r.Action == rules.Block {
+			hd = append(hd, r)
+		}
+	}
+	g.hard.Set(rules.Allow, hd)
+	g.Ban.Configure(BanSettings(cfg.Ban))
 
 	// Rule engines per profile: reuse to keep hit counters.
 	seen := map[string]bool{}
@@ -192,6 +227,8 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 		st.Resolver = res
 		in.srv.SetSettings(st)
 		in.srv.SetRules(g.engines[p.Name])
+		in.srv.SetHardDeny(g.hard)
+		in.srv.SetQuarantine(g.Ban)
 
 		shouldRun := run && e.Enabled
 		if in.srv.Running() && (!shouldRun || in.listen != e.Listen) {

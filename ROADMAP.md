@@ -29,7 +29,7 @@
 
 ## 0.2.x – Application protection in user mode
 - ✅ 0.2.1: audit levels *simulated* and *unstable* (retries must not hide instability); Danish audit texts; profile templates NORMAL / STRICT (per-app port allowlists, no LAN access)
-- 0.2.2: HARD DENY tier + emergency rules; **CLUCKBAN v1** (quarantine for repeated violations in proxied traffic; never triggered by ad/tracker list hits; manual release; reasons shown)
+- ✅ 0.2.2: HARD DENY tier + emergency rules; **CLUCKBAN v1** (quarantine for repeated violations in proxied traffic; never triggered by ad/tracker list hits; manual release; reasons shown)
 - 0.2.3: **LEARNING** profile and "approve once / session / permanently" prompts; LOCKDOWN preset
 
 ## 0.3 – System-wide enforcement (opt-in, separate service) + DNS/filter extras

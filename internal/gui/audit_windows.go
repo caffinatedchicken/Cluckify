@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/audit"
+	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 )
 
@@ -58,7 +59,14 @@ func (a *App) auditRun() {
 	enable(p.run, false)
 	setText(p.summary, i18n.T("audit.running"))
 	a.refreshSys(true) // fresh "bypasses proxy" count
-	opt := audit.Options{TestDNS: checked(p.dnsCheck), Bypass: a.bypassCount}
+	hd := 0
+	for _, r := range a.cfg.HardDeny {
+		if r.Enabled {
+			hd++
+		}
+	}
+	opt := audit.Options{TestDNS: checked(p.dnsCheck), Bypass: a.bypassCount, HardDeny: hd,
+		Ban: gateway.BanSettings(a.cfg.Ban)}
 	snaps := a.d.Gateway.Snapshots()
 	mon := a.d.Mon
 	ch := p.done

@@ -272,6 +272,57 @@ type Config struct {
 	Profiles      []Profile   `json:"profiles"`
 	Logging       Logging     `json:"logging"`
 	UI            UI          `json:"ui"`
+	// HardDeny rules block on every endpoint and are evaluated before
+	// everything else; no allow rule, list or profile can override them.
+	HardDeny []rules.Rule `json:"hardDeny,omitempty"`
+	// Ban configures CLUCKBAN (quarantine after repeated violations).
+	Ban Ban `json:"ban,omitempty"`
+}
+
+// Ban is the CLUCKBAN configuration. Zero values mean defaults.
+type Ban struct {
+	Enabled     bool     `json:"enabled"`
+	Threshold   int      `json:"threshold,omitempty"`   // violations within WindowSec
+	WindowSec   int      `json:"windowSec,omitempty"`   // default 60
+	Minutes     int      `json:"minutes,omitempty"`     // quarantine length, default 10
+	FloodPer10s int      `json:"floodPer10s,omitempty"` // 0 = flood detection off
+	Whitelist   []string `json:"whitelist,omitempty"`   // executable names never quarantined
+}
+
+// Validate checks ranges.
+func (b Ban) Validate() error {
+	switch {
+	case b.Threshold < 0 || b.Threshold > 10000:
+		return errors.New("CLUCKBAN: threshold must be 1–10000")
+	case b.WindowSec < 0 || b.WindowSec > 86400:
+		return errors.New("CLUCKBAN: window must be 1–86400 seconds")
+	case b.Minutes < 0 || b.Minutes > 7*24*60:
+		return errors.New("CLUCKBAN: quarantine length must be 1 minute – 7 days")
+	case b.FloodPer10s < 0 || b.FloodPer10s > 100000:
+		return errors.New("CLUCKBAN: flood limit must be 0 (off) – 100000")
+	}
+	for _, w := range b.Whitelist {
+		if strings.ContainsAny(w, `/\:`) {
+			return fmt.Errorf("CLUCKBAN whitelist: %q must be an executable name such as firefox.exe", w)
+		}
+	}
+	return nil
+}
+
+// ValidateHardDeny checks one HARD DENY rule: it must block and must match
+// something specific (a blanket rule would cut off all proxied traffic).
+func ValidateHardDeny(r *rules.Rule) error {
+	if r.Action != rules.Block {
+		return errors.New("HARD DENY rules can only block")
+	}
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	h := strings.TrimSpace(r.Host)
+	if (h == "" || h == "*") && strings.TrimSpace(r.Ports) == "" && strings.TrimSpace(r.App) == "" {
+		return errors.New("a HARD DENY rule needs a host, port or application – it would block everything")
+	}
+	return nil
 }
 
 // Default returns secure defaults: loopback only, no upstream, allow by
@@ -359,6 +410,20 @@ func ValidateListen(l string, allowLAN bool) error {
 
 // Validate checks the configuration for unsafe or invalid values.
 func (c *Config) Validate() error {
+	hids := map[string]bool{}
+	for i := range c.HardDeny {
+		r := &c.HardDeny[i]
+		if r.ID == "" || hids[r.ID] {
+			return errors.New("HARD DENY rule with a missing or duplicate id")
+		}
+		hids[r.ID] = true
+		if err := ValidateHardDeny(r); err != nil {
+			return fmt.Errorf("HARD DENY rule %s: %w", r.Host, err)
+		}
+	}
+	if err := c.Ban.Validate(); err != nil {
+		return err
+	}
 	ids, names, addrs := map[string]bool{}, map[string]bool{}, map[string]string{}
 	for _, e := range c.Endpoints {
 		if e.ID == "" || ids[e.ID] {
@@ -787,4 +852,23 @@ func NewID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// AddHardDeny adds a HARD DENY rule (always enabled, action block). An
+// identical existing rule is reused. Returns the rule's id.
+func (c *Config) AddHardDeny(r rules.Rule) (string, error) {
+	r.Action = rules.Block
+	r.Enabled = true
+	r.Expires = nil
+	if err := ValidateHardDeny(&r); err != nil {
+		return "", err
+	}
+	for _, x := range c.HardDeny {
+		if strings.EqualFold(x.Host, r.Host) && x.Ports == r.Ports && strings.EqualFold(x.App, r.App) {
+			return x.ID, nil
+		}
+	}
+	r.ID = NewID()
+	c.HardDeny = append(c.HardDeny, r)
+	return r.ID, nil
 }
