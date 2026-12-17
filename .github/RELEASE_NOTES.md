@@ -1,8 +1,11 @@
-**CLUCKIFY 0.3.0-alpha.2 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.3 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.3
+- **Start CLUCKIFY with Windows** (Profiles page): starts quietly in the notification area with the proxy running – so Proxifier always finds CLUCKIFY after a restart. No admin rights; visible and removable in Task Manager → Startup.
 
 ### What's new in 0.3.0-alpha.2
 - **Clear kill-switch message instead of a notification flood:** when a port blocks because the VPN is not connected, you get **one** notification saying so and what to do, a red line on the dashboard and in the tray tooltip, and one notification when traffic flows again. Refused connections are no longer announced one by one.

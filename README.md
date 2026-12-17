@@ -87,5 +87,5 @@ CLUCKIFY er et lille, gratis open source-program til Windows. Det samler en loka
 
 CLUCKIFY is fail-closed on purpose. Two situations look like "the internet is broken":
 
-1. **Proxifier starts with Windows, CLUCKIFY does not.** Proxifier then sends traffic to 127.0.0.1:3686/3687 where nothing listens, so every proxied program fails. Fix: enable **Start with Windows** in CLUCKIFY (Profiles page), or start CLUCKIFY before using the programs.
+1. **Proxifier starts with Windows, CLUCKIFY does not.** Proxifier then sends traffic to 127.0.0.1:3686/3687 where nothing listens, so every proxied program fails. Fix (since 0.3.0-alpha.3): Profiles page → **Start CLUCKIFY with Windows** (it starts quietly in the notification area; "Start proxy when CLUCKIFY opens" is switched on with it). It is a normal per-user startup entry – no admin rights, visible and removable in Task Manager → Startup.
 2. **A port has the kill switch on and the VPN is not connected yet.** That port refuses all traffic until the VPN is up – nothing leaks. Since 0.3.0-alpha.2 CLUCKIFY says so once (notification), keeps a red line on the dashboard and in the tray tooltip, and tells you when traffic flows again. ProtonVPN's own (permanent) kill switch can block in the same way until ProtonVPN is connected.

@@ -172,7 +172,7 @@ type App struct {
 	pxProfile, pxName, pxNew, pxDel                               HWND
 	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter HWND
 	pxDNS, pxLAN, pxLog, pxRet, pxOmit, pxNotify, pxTray, pxAuto  HWND
-	pxNotifyLbl                                                   HWND
+	pxNotifyLbl, pxWinStart                                       HWND
 	pxTheme, pxLang, pxApply, pxSaved                             HWND
 	pxImport, pxExport                                            HWND
 	bindNames, ksNames                                            []string
@@ -289,8 +289,10 @@ func Run(d Deps) error {
 	a.ready = true
 	a.showPage(pgDash)
 	a.layout()
-	pShowWindow.Call(h, SW_SHOW)
-	pUpdateWindow.Call(h)
+	if !winapi.StartedInTray() {
+		pShowWindow.Call(h, SW_SHOW)
+		pUpdateWindow.Call(h)
+	} // started with Windows: stay in the notification area (tray icon)
 
 	if d.LoadErr != nil {
 		msgBox(h, d.LoadErr.Error(), version.Name, MB_ICONWARNING)
@@ -641,6 +643,11 @@ func (a *App) build() {
 	a.pxNotify = a.combo([]string{T("notify.all"), T("notify.important"), T("notify.off")}, 0, nil)
 	a.pxTray = a.check(T("proxy.tray"), nil)
 	a.pxAuto = a.check(T("proxy.autostart"), nil)
+	a.pxWinStart = a.check(T("proxy.winstart"), func() {
+		if checked(a.pxWinStart) && !checked(a.pxAuto) {
+			setChecked(a.pxAuto, true) // starting with Windows is only useful with the proxy running
+		}
+	})
 	lbl("proxy.theme")
 	a.pxTheme = a.combo([]string{T("theme.dark"), T("theme.light")}, 0, nil)
 	lbl("proxy.lang")
@@ -846,7 +853,7 @@ func (a *App) layout() {
 		move(a.pxLbls[7], rlx, yy+S(4), S(195), rowH)
 		move(a.pxRet, rfx, yy, S(80), rowH)
 		yy += S(34)
-		for _, c := range []HWND{a.pxOmit, a.pxTray, a.pxAuto} {
+		for _, c := range []HWND{a.pxOmit, a.pxTray, a.pxAuto, a.pxWinStart} {
 			move(c, rlx, yy, cw-(rlx-x0), rowH)
 			yy += S(30)
 		}
@@ -1662,6 +1669,8 @@ func (a *App) loadProxyPage() {
 	send(a.pxNotify, CB_SETCURSEL, uintptr(map[string]int{config.NotifyAll: 0, config.NotifyImportant: 1, config.NotifyOff: 2}[c.UI.Notify()]), 0)
 	setChecked(a.pxTray, c.UI.MinimizeToTray)
 	setChecked(a.pxAuto, c.UI.StartProxy)
+	_, thisCopy := winapi.Autostart()
+	setChecked(a.pxWinStart, thisCopy)
 	th := 0
 	if c.UI.Theme == "light" {
 		th = 1
@@ -1746,6 +1755,11 @@ func (a *App) applyProxyPage() {
 		c.Logging.RetentionDays = 7
 	}
 	c.Logging.OmitHosts = checked(a.pxOmit)
+	if on := checked(a.pxWinStart); func() bool { _, cur := winapi.Autostart(); return cur != on }() {
+		if err := winapi.SetAutostart(on); err != nil {
+			msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		}
+	}
 	c.UI.NotifyLevel = []string{config.NotifyAll, config.NotifyImportant, config.NotifyOff}[max(comboSel(a.pxNotify), 0)]
 	c.UI.Notifications = c.UI.NotifyLevel == config.NotifyAll
 	c.UI.MinimizeToTray = checked(a.pxTray)
