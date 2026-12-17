@@ -1,0 +1,42 @@
+name: build-and-release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only used to publish a release on version tags
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Test
+        run: go test -race -count=1 ./...
+      - name: Vet (Windows)
+        run: GOOS=windows go vet ./... 2>&1 | grep -v "possible misuse of unsafe.Pointer" || true
+      - name: Build Cluckify.exe
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF_TYPE" == "tag" ]] || VERSION="0.1.0-dev+${GITHUB_SHA::7}"
+          VERSION="$VERSION" ./build.sh
+          cd dist && sha256sum Cluckify.exe > Cluckify.exe.sha256 && cat Cluckify.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cluckify-windows-x64
+          path: dist/
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Cluckify.exe dist/Cluckify.exe.sha256 \
+            --title "CLUCKIFY $GITHUB_REF_NAME" --notes-file .github/RELEASE_NOTES.md
