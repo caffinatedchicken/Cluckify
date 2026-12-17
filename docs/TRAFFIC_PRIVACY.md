@@ -42,7 +42,18 @@ Goal: **measurable** reduction of network-metadata exposure, protocol fingerprin
   - Side effect noted by the authors: the WireGuard modifications likely make **censorship easier** (the tunnel becomes more recognisable).
   - Defences tightly tuned to one dataset deal poorly with other traffic; ephemeral defences generalise better.
   - Code: Rust crates `maybenot-cli`, `maybenot-gen`, `maybenot-machines` (MIT/Apache-2.0).
-- **WFDefProxy** (Gong et al.): implemented FRONT, Tamaraw and Random-WT as a Tor pluggable transport. Random-WT reduced the strongest attack's accuracy by only 7 % (ineffective); Tamaraw cost 21 % time overhead in practice vs. 51–242 % estimated in simulation. The defences protect only between client and a **trusted bridge**.
+- **WFDefProxy** (Gong, Zhang, Zhang, Wang – arXiv 2111.12629 / IEEE TIFS 2024; full text read 2026-12-17): the first **real-network** implementation of FRONT, Tamaraw and Random-WT, built on obfs4proxy (a Go pluggable transport) between a Tor client and a **cooperating, trusted bridge** that adds/removes dummy packets. Tranco top-100 monitored sites, 90,000 unmonitored, 100,000 traces per dataset; attacks kFP, CUMUL, DF, Var-CNN (30 epochs).
+  | Defence | Data / time overhead (open world) | Best attack (DF), open world |
+  |---|---|---|
+  | none | – | TPR 98 %, precision 95 % |
+  | Tamaraw (constant rate) | 179 % / 21 % | TPR 6 %, precision 12 % |
+  | FRONT (random padding) | 75 % / 0 % | TPR 43 %, precision 57 % |
+  | Random-WT (half-duplex + fake bursts) | 88 % / 23 % | TPR 83 %, precision 75 % – ineffective |
+  - Closed world: DF accuracy 98 % undefended → 17 % Tamaraw (142 % data, 30 % time) → 63 % FRONT (68 % / 2 %) → 92 % Random-WT.
+  - **Simulation ≠ reality:** FRONT cost 23 % more data in the real implementation than in simulation; Tamaraw 28–45 % *less*; simulated time overheads for Tamaraw in earlier work (51–242 %) were far too high. The authors conclude that defences must ultimately be evaluated as real implementations.
+  - Practical issue: a network-layer defence does not know when a page load ends → "soft stop" after ~1 s without real packets, plus signalling between client and proxy.
+  - The bridge must be trusted (it sees the defended traffic); the authors note it could itself be the attacker.
+  - **Reading together with PoPETs 2026:** WFDefProxy's attacks trained for 30 epochs; with unlimited training (PoPETs 2026) FRONT-style padding-only defences no longer helped (≈96 % accuracy). Only regularising/blocking defences such as Tamaraw held up in both studies – at roughly +130–180 % data.
 
 **Key consequence:** padding/cover traffic only works **inside an encrypted tunnel whose other end cooperates** (drops dummy packets, pads its own direction). A client-only proxy that sends extra bytes to a normal website does not hide the site's response pattern and may break connections.
 
