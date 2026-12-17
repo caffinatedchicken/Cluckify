@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -79,7 +81,40 @@ func copyFile(src, dst string) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
+	// Verify the copy before it replaces anything.
+	if err := sameContent(src, tmp); err != nil {
+		os.Remove(tmp)
+		return err
+	}
 	return os.Rename(tmp, dst) // MoveFileEx(REPLACE_EXISTING): atomic on the same volume
+}
+
+func sameContent(a, b string) error {
+	sum := func(p string) (string, int64, error) {
+		f, err := os.Open(p)
+		if err != nil {
+			return "", 0, err
+		}
+		defer f.Close()
+		h := sha256.New()
+		n, err := io.Copy(h, f)
+		return hex.EncodeToString(h.Sum(nil)), n, err
+	}
+	ha, na, err := sum(a)
+	if err != nil {
+		return err
+	}
+	hb, nb, err := sum(b)
+	if err != nil {
+		return err
+	}
+	if na == 0 {
+		return fmt.Errorf("%s is empty – refusing to install it", a)
+	}
+	if ha != hb || na != nb {
+		return fmt.Errorf("copy of %s does not match the original (size %d vs %d) – not installed", a, nb, na)
+	}
+	return nil
 }
 
 func install() error {
@@ -125,10 +160,20 @@ func install() error {
 			return fmt.Errorf("copy service binary: %w", err)
 		}
 	}
+	// The emergency tool must be installed too: it is what works when
+	// everything else has failed. Never skip it silently.
 	if rec := filepath.Join(filepath.Dir(self), svcproto.RecoverExe); fileExists(rec) {
 		if err := copyFile(rec, filepath.Join(dir, svcproto.RecoverExe)); err != nil {
-			fmt.Println("warning: could not copy", svcproto.RecoverExe+":", err)
+			fmt.Println("WARNING: could not install", svcproto.RecoverExe+":", err)
+		} else {
+			fmt.Println("Installed the emergency tool", svcproto.RecoverExe)
 		}
+	} else {
+		fmt.Println()
+		fmt.Println("WARNING: " + svcproto.RecoverExe + " was not found next to " + filepath.Base(self) + " (" + filepath.Dir(self) + ").")
+		fmt.Println("         The emergency recovery tool is NOT installed. Download it from the same release,")
+		fmt.Println("         put it in that folder and install again.")
+		fmt.Println()
 	}
 	fmt.Println("Installed to", dir, "(writable by administrators only)")
 
