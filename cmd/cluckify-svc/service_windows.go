@@ -110,6 +110,7 @@ func (p *pipeServer) create(first bool) (windows.Handle, error) {
 
 func (p *pipeServer) serve() {
 	h := p.first
+	fails := 0
 	for {
 		err := windows.ConnectNamedPipe(h, nil)
 		select {
@@ -119,19 +120,31 @@ func (p *pipeServer) serve() {
 		default:
 		}
 		if err != nil && err != windows.ERROR_PIPE_CONNECTED {
-			p.s.log.printf("connect: %v", err)
+			// Never spin: back off on repeated errors (up to 30 s) and log
+			// only the first few, so a broken pipe can never eat CPU or disk.
 			windows.CloseHandle(h)
+			fails++
+			if fails <= 5 {
+				p.s.log.printf("connect: %v", err)
+			}
+			d := time.Duration(fails) * 200 * time.Millisecond
+			if d > 30*time.Second {
+				d = 30 * time.Second
+			}
+			select {
+			case <-p.stopped:
+				return
+			case <-time.After(d):
+			}
 		} else {
+			fails = 0
 			go p.handle(h)
 		}
 		var cerr error
 		h, cerr = p.create(false)
 		if cerr != nil {
-			p.s.log.printf("create pipe instance: %v", cerr)
-			time.Sleep(time.Second)
-			if h, cerr = p.create(false); cerr != nil {
-				return
-			}
+			p.s.log.printf("create pipe instance: %v – pipe server stopped (service stays idle)", cerr)
+			return
 		}
 	}
 }
@@ -251,6 +264,9 @@ func (l *logger) printf(f string, a ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.f != nil {
+		if st, err := l.f.Stat(); err == nil && st.Size() > 4<<20 {
+			return // hard cap: the log can never fill the disk
+		}
 		fmt.Fprintf(l.f, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(f, a...))
 	}
 }
