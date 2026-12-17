@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3 planning – WFP service (docs/WFP_PLAN.md)
+
+- Libraries inspected by cloning: tailscale/wf (BSD-3, selected), wireguard-windows firewall (MIT, reference), ProtonVPN win-app (GPLv3, reference – dynamic + permanent kill-switch sessions), simplewall and Portmaster (GPLv3, reference).
+- Offline build check: tailscale/wf at commit 6fbb0a6 + x/sys v0.30.0 + netipx cross-compile for Windows with Go 1.24 (throw-away prototype, not in the repo).
+- WFP facts used: block overrides permit across sublayers unless a permit is hard; no parent-process/PID condition at ALE_AUTH_CONNECT → CLUCKTREE is best effort in user mode.
+- Architecture decisions AD-15 (tailscale/wf vendored), AD-16 (no hard permits), AD-17 (children inherit restrictions only); threats T36–T39.
+- Next: step A (read-only service + recovery `--list`), only after the user approves starting implementation.
+
 ## Decisions 2026-12-17 – priorities and obfuscation research
 
 - Priorities set (see ROADMAP): WFP enforcement + anti-bypass → CLUCKROUTE → PQ verification → ODoH / ECH / browser / Maybenot-DAITA integration. Obfuscation research must not delay these.

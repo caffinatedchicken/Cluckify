@@ -1,0 +1,104 @@
+# CLUCKIFY 0.3 – WFP enforcement plan (CLUCKROUTE / CLUCKGUARD / CLUCKTREE)
+
+_Status: planning · 2026-12-17 · nothing here is implemented. Companion to docs/APP_PROTECTION.md (§5a recovery policies)._
+
+Principles: **minimal privileged code, no silent bypass, nothing system-wide without explicit approval, every step testable in isolation.** The portable proxy mode (Cluckify.exe, no admin, no service) stays a fully independent option and keeps working without any of this.
+
+---
+
+## 1. Library evaluation (done 2026-12-17, repositories cloned and inspected)
+
+| Candidate | Language / licence | Use for CLUCKIFY |
+|---|---|---|
+| **tailscale/wf** (formerly inet.af/wf) | Go, **BSD-3-Clause** | **Selected.** Go API for WFP sessions, providers, sublayers and rules; supports dynamic sessions, persistent and boot-time filters, hard/soft actions, ALE app-ID conditions, security-descriptor values and drop events. Used in production by Tailscale; the README warns that API stability is not guaranteed and some functionality is missing → **pin a commit and vendor it**. HEAD (Dec 2026) needs Go 1.26; commit `6fbb0a6` (2024, `go 1.18`) builds **offline with Go 1.24** together with golang.org/x/sys v0.30.0 and go4.org/netipx (both BSD-3) – verified by cross-compiling a throw-away prototype (dynamic session + app block rule). |
+| WireGuard/wireguard-windows `tunnel/firewall` | Go, MIT | Reference design: a kill-switch built on a **dynamic** session, permits for its own process and the tunnel. Good to read, not a library. |
+| ProtonVPN/win-app (`ProtonVPN.Service/Firewall`, `ProtonVPN.NetworkFilter`) | C#/C++, GPLv3 | Reference only (different language). Shows the real-world pattern CLUCKIFY must coexist with: own provider + sublayer, **dynamic session for the normal kill switch, permanent session for the "advanced" kill switch**, permit filters for its own processes, and re-creation of process permits after app updates change the executable path. |
+| henrypp/simplewall | C, GPLv3 | Reference for per-app rule UX and rule persistence. |
+| safing/portmaster | Go, GPLv3 | Uses its own kernel driver; reference for the later 0.4 driver phase only. |
+
+Decision **AD-15**: use tailscale/wf, vendored at a pinned commit with its two BSD dependencies (recorded in THIRD_PARTY_NOTICES with hashes). This is the first deliberate exception to "standard library only"; it is confined to `cluckify-svc` and `cluckify-recover`, never linked into the portable Cluckify.exe.
+
+## 2. How WFP decides – what it means for ProtonVPN and Windows Firewall
+- Filters are evaluated per sublayer; across sublayers **"Block" overrides "Permit"** unless a permit is *hard* (its action right cleared). A plain filter block is a hard block by default.
+- Consequences:
+  - CLUCKIFY **permits can never weaken** ProtonVPN's kill switch or Windows Firewall blocks (they are evaluated in their own sublayers; their blocks win).
+  - CLUCKIFY **blocks always take effect**, regardless of permits elsewhere.
+  - **AD-16: CLUCKIFY never creates hard permits** (never clears the action right on a permit). A hard permit could silently override another firewall – that would be a silent bypass.
+- CLUCKIFY does not modify Windows Firewall rules (no INetFwPolicy2); it adds its own provider/sublayer only.
+- Risk to avoid: blocking the VPN itself. Per-app rules warn if the target is a known VPN client (ProtonVPN, WireGuard, OpenVPN); the system kill switch always permits the VPN processes and the tunnel interface (as ProtonVPN and WireGuard do).
+- WFP app IDs are executable paths: an app update that moves its folder breaks the rule (ProtonVPN works around this). CLUCKIFY rules store the path, re-resolve after updates and report "rule target missing" in the audit instead of silently dropping protection.
+
+## 3. Architecture
+
+```
+Cluckify.exe (GUI, unprivileged)          cluckify-svc.exe (Windows service, LocalSystem)
+  portable proxy (unchanged)  ── named pipe ──▶  · WFP only (tailscale/wf): provider + sublayer "CLUCKIFY"
+  shows state, asks approval    \\.\pipe\cluckify-svc · state journal (ProgramData, SYSTEM-owned)
+                                 DACL + client checks · no network listeners, no DNS, no list parsing
+cluckify-recover.exe (standalone, admin): list / dry-run / remove CLUCKIFY WFP objects – needs neither GUI nor service
+```
+
+### 3.1 Minimal privileged service
+- Separate binary; installed only after an explicit opt-in (admin/UAC); uninstall removes the service and all CLUCKIFY WFP objects (with a confirmation that lists them).
+- Does only: apply/remove WFP objects from a validated rule set, keep the journal, answer status queries, watch for process creation (CLUCKTREE). No proxy, no DNS, no downloads, no plugins, no scripting.
+- Installed to a fixed path under Program Files (admin-writable only), so its identity and the GUI's can be checked.
+
+### 3.2 Secure GUI ↔ service communication
+- Named pipe with a DACL: SYSTEM and Administrators full; the interactive user who installed CLUCKIFY read/write; nobody else. `PIPE_REJECT_REMOTE_CLIENTS`.
+- On each connection the service checks the client's process image path (must be the installed Cluckify.exe) and the user SID.
+- Small, versioned, length-limited request format; every request is validated against the same rule schema the GUI uses; unknown fields are rejected.
+- **Weakening requests** (unlock, remove protection, Strict → Safe, disable service) require an **elevated** client token (UAC prompt) plus a GUI confirmation; strengthening requests do not. Every change is logged locally with time, user and reason.
+
+### 3.3 Protection against unauthorized rule changes – honest limits
+- The journal (expected rule set) is SYSTEM-owned; users can read but not write it. The service compares the live WFP objects with the journal at start, periodically and after every change, and repairs or reports differences (audit: *expected filters present*).
+- WFP objects get a security descriptor restricting modification to SYSTEM/Administrators.
+- **Limit:** a process running as Administrator or SYSTEM can always change WFP state. CLUCKIFY can **detect and report** such changes, not prevent them. This is stated in the threat model and the UI.
+
+## 4. Recovery policies (from APP_PROTECTION §5a) – implementation notes
+- **Safe Recovery:** dynamic session owned by the service; restrictions vanish if the service dies. The GUI watchdog notices the lost pipe and warns immediately; the service writes an unclean-shutdown marker that produces a warning on next start; the audit shows *not protected* until acknowledged. **Never silent.**
+- **Strict Lockdown:** persistent + boot-time filters for the protected apps only; they survive service crashes and reboots. The GUI offers *Restore protection* and *Unlock* (elevated, confirmed, logged).
+- Default for protected apps: Strict Lockdown. The system-wide kill switch is a separate, explicit step (§7 step F).
+
+## 5. Emergency recovery without CLUCKIFY running
+1. **cluckify-recover.exe** – standalone, admin, no service/GUI needed: lists all objects under the CLUCKIFY provider GUID, dry-run by default, removes after confirmation, logs to a file next to it. It touches nothing outside the CLUCKIFY provider.
+2. **No CLUCKIFY binary at all:** the provider is registered with the service name. Microsoft documents that a provider's filters are disabled when BFE starts if its service is not set to auto-start. Planned documented procedure: `sc config cluckify-svc start= disabled`, then reboot. **To be verified on Windows in step B** (including the interaction with boot-time filters) before it is published as a recovery method.
+3. Read-only inspection without CLUCKIFY: `netsh wfp show filters` lists active filters.
+4. All three are tested before Strict Lockdown can be enabled by users.
+
+## 6. CLUCKTREE – child processes must not gain extra network permissions
+
+**What WFP can and cannot do (user mode):** at `ALE_AUTH_CONNECT` the filterable process attributes are the application ID (executable path), user, package/AppContainer and similar – **there is no parent-process or process-ID condition**. A child process is therefore judged by its *own* executable.
+
+Consequences:
+- Children that run the **same executable** (Chrome, Edge and Firefox helper processes) are covered by the app rule automatically.
+- Children that run **another executable** (cmd.exe, powershell.exe, curl.exe, an updater) are **not** covered – a protected app "locked to the proxy" could otherwise reach the internet directly by starting one. This is the bypass CLUCKTREE addresses.
+
+**0.3 design (user mode, best effort, stated as such):**
+- CLUCKTREE **only inherits restrictions, never permissions** (AD-17). A descendant of a protected app never gets more than its ancestor unless the user approves it explicitly.
+- The service watches process creation (ETW kernel-process events) for descendants of protected apps. For a descendant with a different executable it either (a) applies the parent's restriction to that executable, or (b) under LOCKDOWN blocks it until approved – shown on the Learning page as "child of X".
+- Side effect that must be shown, not hidden: a WFP rule on `powershell.exe` applies to **every** PowerShell on the PC, not just the child. The user decides per executable.
+- **Race window:** the first connection of a new child can happen before its filter is in place. The audit therefore reports CLUCKTREE as *best effort* in 0.3, and logs any child connection observed before its rule existed.
+- **Exact per-process-tree enforcement needs a callout driver** (callouts see the process ID) → 0.4 with CLUCKROUTE.
+
+## 7. Incremental rollout – each step a separate prerelease, tested on Windows, enabled only with explicit approval
+| Step | Content | System effect |
+|---|---|---|
+| **A** | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
+| **B** | **Canary only**: rules for a non-existent test executable under Safe and Strict; automated crash (`taskkill /f`), service restart, BFE restart, reboot, sleep/resume tests; emergency procedures 1–3 verified | none for real apps |
+| **C** | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app |
+| **D** | **Strict Lockdown** for that app (persistent + boot-time), Unlock/Restore flows | one app, survives reboot |
+| **E** | **Lock app to proxy** (permit only to CLUCKIFY endpoints) + anti-bypass per app: DNS 53/853, QUIC (UDP 443), IPv6 policy; inbound default-deny per app | selected apps |
+| **F** | CLUCKTREE (best effort) and, last, the opt-in **system-wide kill switch** (always permits VPN client + tunnel + CLUCKIFY) | system-wide only after explicit approval with auto-revert at enable time |
+
+## 8. Test plan per step (on the user's Windows PC with ProtonVPN)
+- Crash: kill the service mid-operation → Safe: rules gone + warning shown; Strict: rules still active.
+- Service restart and BFE restart → journal comparison repairs/report.
+- Reboot → Strict rules active before login (boot-time hand-over), audit records it.
+- ProtonVPN standard and advanced kill switch on/off, VPN connect/disconnect, server change.
+- Windows Firewall on/off; another firewall present.
+- App update that changes the executable path.
+- Recovery: tool, service-disabled reboot, netsh inspection.
+- Repeated runs: any result that needed a retry is reported **unstable**.
+
+## 9. CLUCKAUDIT additions
+Policy matches enforcement · expected filters present · crash/restart/reboot results with time of last test · no CLUCKIFY hard permits exist · protected-app targets present · CLUCKTREE coverage (best effort, children seen before their rule) · pipe ACL correct · recovery tool dry-run.
