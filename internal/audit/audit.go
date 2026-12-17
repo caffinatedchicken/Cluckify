@@ -110,7 +110,21 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 	// CLUCKIFY; otherwise another program intercepted it (e.g. Proxifier).
 	intercepted := false
 	probe := func(check, okText string, f func(net.Conn) error) {
-		err, reached := auditDial(s.Addr, opt.Timeout, f)
+		// Up to 3 attempts: a single transient reset (seen on some Windows
+		// machines) must not be reported as a failure; a persistent one is.
+		var err error
+		reached := true
+		attempt := 1
+		for ; attempt <= 3; attempt++ {
+			err, reached = auditDial(s.Addr, opt.Timeout, f)
+			if err == nil || !reached {
+				break
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		if err == nil && attempt > 1 {
+			okText += fmt.Sprintf(" (passed on attempt %d of 3 – earlier attempts were reset)", attempt)
+		}
 		switch {
 		case !reached:
 			intercepted = true
@@ -131,12 +145,26 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 	if st.Upstream.Type == "" && st.BindAdapter == "" {
 		var rep byte
 		var body string
-		before := tl.accepts.Load()
-		err, reached := auditDial(s.Addr, opt.Timeout, func(c net.Conn) error {
-			var e error
-			rep, body, e = socksOverConn(c, tl.Addr(), opt.Timeout)
-			return e
-		})
+		var before int64
+		var err error
+		reached := true
+		attempt := 1
+		for ; attempt <= 3; attempt++ {
+			before = tl.accepts.Load()
+			err, reached = auditDial(s.Addr, opt.Timeout, func(c net.Conn) error {
+				var e error
+				rep, body, e = socksOverConn(c, tl.Addr(), opt.Timeout)
+				return e
+			})
+			if !reached || (err == nil && (rep != 0 || body == auditBanner)) {
+				break
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		retried := ""
+		if attempt > 1 && attempt <= 3 {
+			retried = fmt.Sprintf(" (passed on attempt %d of 3 – earlier attempts were reset)", attempt)
+		}
 		switch {
 		case !reached:
 			intercepted = true
@@ -148,7 +176,7 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		case st.DenyDirect:
 			add("direct internet", Failed, "profile forbids direct connections but a direct connection was made")
 		case rep == 0 && body == auditBanner:
-			add("relay", Verified, "relays traffic end to end")
+			add("relay", Verified, "relays traffic end to end%s", retried)
 		case rep == 0x02:
 			add("relay", Info, "test connection to 127.0.0.1 was blocked by this profile's rules")
 		case rep == 0 && tl.accepts.Load() == before:
@@ -441,6 +469,9 @@ func httpProbeConn(c net.Conn) error {
 	if err != nil {
 		return err
 	}
+	// Read the whole (small) answer so the client never closes with unread
+	// data, which on Windows would reset the connection.
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		return fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)

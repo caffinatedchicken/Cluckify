@@ -1,6 +1,14 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.7_
+_Last updated: 2026-12-17 · version 0.2.0-rc.1_
+
+## 0.2.0-rc.1 – release candidate
+
+- Fourth Windows self-test (alpha.7): endpoint 3686 fully green (incl. HTTP + relay); the HTTP probe reset now appeared on 3687 instead – it **moves between endpoints from run to run**, so it is a transient Windows reset affecting the probe, not an endpoint or protection problem. All protection checks (interception, simulations, kill switch, DoH via Quad9 live, blocklists) were green on both endpoints.
+- Probes now read the full answer and retry up to 3 times; success after a retry is reported transparently ("passed on attempt N of 3"); a persistent failure is still reported.
+- Verified on real Windows by the user so far: Proxifier → CLUCKIFY → Chrome, blocklists, ProtonVPN adapter binding, kill switch, DoH (Quad9), two independent endpoints, Endpoints page and Self-test page.
+- Tests: 54 passing (stable over 3 `-race` runs).
+- Open before 0.2.0 final: confirm the self-test is all-green (or only user-chosen ⚠) on Windows; long-running stability with Proxifier rule `Cluckify.exe → Direct`.
 
 ## 0.2.0-alpha.7 – third Windows self-test
 
