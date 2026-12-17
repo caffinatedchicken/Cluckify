@@ -310,19 +310,23 @@ func (s *Server) begin(c net.Conn, proto, host string, port int) *monitor.Conn {
 // ReasonLoop is the block reason for proxy loops.
 const ReasonLoop = "proxy loop: CLUCKIFY's own connection came back into CLUCKIFY – add a Proxifier rule 'Cluckify.exe → Direct'"
 
-// auditTargets are local addresses CLUCKAUDIT may connect to through an
-// endpoint from CLUCKIFY's own process without being treated as a loop.
-var auditTargets sync.Map
+// auditClients are the exact client sockets (local address of the client
+// side) that CLUCKAUDIT opens towards an endpoint. Only these may come from
+// CLUCKIFY's own process. Exempting a *destination* instead would let a
+// connection that another tool (e.g. Proxifier) redirected back into
+// CLUCKIFY slip through and loop – the exemption must name the socket.
+var auditClients sync.Map
 
-// AllowAuditTarget registers a self-test destination; the returned func removes it.
-func AllowAuditTarget(hostport string) func() {
-	auditTargets.Store(hostport, true)
-	return func() { auditTargets.Delete(hostport) }
+// AllowAuditClient exempts one self-test client socket from loop
+// detection; the returned func removes the exemption.
+func AllowAuditClient(clientAddr string) func() {
+	auditClients.Store(clientAddr, true)
+	return func() { auditClients.Delete(clientAddr) }
 }
 
 func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 	if mc.PID != 0 && mc.PID == s.SelfPID {
-		if _, ok := auditTargets.Load(net.JoinHostPort(mc.Host, strconv.Itoa(mc.Port))); !ok {
+		if _, ok := auditClients.Load(mc.Client); !ok {
 			now := time.Now().Unix()
 			if last := s.lastLoopEvent.Load(); now-last >= 30 && s.lastLoopEvent.CompareAndSwap(last, now) {
 				s.Mon.Event(monitor.EventError, ReasonLoop)

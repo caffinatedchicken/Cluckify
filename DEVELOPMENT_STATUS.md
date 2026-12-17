@@ -1,6 +1,13 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.4_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.5_
+
+## 0.2.0-alpha.5 – fix from the first self-test on Windows
+
+- User's self-test (Proxifier + ProtonVPN): the ProtonVPN-bound endpoint was green throughout (adapter binding, kill switch armed + simulated drop, DNS fail-closed, three blocklists verified). The direct endpoint's **relay test failed with "SOCKS5 reply 0"**: the connection was accepted but the test data never arrived.
+- Diagnosis: consistent with Proxifier redirecting CLUCKIFY's own outbound connection back into CLUCKIFY. The alpha.4 loop exemption for self-tests was keyed on the **destination**, so the redirected copy (same destination, CLUCKIFY's PID) was wrongly exempt – a loop could form and "no loop seen" was reported.
+- Fix: the exemption is now keyed on the **exact client socket** opened by the self-test; every other own-process connection is refused as a loop and counted. The relay check now explains the likely cause and the Proxifier rule. Test added.
+- UI: self-test note no longer clipped in Danish; wider result column.
 
 ## First real-Windows test (user report, 2026-12-17)
 

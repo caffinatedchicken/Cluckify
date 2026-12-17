@@ -120,9 +120,7 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 	// Live relay / direct-connection policy (only meaningful without
 	// upstream or adapter binding, which cannot reach the local test target).
 	if st.Upstream.Type == "" && st.BindAdapter == "" {
-		undo := proxy.AllowAuditTarget(tl.Addr())
-		rep, body, err := socksConnect(s.Addr, tl.Addr(), opt.Timeout)
-		undo()
+		rep, body, err := socksConnectAudit(s.Addr, tl.Addr(), opt.Timeout)
 		switch {
 		case err != nil:
 			add("relay", Failed, "test connection failed: %v", err)
@@ -134,6 +132,8 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			add("relay", Verified, "relays traffic end to end")
 		case rep == 0x02:
 			add("relay", Info, "test connection to 127.0.0.1 was blocked by this profile's rules")
+		case rep == 0:
+			add("relay", Failed, "the proxy accepted the test connection but the test data never arrived – most likely another tool (e.g. Proxifier) redirects CLUCKIFY's own connections back into CLUCKIFY. Add the rule 'Cluckify.exe → Direct' first in Proxifier")
 		default:
 			add("relay", Failed, "unexpected SOCKS5 reply %d", rep)
 		}
@@ -395,9 +395,19 @@ func httpProbe(addr string, to time.Duration) error {
 	return nil
 }
 
-// socksConnect performs SOCKS5 CONNECT to target via proxyAddr and, on
-// success, reads the first line from the target.
+// socksConnectAudit is socksConnect from a client socket that is registered
+// as a legitimate self-test (exempt from loop detection for this socket only).
+func socksConnectAudit(proxyAddr, target string, to time.Duration) (byte, string, error) {
+	return socksConnectOpt(proxyAddr, target, to, true)
+}
+
 func socksConnect(proxyAddr, target string, to time.Duration) (byte, string, error) {
+	return socksConnectOpt(proxyAddr, target, to, false)
+}
+
+// socksConnectOpt performs SOCKS5 CONNECT to target via proxyAddr and, on
+// success, reads the first line from the target.
+func socksConnectOpt(proxyAddr, target string, to time.Duration, audit bool) (byte, string, error) {
 	host, ps, err := net.SplitHostPort(target)
 	if err != nil {
 		return 0, "", err
@@ -408,6 +418,9 @@ func socksConnect(proxyAddr, target string, to time.Duration) (byte, string, err
 		return 0, "", err
 	}
 	defer c.Close()
+	if audit {
+		defer proxy.AllowAuditClient(c.LocalAddr().String())()
+	}
 	c.SetDeadline(time.Now().Add(to + 15*time.Second))
 	c.Write([]byte{5, 1, 0})
 	if _, err := io.ReadFull(c, make([]byte, 2)); err != nil {

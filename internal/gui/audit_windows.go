@@ -30,7 +30,7 @@ func (a *App) buildAudit() {
 	p.run = a.button(T("audit.run"), rolePrimary, a.auditRun)
 	p.dnsCheck = a.check(T("audit.dns"), nil)
 	p.summary = a.label(T("audit.never"), roleText)
-	p.list = a.list([]colDef{{"col.endpoint", 210}, {"col.check", 200}, {"col.result", 120}, {"col.reason", 620}},
+	p.list = a.list([]colDef{{"col.endpoint", 210}, {"col.check", 200}, {"col.result", 150}, {"col.reason", 620}},
 		a.auditCell, a.auditColor, func(r int) string {
 			if r < len(p.rows) {
 				return p.rows[r].Endpoint + p.rows[r].Check + p.rows[r].Detail
@@ -42,11 +42,11 @@ func (a *App) buildAudit() {
 func (a *App) layoutAudit(x0, y, cw, ch int) {
 	S := a.S
 	p := &a.au
-	move(p.note, x0, y, cw, S(44))
-	move(p.run, x0, y+S(50), S(200), S(36))
-	move(p.dnsCheck, x0+S(215), y+S(56), S(560), S(24))
-	move(p.summary, x0, y+S(96), cw, S(24))
-	move(p.list.h, x0, y+S(126), cw, ch-S(126))
+	move(p.note, x0, y, cw, S(62))
+	move(p.run, x0, y+S(68), S(200), S(36))
+	move(p.dnsCheck, x0+S(215), y+S(74), max(cw-S(215), S(200)), S(24))
+	move(p.summary, x0, y+S(114), cw, S(24))
+	move(p.list.h, x0, y+S(144), cw, ch-S(144))
 }
 
 func (a *App) auditRun() {

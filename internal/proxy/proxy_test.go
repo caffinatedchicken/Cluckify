@@ -380,10 +380,26 @@ func TestProxyLoopIsRefused(t *testing.T) {
 	if !found {
 		t.Fatal("no loop event")
 	}
-	// A registered audit target is allowed from the own process.
-	undo := AllowAuditTarget(net.JoinHostPort("localhost", strconv.Itoa(port)))
+	// Only the exact registered audit client socket is exempt; any other
+	// own-process connection (e.g. one redirected back by Proxifier) is a loop.
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo := AllowAuditClient(c.LocalAddr().String())
 	defer undo()
-	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != 0 {
-		t.Fatalf("audit target refused, rep=%d", rep)
+	c.Write([]byte{5, 1, 0})
+	io.ReadFull(c, make([]byte, 2))
+	req := append([]byte{5, 1, 0, 3, 9}, "localhost"...)
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
+	c.Write(req)
+	rep := make([]byte, 10)
+	io.ReadFull(c, rep)
+	c.Close()
+	if rep[1] != 0 {
+		t.Fatalf("registered audit client refused, rep=%d", rep[1])
+	}
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != repNotAllowed {
+		t.Fatalf("unregistered own-process connection allowed, rep=%d", rep)
 	}
 }
