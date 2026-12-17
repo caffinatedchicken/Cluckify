@@ -26,6 +26,44 @@ Goal: **measurable** reduction of network-metadata exposure, protocol fingerprin
   - **Relevance:** this is the one measure in this document that CLUCKIFY could implement **alone**, because CLUCKDNS already is a local DoH client. Open questions before building: added page-load delay from delayed queries; extra load on the resolver from fake queries (and which names to use – must not leak or look like real user interest); effect when DoH already runs inside the VPN tunnel (then the ISP sees only the tunnel, and the remaining observers are the VPN exit and the resolver – the resolver sees the real queries anyway); it only covers names CLUCKIFY resolves (browsers with their own DoH, or apps using `socks5` instead of `socks5h`, are not covered).
   - Verification would follow §5: reproduce a DoH classifier on own traces, defended vs. undefended, report accuracy together with delay and bandwidth.
 
+#### 2.1a Client-side DNS obfuscation – patent, overhead figures, energy study (added 2026-12-17)
+
+**Evidence levels used below:** **[P]** patent text (claims and the experiments described in it – not peer-reviewed); **[PR]** peer-reviewed publication; **[R]** independently reproduced (by a different team or by us). **No [R] result exists yet for any figure in this section.**
+
+**US 12,375,501 B2 – "Encrypted traffic obfuscation method and system"** (pre-grant publication US 2024/0073221 A1)
+- Assignees: University of Colorado Colorado Springs and University of Illinois System. Inventors: Alireza Vahid, Jafar Haadi Jafarian, Amirreza Niakanlahiji. Priority 2022-08-26, filed 2023-08-28, **granted 2025-07-29**, listed as active, adjusted expiry **2044-01-12** (Google Patents; legal status not guaranteed).
+- The Illinois technology-transfer page lists the same technology (ID 2021-117) with "contact OTM" – no licence terms published.
+- No EP, WO/PCT or other national family members are listed on the Google Patents page of the application (not a full freedom-to-operate search).
+- **Independent claims 1 (system), 12 (method), 17 (medium)** [P]: select an obfuscation interval for the next transmission; at that interval check whether the transmit queue is empty or holds a packet; send either the real packet, length-adjusted with an obfuscation payload before encryption, or an encrypted fake packet. In plain words: **timer-slotted sending + padding + fake packets when idle** – exactly the design discussed for CLUCKDNS.
+- Reported results [P] (same experiments as the C&S 2022 paper's abstract [PR]): padding-only multi-class accuracy 95.58 % (Google) / 95.59 % (Cloudflare); padding + fake queries 12.68 % / 19.98 %; **final method 7.36 % / 9.14 %** (about 300 sites per the patent – the paper's abstract says 200: unexplained). **Binary attacker ("is the user visiting site X?") still 66.49 % / 68 %** against a 50 % guess – the defence weakens, but does not remove, targeted monitoring.
+- Timing [P]: queries are sent in random slots of 62–188 ms (≈125 ms average). **No added page-load latency is reported** – the most important number for users is missing.
+- Bandwidth [P]: measured over the first 30 s after each page request. Google: queries ×14.07 (+52.99 KB), responses ×13.54 (+155.40 KB), stated total **+191.95 KB per page**. Cloudflare: queries ×12.19 (+39.71 KB), response multiplier missing in the text, +128.02 KB, stated total **+152.81 KB**.
+
+**The bandwidth totals do not add up – investigation**
+| Resolver | Query extra + response extra | Stated total | Gap |
+|---|---|---|---|
+| Google | 52.99 + 155.40 = **208.39 KB** | 191.95 KB | 16.44 KB |
+| Cloudflare | 39.71 + 128.02 = **167.73 KB** | 152.81 KB | 14.92 KB |
+
+- Not a KB/KiB mix-up (208.39 KB = 203.5 KiB) and not a single rounding error (both gaps ≈ 8–9 %).
+- From the Google multipliers, the undefended DNS volume per page is 52.99/13.07 + 155.40/12.54 ≈ 4.05 + 12.39 = **16.45 KB** – which equals the Google gap (16.44 KB) to 0.01 KB. The stated total therefore looks like *(sum of extras) − baseline*, i.e. the baseline subtracted twice.
+- Cloudflare cannot be checked the same way (response multiplier missing); the same pattern would imply a baseline of 14.92 KB and a response multiplier of ≈12.3×, which is plausible but unproven.
+- **Conclusion:** most likely an arithmetic/reporting error in the patent text, not a measurement. Planning must use the **larger, conservative figures (≈208 KB Google, ≈168 KB Cloudflare per page, i.e. ≈11–14× the normal DNS traffic)** until the authors' data say otherwise. Open question for the authors/OTM.
+
+**Patent and GPLv3 – blocking issue before any implementation**
+- Public research does not grant a right to implement. A design that practises claims 1/12/17 would need a licence from the patent holders.
+- GPLv3 §11 only covers patents of *contributors*. Under §12, if a third-party patent licence imposes conditions that contradict the GPL (royalties, no sublicensing, field-of-use limits), the code **cannot be distributed** under GPLv3 at all. Distribution from GitHub reaches US users, where the patent applies; the missing EU family only reduces, not removes, the risk.
+- Options, in order: (1) ask Illinois OTM / UCCS for a **royalty-free, GPLv3-compatible licence covering all recipients**; (2) a design that clearly does not practise the claims, assessed by a patent attorney (e.g. RFC 8467 padding plus dummy queries **not** driven by a fixed send-interval/queue check) – CLUCKIFY's authors cannot judge this alone, and this is not legal advice; (3) do not implement.
+- Until one of these is settled, CLUCKDNS obfuscation stays **research only**.
+
+**Jimenez-Berenguel, Moure-Garrido, Campo, Garcia-Rubio – "DNS Privacy Leaking Mitigation and Energy Costs" (Sensors 26(20) 6577, Oct 2026, open access)** [PR]
+- Setup: one unrooted Pixel 8 Pro (Android 15), one mobile operator in Madrid; Do53, DoT, DoH, DoH/3, DoQ; Google, Cloudflare, Quad9, AdGuard (DoQ only Quad9/AdGuard); 100/300/500 dummy queries per 2 min, **burst vs. periodic**, 10 runs each; names from the Tranco list.
+- Results: Do53 fastest, DoT/DoH slowest, DoH/3 and DoQ in between; Quad9 and AdGuard slower than Google/Cloudflare (AdGuard minimum RTT ≈45–50 ms vs. 15–25 ms). **Sending dummy queries as one burst costs about half the power of spreading them periodically** (e.g. DoT ≈1400 → 700 mW peak average).
+- **Privacy effect not measured** in this paper – it refers to the authors' earlier DQF work (KL divergence). Burst vs. periodic is compared on energy only; whether a burst protects as well as periodic dummies against a timing classifier is not shown.
+- Limitations stated by the authors: single device, OS, operator and location; BatteryStats at 1 Hz (no per-query energy); wall-clock timer; some low statistical power; resolver ranking depends on vantage point. No bandwidth figures.
+- Code and data: github.com/perlab-uc3m/PowerConsumptionMeasurementsDNSqueries – **not reviewed** (could not be fetched; licence unknown).
+- Relevance to CLUCKDNS (Windows desktop): energy matters mainly on laptops; the useful lesson is that **scheduling drives cost**, and that resolver choice changes latency more than protocol choice. Any CLUCKDNS experiment must measure privacy and cost together, since this paper and the patent each report only one side.
+
 ### 2.2 Encrypted Client Hello (RFC 9849, Standards Track, March 2026)
 - Hides the real SNI and ALPN inside an encrypted inner ClientHello; the outer hello carries the provider's public name. Server IP and the provider stay visible; without encrypted DNS the target can still leak via DNS.
 - **Needs server support** (ECHConfig published via HTTPS/SVCB DNS records) – it is a browser ↔ website matter. CLUCKIFY relays HTTPS end to end and must not touch TLS (no interception), so it **cannot add ECH to browser traffic**. What it can do: resolve HTTPS/SVCB records via encrypted DNS so the browser can use ECH, and report (not fake) ECH availability. Go's crypto/tls server supports ECH since 1.24; relevant only if CLUCKIFY ever runs its own TLS endpoint.
@@ -96,6 +134,6 @@ Wording rules: never "invisible", "undetectable", "DPI-proof", "anonymous". Alwa
 
 ## 7. Proposed next steps (after LEARNING / 0.3 service work)
 1. Audit text: show "DoH query padding: verified (128-byte blocks)" and "response padding: not checked" honestly.
-2. Get the overhead numbers from the full C&S 2022 paper (abstract/introduction ✅ read; PoPETs 2026 ✅ read). If acceptable, a **client-only "CLUCKDNS obfuscation" mode** (padding + decoy queries + jitter, opt-in, research-stage in the audit until lab-measured) is the most realistic first CLUCKOBSCURA feature.
+2. **Patent first:** settle US 12,375,501 (licence or attorney-reviewed non-infringing design) before any CLUCKDNS obfuscation code. Then lab-measure privacy (multi-class *and* binary attacker) together with page-load latency and bandwidth (expect ≈11–14× DNS traffic, ≈170–210 KB per page). Only after that could a **client-only "CLUCKDNS obfuscation" mode** (opt-in, research-stage in the audit) be considered.
 3. **Conclusion so far:** a client-only CLUCKIFY feature cannot provide website-fingerprinting protection, and padding-only would be marketing, not protection. Realistic options are (a) detect/report a VPN that provides such defences (as *unknown effectiveness* – not measurable by CLUCKIFY) and (b) only if ever justified, an own tunnel with blocking defences, accepting roughly +100 % bandwidth and +70 % delay.
 4. Decide whether an own-tunnel prototype is worth it; if yes, start with a lab harness (trace capture + classifier) **before** writing defence code.
