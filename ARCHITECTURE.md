@@ -64,7 +64,9 @@ All of these remain dependency-free and unprivileged. Details and categorisation
 
 ```
 Cluckify.exe (UI, unprivileged) ──named pipe (ACL: same user)──▶ cluckify-svc (LocalSystem)
-        │                                                          ├─ WFP dynamic session: per-app permit/block filters
+        │                                                          ├─ WFP per-app permit/block filters: dynamic (Safe Recovery) or
+        │                                                          │   persistent + boot-time (Strict Lockdown), one CLUCKIFY provider
+        │                                                          ├─ state journal (expected filters) · cluckify-recover (emergency)
         │                                                          │   (ALE_AUTH_CONNECT / ALE_AUTH_RECV_ACCEPT, v4+v6)
         │                                                          ├─ always-permit: CLUCKIFY itself, its endpoints, its DoH/list downloads
         │                                                          └─ watchdog + recovery (remove all CLUCKIFY filters)
@@ -104,6 +106,7 @@ Rule evaluation order (planned, proxy and service alike): **HARD DENY → quaran
 | AD-7 | Privacy features that need HTTPS content live in the browser (CLUCKCOMPANION), never in the proxy | TLS interception | MITM breaks end-to-end security and certificate pinning; explicitly excluded by the brief. |
 | AD-8 | No bundled third-party blocklists; user adds lists, license shown first | ship lists in the .exe | Keeps CLUCKIFY offline-by-default and avoids redistributing data under mixed licenses. |
 | AD-9 | No preselected DNS provider | default to one resolver | Choosing a resolver is a trust decision that belongs to the user. |
-| AD-10 | Privileged features live in a separate service with dynamic WFP sessions | admin UI; persistent filters only | A crash removes all filters automatically – no accidental lockout; UI stays least-privileged. |
+| AD-10 | Privileged features live in a separate service; filter lifetime follows a recovery policy | admin UI; one fixed lifetime | UI stays least-privileged. Dynamic sessions alone would silently fail open on a crash; persistent filters alone risk lockouts. |
+| AD-13 | Recovery policies: Safe Recovery (dynamic, reversions always announced) and Strict Lockdown (persistent + boot-time, default for protected apps) | dynamic-only | A protected app must never silently regain direct internet; all objects under one CLUCKIFY provider so recovery removes exactly ours. |
 | AD-11 | Block/permit (WFP filters) before redirect (driver) | start with a driver | Most of the brief (block direct, ports, inbound, QUIC, DNS, VPN-only) needs no kernel code; a driver is only added for transparent routing. |
 | AD-12 | Quarantine is defensive and local only; list hits never trigger it | auto-ban on any block | Avoids false positives from ordinary ad/tracker blocking; no counter-actions ever. |

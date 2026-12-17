@@ -2,6 +2,15 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.2.1 – first application-protection slice
+
+- **CLUCKAUDIT levels:** new **simulated** (proven in an isolated in-memory simulation of the same code) and **unstable** (passed only after retries). Retried successes are no longer shown as verified. Each simulation must be refused *for the reason under test*; a refusal for another reason is reported as inconclusive.
+- **Danish self-test texts:** all check names and results follow the UI language; a test fails if any audit string lacks a Danish version or uses different format verbs.
+- **CLUCKGUARD (user mode, per profile):** allowed destination ports and "block local network" (private, loopback, link-local, ULA, multicast; local names such as `localhost`, `*.local`, `*.lan`, `*.home.arpa`, single-label names). Checked before rules and blocklists – an allow rule cannot widen it. Names that resolve to local addresses are refused at connect time (DNS rebinding), for both CLUCKDNS and Windows DNS. Templates NORMAL and STRICT (80,443 + no LAN).
+- Audit: port allowlist, local network and DNS-rebinding simulations per endpoint; "program protection: not protected" when no guard is set.
+- Planning: recovery-policy requirement for 0.3 (Safe Recovery / Strict Lockdown, persistent + boot-time filters, journal, emergency tool, crash/reboot audit) – docs/APP_PROTECTION.md §5a.
+- Tests: 63 passing, `-race` clean. GUI not run in the sandbox (Wine unavailable) – the new profile-page controls need a check on Windows.
+
 ## Planning added after 0.2.0 – application protection
 
 - Brief "Advanced Application & Network Protection" incorporated: [docs/APP_PROTECTION.md](docs/APP_PROTECTION.md) – CLUCKROUTE, CLUCKGUARD, CLUCKBAN, CLUCKSHIELD and security profiles sorted into user-mode / WFP service / driver / browser / research; ROADMAP (0.2.1–0.4), ARCHITECTURE (privileged service design, AD-10…AD-12) and THREAT_MODEL (T22–T28) updated.

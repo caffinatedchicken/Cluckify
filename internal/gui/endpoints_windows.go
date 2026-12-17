@@ -192,6 +192,12 @@ func securityText(x gateway.Status) string {
 	if x.DenyDirect {
 		parts = append(parts, T("sec.nodirect"))
 	}
+	if x.GuardPorts != "" {
+		parts = append(parts, fmt.Sprintf(T("sec.ports"), x.GuardPorts))
+	}
+	if x.GuardLAN {
+		parts = append(parts, T("sec.nolan"))
+	}
 	if x.EncryptedDNS {
 		parts = append(parts, T("sec.encdns"))
 	}

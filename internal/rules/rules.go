@@ -73,6 +73,32 @@ func (r *Rule) Validate() error {
 
 type portRange struct{ lo, hi int }
 
+// PortSet is a parsed port specification ("80,443", "1000-2000"). The empty
+// set means "any port".
+type PortSet []portRange
+
+// ParsePortSet parses a port specification in the same syntax as rules.
+func ParsePortSet(s string) (PortSet, error) {
+	r, err := parsePorts(s)
+	return PortSet(r), err
+}
+
+// Any reports whether the set allows every port.
+func (p PortSet) Any() bool { return len(p) == 0 }
+
+// Contains reports whether port is in the set (always true for an empty set).
+func (p PortSet) Contains(port int) bool {
+	if len(p) == 0 {
+		return true
+	}
+	for _, r := range p {
+		if port >= r.lo && port <= r.hi {
+			return true
+		}
+	}
+	return false
+}
+
 func parsePorts(s string) ([]portRange, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "*" {

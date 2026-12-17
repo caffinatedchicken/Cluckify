@@ -51,7 +51,10 @@
 
 | # | Threat | Planned mitigation |
 |---|---|---|
-| T22 | Self-lockout: a WFP rule cuts off the whole PC | Dynamic sessions (filters vanish with the service), always-permit for CLUCKIFY/endpoints, auto-revert of lockdown changes, panic/restore button, CLI recovery |
+| T22 | Self-lockout: a WFP rule cuts off the whole PC | Strict Lockdown only locks listed apps (system kill switch only when explicitly enabled), always-permit for CLUCKIFY/endpoints/recovery tool, auto-revert when *enabling* lockdown, panic/restore button, `cluckify-recover` emergency tool |
+| T29 | Silent fail-open: the service crashes or is killed (also by malware) and protected apps regain direct internet | Strict Lockdown (persistent + boot-time filters) is the default for protected apps; Safe Recovery reversions are always announced (watchdog, unclean-shutdown warning, log, audit "not protected") |
+| T30 | Gap during boot before the service starts | Boot-time filters hand over atomically to persistent filters; audit records the state at each boot |
+| T31 | Stale or tampered persistent filters (wrong rules survive) | State journal comparison and repair, one provider GUID, transactions, audit "expected filters present" |
 | T23 | Compromise of the privileged service | Minimal named-pipe API with ACL, input validation, no network listeners, no plugin loading; UI unprivileged |
 | T24 | False-positive quarantine disrupts work | Ad/tracker list hits excluded, conservative thresholds, whitelist, one-click release, reason shown, temporary by default |
 | T25 | Quarantine used as an attack (spoofed violations) | Only local, app-attributed events count; never quarantine CLUCKIFY or system-critical processes; rate limits |

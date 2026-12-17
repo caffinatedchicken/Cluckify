@@ -18,7 +18,8 @@ One small portable `.exe`, no installer, no drivers, no administrator rights, no
 | **CLUCKMONITOR** | ✅ working | Live list of proxied connections (app, PID, destination, route, bytes, duration, status), one-click block/allow, plus a read-only **system-wide** view that clearly marks connections that bypass the proxy as *not protected*. Optional on-disk logs with retention and a privacy mode. |
 | **CLUCKDNS** | ✅ new in 0.2 (alpha) | Encrypted DNS (DoH) per endpoint, fail-closed, with verified presets (Quad9, Cloudflare, AdGuard, Control D) or a custom URL; bootstrap IPs avoid plaintext lookups. |
 | **CLUCKFILTER** | ✅ new in 0.2 (alpha) | Blocklists per profile (HaGeZi, StevenBlack or your own URL/file), subdomain matching, own rules override lists, downloads only on click, SHA-256 + 3 versions with rollback. |
-| **CLUCKAUDIT** | ✅ new in 0.2 (alpha) | Self-test page: live tests and simulations per endpoint (relay, fail-closed upstream/DNS, kill-switch drop, blocklists, exposure) reported as *verified*, *assumed*, *not protected* or *failed*. |
+| **CLUCKAUDIT** | ✅ new in 0.2 (alpha) | Self-test page: live tests and simulations per endpoint (relay, fail-closed upstream/DNS, kill-switch drop, blocklists, exposure) reported as *verified*, *simulated*, *unstable*, *assumed*, *not protected* or *failed*. English and Danish. |
+| **CLUCKGUARD** | ✅ new in 0.2.1 (user mode) | Per profile: allowed destination ports and "block local network" (incl. DNS-rebinding protection), checked before every rule. Templates NORMAL / STRICT. System-wide per-app enforcement (WFP) planned for 0.3 – see [docs/APP_PROTECTION.md](docs/APP_PROTECTION.md). |
 | **CLUCKCOMPANION** | 🗺️ long-term | Optional browser extension for what a proxy cannot see inside HTTPS (tracking parameters, WebRTC, status). |
 | **CLUCKBOX** | 🗺️ planned | Application isolation. Research only – see [ROADMAP.md](ROADMAP.md). |
 

@@ -43,6 +43,8 @@ type Settings struct {
 	// nil = the dialer resolves through the operating system. Never used with
 	// an upstream proxy: then host names are passed on unresolved.
 	Resolver dns.Resolver
+	// Guard holds profile-wide port and local-network restrictions.
+	Guard Guard
 }
 
 // ProcessLookup identifies the local process that owns a client connection.
@@ -62,6 +64,9 @@ var (
 	// ErrDNS is returned when the profile's encrypted resolver fails; the
 	// connection is refused instead of falling back to plaintext DNS.
 	ErrDNS = errors.New("DNS resolution failed")
+	// ErrLAN is returned when a destination resolves to a local-network
+	// address and the profile blocks the local network.
+	ErrLAN = errors.New(ReasonGuardLAN + ": destination resolves to a local address")
 )
 
 const (
@@ -429,6 +434,9 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 			return true, "kill switch"
 		}
 	}
+	if why := st.Guard.check(mc.Host, mc.Port); why != "" {
+		return true, why
+	}
 	d := s.rules.Load().Evaluate(rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App})
 	if d.Action == rules.Block {
 		return true, d.Reason
@@ -496,6 +504,9 @@ func (s *Server) Dial(ctx context.Context, host string, port int) (net.Conn, str
 	if st.DenyDirect && st.BindAdapter == "" {
 		return nil, "", ErrDirectDenied
 	}
+	if st.Guard.BlockLAN {
+		d.Control = lanControl
+	}
 	if st.Resolver != nil && net.ParseIP(strings.Trim(host, "[]")) == nil {
 		return dialResolved(ctx, d, st, host, port, v4, v6, route)
 	}
@@ -548,7 +559,7 @@ func dialResolved(ctx context.Context, d *net.Dialer, st *Settings, host string,
 // blockedDialErr reports whether a dial error is a policy decision (shown as
 // "blocked") rather than a network failure.
 func blockedDialErr(err error) bool {
-	return errors.Is(err, ErrKillSwitch) || errors.Is(err, ErrDirectDenied)
+	return errors.Is(err, ErrKillSwitch) || errors.Is(err, ErrDirectDenied) || errors.Is(err, ErrLAN)
 }
 
 // relay connects, then copies bytes both ways until either side closes.

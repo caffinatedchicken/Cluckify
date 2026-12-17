@@ -42,8 +42,10 @@ type Status struct {
 	EncryptedDNS              bool   // DoH without plaintext fallback, or remote DNS via upstream
 	DenyDirect                bool
 	DefaultDeny               bool
-	ListsActive               int // blocklists enforced for this endpoint's profile
-	ListsMissing              int // selected but not downloaded – not enforced
+	ListsActive               int    // blocklists enforced for this endpoint's profile
+	ListsMissing              int    // selected but not downloaded – not enforced
+	GuardPorts                string // allowed destination ports ("" = any)
+	GuardLAN                  bool   // local network blocked
 	Stats                     monitor.Stats
 }
 
@@ -85,7 +87,9 @@ func New(mon *monitor.Monitor, lookup proxy.ProcessLookup) *Gateway {
 }
 
 func settingsFor(e config.Endpoint, p *config.Profile) proxy.Settings {
+	ports, _ := rules.ParsePortSet(p.Guard.AllowedPorts) // validated with the config
 	return proxy.Settings{
+		Guard:       proxy.Guard{Ports: ports, PortSpec: p.Guard.AllowedPorts, BlockLAN: p.Guard.BlockLAN},
 		EndpointID:  e.ID,
 		Endpoint:    e.Name,
 		Profile:     p.Name,
@@ -330,6 +334,7 @@ func (g *Gateway) Statuses() []Status {
 			Enabled: in.ep.Enabled, Running: in.srv.Running(), KillSwitch: ks, Tripped: tripped,
 			KSAdapter: st.KillSwitch.Adapter, DenyDirect: st.DenyDirect,
 			Route: Route(st), Stats: g.Mon.EndpointStats(in.ep.ID),
+			GuardPorts: st.Guard.PortSpec, GuardLAN: st.Guard.BlockLAN,
 		}
 		switch {
 		case st.Upstream.Type != "":

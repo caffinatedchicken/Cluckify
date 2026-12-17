@@ -188,6 +188,8 @@ type App struct {
 	rulesProfLbl, rulesProf                                   HWND
 	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
 	pxDnsLbl, pxDnsMode, pxDnsURLLbl, pxDnsURL, pxDnsFallback HWND
+	pxGuardHdr, pxPortsLbl, pxPorts, pxBlockLAN, pxGuardNote  HWND
+	pxTplNormal, pxTplStrict                                  HWND
 
 	tray         NOTIFYICONDATAW
 	taskbarMsg   uint32
@@ -622,6 +624,13 @@ func (a *App) build() {
 	a.pxSaved = a.label("", roleGood)
 	a.pxImport = a.button(T("btn.import"), roleButton, a.importProfile)
 	a.pxExport = a.button(T("btn.export"), roleButton, a.exportProfile)
+	a.pxGuardHdr = a.label(T("guard.title"), roleText)
+	a.pxPortsLbl = a.label(T("guard.ports"), roleMuted)
+	a.pxPorts = a.edit("", 0)
+	a.pxBlockLAN = a.check(T("guard.lan"), nil)
+	a.pxTplNormal = a.button(T("guard.tpl.normal"), roleButton, func() { a.applyGuardTemplate(config.TemplateNormal) })
+	a.pxTplStrict = a.button(T("guard.tpl.strict"), roleButton, func() { a.applyGuardTemplate(config.TemplateStrict) })
+	a.pxGuardNote = a.label(T("guard.note"), roleMuted)
 
 	// Network
 	a.building = pgNet
@@ -824,6 +833,19 @@ func (a *App) layout() {
 		yy += S(50)
 		move(a.pxImport, rlx, yy, S(180), S(32))
 		move(a.pxExport, rlx+S(190), yy, S(180), S(32))
+		yy += S(48)
+		gw := max(cw-(rlx-x0), S(300))
+		move(a.pxGuardHdr, rlx, yy, gw, rowH)
+		yy += S(30)
+		move(a.pxPortsLbl, rlx, yy+S(4), S(195), rowH)
+		move(a.pxPorts, rfx, yy, S(200), rowH)
+		yy += S(34)
+		move(a.pxBlockLAN, rlx, yy, gw, rowH)
+		yy += S(32)
+		move(a.pxTplNormal, rlx, yy, S(180), S(30))
+		move(a.pxTplStrict, rlx+S(190), yy, S(180), S(30))
+		yy += S(38)
+		move(a.pxGuardNote, rlx, yy, gw, S(80))
 	case pgEndpoints:
 		a.layoutEndpoints(x0, y, cw, ch)
 	case pgLists:
@@ -1544,6 +1566,8 @@ func (a *App) loadProxyPage() {
 	comboSet(a.pxKSAdapter, ks, ki)
 	setChecked(a.pxKS, p.KillSwitch.Enabled)
 	setChecked(a.pxDirect, !p.DenyDirect)
+	setText(a.pxPorts, p.Guard.AllowedPorts)
+	setChecked(a.pxBlockLAN, p.Guard.BlockLAN)
 	lm := 0
 	switch p.LogMode {
 	case "blocked":
@@ -1629,6 +1653,11 @@ func (a *App) applyProxyPage() {
 		p.KillSwitch.Adapter = a.ksNames[i]
 	}
 	p.DenyDirect = !checked(a.pxDirect)
+	p.Guard = config.Guard{AllowedPorts: strings.TrimSpace(getText(a.pxPorts)), BlockLAN: checked(a.pxBlockLAN)}
+	if err := p.Guard.Validate(); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		return
+	}
 	p.LogMode = []string{"", "blocked", "off"}[max(comboSel(a.pxLogMode), 0)]
 	switch d := comboSel(a.pxDnsMode); {
 	case d <= 0:
@@ -1667,6 +1696,18 @@ func (a *App) applyProxyPage() {
 	}
 	setText(a.pxSaved, msg)
 	a.loadProxyPage()
+}
+
+// applyGuardTemplate fills the guard controls from a template; the user
+// still confirms with "Apply".
+func (a *App) applyGuardTemplate(name string) {
+	g, ok := config.TemplateGuard(name)
+	if !ok {
+		return
+	}
+	setText(a.pxPorts, g.AllowedPorts)
+	setChecked(a.pxBlockLAN, g.BlockLAN)
+	setText(a.pxSaved, i18n.T("guard.tpl.filled"))
 }
 
 func (a *App) switchProfile() {

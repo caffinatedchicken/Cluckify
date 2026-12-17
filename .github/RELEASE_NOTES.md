@@ -1,8 +1,15 @@
-**CLUCKIFY 0.2.0 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.2.1 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.2.1
+- **Honest self-test levels** – new **✓ simulated** (proven in an isolated simulation of the same code) and **⚠ unstable** (passed only after retries – something on the PC reset the connection). Retries no longer hide instability. A simulation only counts if it was refused *for the reason being tested*.
+- **Self-test in Danish** – all check names and results follow the UI language.
+- **CLUCKGUARD (program protection, per profile)** – *Allowed ports* (e.g. `80,443`) and *Block local network addresses*. Checked before every rule and list, so an allow rule cannot open other ports. Host names that resolve to local addresses are refused too (DNS-rebinding protection). Templates **NORMAL** and **STRICT** on the Profiles page. The endpoint status shows "ports … only" / "no local network".
+
+Note: with STRICT, the live relay self-test (which uses a local test address) shows *info*; the guard itself is checked by three simulations.
 
 ### What's new in 0.2
 - **Endpoints** – several independent local proxies (HTTP · HTTPS · SOCKS5), e.g. `3686` everyday · `3687` VPN only. Create, clone, rename, enable/disable and delete them; each has its own profile, statistics and protection status. A failing endpoint never affects the others, and traffic never falls back to another profile. Localhost-only by default.
@@ -22,7 +29,6 @@ Verified on real Windows (ProtonVPN + Proxifier): endpoints, adapter binding, ki
 
 ### Known limitations
 - Only apps that use an endpoint are filtered – system-wide enforcement (WFP) is planned for 0.3
-- Self-test check texts are English only
-- On some Windows systems CLUCKIFY's error answers on loopback are occasionally reset; the self-test retries and shows it
+- On some Windows systems CLUCKIFY's error answers on loopback are occasionally reset; the self-test retries and reports it as *unstable*
 
 Full details: [DEVELOPMENT_STATUS.md](https://github.com/caffinatedchicken/Cluckify/blob/main/DEVELOPMENT_STATUS.md) · [SECURITY.md](https://github.com/caffinatedchicken/Cluckify/blob/main/SECURITY.md)

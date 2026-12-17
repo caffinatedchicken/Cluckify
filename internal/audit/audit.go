@@ -1,7 +1,9 @@
 // Package audit is CLUCKAUDIT: self-tests that separate *verified*
-// protection (a test was executed against the live code and passed) from
-// *assumed* protection (configured, but not testable here) and from things
-// that are *not protected*.
+// protection (a live test against the running endpoint passed), *simulated*
+// protection (proven against the same code in an isolated simulation),
+// *unstable* results (passed only after retries – retries never hide
+// instability), *assumed* protection (configured, not testable here), things
+// that are *not protected*, and *failed* checks.
 //
 // All tests run locally. The only optional network contact is a DNS test
 // query to the resolver the user configured, and only when requested.
@@ -33,7 +35,9 @@ import (
 type Level string
 
 const (
-	Verified     Level = "verified"      // tested live, passed
+	Verified     Level = "verified"      // tested live, passed on the first attempt
+	Simulated    Level = "simulated"     // proven in an isolated simulation of the same code
+	Unstable     Level = "unstable"      // passed only after one or more retries
 	Assumed      Level = "assumed"       // configured, not testable here
 	NotProtected Level = "not-protected" // no protection in place
 	Failed       Level = "failed"        // tested, did not behave as required
@@ -43,9 +47,14 @@ const (
 // Result is one check outcome.
 type Result struct {
 	Endpoint string
-	Check    string
+	Key      string // stable English check id (not translated)
+	Check    string // check name in the UI language
 	Level    Level
 	Detail   string
+}
+
+func result(ep, check string, l Level, f string, a ...any) Result {
+	return Result{Endpoint: ep, Key: check, Check: tr(check), Level: l, Detail: fmt.Sprintf(tr(f), a...)}
 }
 
 // Options control optional checks.
@@ -70,7 +79,7 @@ func Run(ctx context.Context, snaps []gateway.Snapshot, mon *monitor.Monitor, op
 	var out []Result
 	tl, err := newTestListener()
 	if err != nil {
-		return []Result{{Endpoint: "—", Check: "audit", Level: Failed, Detail: "could not start local test listener: " + err.Error()}}
+		return []Result{result("—", "audit", Failed, "could not start local test listener: %v", err)}
 	}
 	defer tl.Close()
 
@@ -85,7 +94,7 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 	name := s.Endpoint.Name + " (" + s.Endpoint.Listen + ")"
 	var r []Result
 	add := func(check string, l Level, f string, a ...any) {
-		r = append(r, Result{Endpoint: name, Check: check, Level: l, Detail: fmt.Sprintf(f, a...)})
+		r = append(r, result(name, check, l, f, a...))
 	}
 	if !s.Endpoint.Enabled {
 		add("status", Info, "disabled – not tested")
@@ -122,13 +131,12 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			}
 			time.Sleep(150 * time.Millisecond)
 		}
-		if err == nil && attempt > 1 {
-			okText += fmt.Sprintf(" (passed on attempt %d of 3 – earlier attempts were reset)", attempt)
-		}
 		switch {
 		case !reached:
 			intercepted = true
 			add(check, Info, "inconclusive – the test connection never reached CLUCKIFY (intercepted, see 'interception')")
+		case err == nil && attempt > 1:
+			add(check, Unstable, "worked only on attempt %d of 3 – earlier attempts were reset by something on this PC", attempt)
 		case err == nil:
 			add(check, Verified, okText)
 		case strings.Contains(err.Error(), "forcibly closed") || strings.Contains(err.Error(), "reset"):
@@ -161,10 +169,7 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			}
 			time.Sleep(150 * time.Millisecond)
 		}
-		retried := ""
-		if attempt > 1 && attempt <= 3 {
-			retried = fmt.Sprintf(" (passed on attempt %d of 3 – earlier attempts were reset)", attempt)
-		}
+		guarded := st.Guard.Active()
 		switch {
 		case !reached:
 			intercepted = true
@@ -175,8 +180,12 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			add("direct internet", Verified, "direct connections are refused (fail-closed)")
 		case st.DenyDirect:
 			add("direct internet", Failed, "profile forbids direct connections but a direct connection was made")
+		case rep == 0 && body == auditBanner && attempt > 1:
+			add("relay", Unstable, "relayed traffic only on attempt %d of 3 – earlier attempts were reset by something on this PC", attempt)
 		case rep == 0 && body == auditBanner:
-			add("relay", Verified, "relays traffic end to end%s", retried)
+			add("relay", Verified, "relays traffic end to end")
+		case rep == 0x02 && guarded:
+			add("relay", Info, "the live relay test uses a local address and port, which this profile's program protection blocks – see the simulated protection checks")
 		case rep == 0x02:
 			add("relay", Info, "test connection to 127.0.0.1 was blocked by this profile's rules")
 		case rep == 0 && tl.accepts.Load() == before:
@@ -203,8 +212,9 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			add("upstream", Failed, "%s upstream %s unreachable: %v – connections on this endpoint fail closed", strings.ToUpper(st.Upstream.Type), st.Upstream.Address, err)
 		}
 		sim := st
+		sim.Guard = proxy.Guard{}
 		sim.Upstream.Address = deadAddr()
-		verdict(add, "fail-closed (upstream)", simulate(sim, nil, tl.Addr(), opt.Timeout),
+		verdict(add, "fail-closed (upstream)", simulate(sim, nil, tl.Addr(), opt.Timeout), "upstream",
 			"with a dead upstream the connection is refused – no direct fallback",
 			"with a dead upstream the connection was NOT refused")
 	}
@@ -227,10 +237,11 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			add("kill switch", Verified, "TRIPPED – %s is down, traffic on this endpoint is blocked", st.KillSwitch.Adapter)
 		}
 		sim := st
+		sim.Guard = proxy.Guard{}
 		sim.Upstream = config.Upstream{}
 		sim.BindAdapter = ""
 		down := func(string) (bool, bool) { return true, false }
-		verdict(add, "kill switch (simulated drop)", simulate(sim, down, tl.Addr(), opt.Timeout),
+		verdict(add, "kill switch (simulated drop)", simulate(sim, down, tl.Addr(), opt.Timeout), "kill switch",
 			"when the adapter is down, connections are refused",
 			"a connection was allowed while the adapter was down")
 	} else {
@@ -269,12 +280,16 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			sim.KillSwitch = config.KillSwitch{}
 			sim.Resolver = failingResolver{}
 			sim.DenyDirect = false
+			sim.Guard = proxy.Guard{}
 			_, tport, _ := net.SplitHostPort(tl.Addr())
-			verdict(add, "fail-closed (DNS)", simulate(sim, nil, net.JoinHostPort("audit-dns-test.invalid", tport), opt.Timeout),
+			verdict(add, "fail-closed (DNS)", simulate(sim, nil, net.JoinHostPort("audit-dns-test.invalid", tport), opt.Timeout), "DNS",
 				"when encrypted DNS fails, the connection is refused – no plaintext fallback",
 				"a connection was made although DNS failed")
 		}
 	}
+
+	// Program protection (CLUCKGUARD, user mode).
+	guardChecks(add, st, tl, opt)
 
 	// Blocklists.
 	for _, l := range s.Lists {
@@ -318,17 +333,17 @@ func globalChecks(mon *monitor.Monitor, opt Options) []Result {
 		}
 	}
 	if loops > 0 {
-		r = append(r, Result{"—", "proxy loop", Failed, fmt.Sprintf("%d looping connection(s) were refused since start – add a Proxifier rule 'Cluckify.exe → Direct'", loops)})
+		r = append(r, result("—", "proxy loop", Failed, "%d looping connection(s) were refused since start – add a Proxifier rule 'Cluckify.exe → Direct'", loops))
 	} else {
-		r = append(r, Result{"—", "proxy loop", Verified, "no loop seen; loop protection is active"})
+		r = append(r, result("—", "proxy loop", Verified, "no loop seen; loop protection is active"))
 	}
 	switch {
 	case opt.Bypass > 0:
-		r = append(r, Result{"—", "apps outside the proxy", NotProtected, fmt.Sprintf("%d established connection(s) do not use CLUCKIFY and are not filtered (see System monitor)", opt.Bypass)})
+		r = append(r, result("—", "apps outside the proxy", NotProtected, "%d established connection(s) do not use CLUCKIFY and are not filtered (see System monitor)", opt.Bypass))
 	case opt.Bypass == 0:
-		r = append(r, Result{"—", "apps outside the proxy", Verified, "no established connections bypass the proxy right now"})
+		r = append(r, result("—", "apps outside the proxy", Verified, "no established connections bypass the proxy right now"))
 	}
-	r = append(r, Result{"—", "TLS", Verified, "HTTPS is relayed end to end – CLUCKIFY never decrypts or installs certificates"})
+	r = append(r, result("—", "TLS", Verified, "HTTPS is relayed end to end – CLUCKIFY never decrypts or installs certificates"))
 	return r
 }
 
@@ -390,27 +405,85 @@ func (failingResolver) Resolve(context.Context, string) ([]net.IP, error) {
 
 type simResult struct {
 	refused bool
+	reason  string // why the simulated proxy refused (from its log)
 	err     error
 }
 
-// verdict records a simulation outcome; an inconclusive run is never
-// reported as "allowed".
-func verdict(add func(string, Level, string, ...any), check string, r simResult, okText, badText string) {
+// verdict records a simulation outcome. An inconclusive run is never
+// reported as "allowed", and a refusal only counts if it happened for the
+// reason under test (want is a substring of the logged reason).
+func verdict(add func(string, Level, string, ...any), check string, r simResult, want, okText, badText string) {
 	switch {
 	case r.err != nil:
 		add(check, Info, "inconclusive: %v", r.err)
+	case r.refused && want != "" && !strings.Contains(strings.ToLower(r.reason), strings.ToLower(want)):
+		add(check, Info, "inconclusive – the simulated connection was refused for another reason (%s)", r.reason)
 	case r.refused:
-		add(check, Verified, "%s", okText)
+		add(check, Simulated, "%s", tr(okText))
 	default:
-		add(check, Failed, "%s", badText)
+		add(check, Failed, "%s", tr(badText))
 	}
+}
+
+// guardChecks verifies the profile's port allowlist and local-network block
+// in isolated simulations, one mechanism at a time.
+func guardChecks(add func(string, Level, string, ...any), st proxy.Settings, tl *testListener, opt Options) {
+	g := st.Guard
+	if !g.Active() {
+		add("program protection", NotProtected, "no port allowlist and local network allowed – any port and LAN address can be reached through this endpoint")
+		return
+	}
+	base := st
+	base.Upstream = config.Upstream{}
+	base.BindAdapter = ""
+	base.KillSwitch = config.KillSwitch{}
+	base.DenyDirect = false
+	base.Resolver = nil
+	_, tps, _ := net.SplitHostPort(tl.Addr())
+	tport, _ := strconv.Atoi(tps)
+
+	if !g.Ports.Any() {
+		sim := base
+		sim.Guard = proxy.Guard{Ports: g.Ports, PortSpec: g.PortSpec}
+		if g.Ports.Contains(tport) {
+			add("port allowlist", Info, "inconclusive – the test port %d is itself allowed (%s)", tport, g.PortSpec)
+		} else {
+			verdict(add, "port allowlist", simulate(sim, nil, tl.Addr(), opt.Timeout), proxy.ReasonGuardPort,
+				fmt.Sprintf(tr("only ports %s are allowed – a connection to port %d was refused before any rule was checked"), g.PortSpec, tport),
+				fmt.Sprintf(tr("a connection to port %d was allowed although only %s are permitted"), tport, g.PortSpec))
+		}
+	} else {
+		add("port allowlist", NotProtected, "all destination ports are allowed")
+	}
+
+	if g.BlockLAN {
+		sim := base
+		sim.Guard = proxy.Guard{BlockLAN: true}
+		verdict(add, "local network", simulate(sim, nil, tl.Addr(), opt.Timeout), proxy.ReasonGuardLAN,
+			"a connection to a local address (127.0.0.1) was refused",
+			"a connection to a local address was allowed")
+		sim.Resolver = lanResolver{}
+		verdict(add, "local network (DNS rebinding)", simulate(sim, nil, net.JoinHostPort("audit-rebind.example", tps), opt.Timeout), proxy.ReasonGuardLAN,
+			"a public-looking name that resolves to a local address was refused",
+			"a name resolving to a local address was allowed")
+	} else {
+		add("local network", NotProtected, "local network addresses can be reached through this endpoint")
+	}
+}
+
+type lanResolver struct{}
+
+func (lanResolver) Name() string { return "audit LAN resolver" }
+func (lanResolver) Resolve(context.Context, string) ([]net.IP, error) {
+	return []net.IP{net.IPv4(127, 0, 0, 1)}, nil
 }
 
 // simulate runs a throw-away proxy instance with settings st and talks to it
 // over an in-memory pipe (no socket another program could intercept), asking
 // it to connect to target. It reports whether the request was refused.
 func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to time.Duration) simResult {
-	srv := proxy.New(monitor.New(10), rules.NewEngine(rules.Allow, nil))
+	mon := monitor.New(10)
+	srv := proxy.New(mon, rules.NewEngine(rules.Allow, nil))
 	srv.SelfPID = -1
 	if adapter != nil {
 		srv.Adapter = adapter
@@ -424,7 +497,20 @@ func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to t
 	if err != nil {
 		return simResult{err: err}
 	}
-	return simResult{refused: rep != 0 || body != auditBanner}
+	r := simResult{refused: rep != 0 || body != auditBanner}
+	if r.refused {
+		for i := 0; i < 50 && r.reason == ""; i++ {
+			for _, c := range mon.List() {
+				if c.Reason != "" {
+					r.reason = c.Reason
+				}
+			}
+			if r.reason == "" {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+	}
+	return r
 }
 
 // auditDial opens a registered self-test connection to an endpoint, runs f

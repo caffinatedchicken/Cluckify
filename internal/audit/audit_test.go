@@ -11,6 +11,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/rules"
 )
 
 func freePort(t *testing.T) string {
@@ -29,7 +30,7 @@ func (l lists) Get(id string) *filter.Set { return l[id] }
 
 func find(rs []Result, endpointPrefix, check string) *Result {
 	for i := range rs {
-		if strings.HasPrefix(rs[i].Endpoint, endpointPrefix) && rs[i].Check == check {
+		if strings.HasPrefix(rs[i].Endpoint, endpointPrefix) && rs[i].Key == check {
 			return &rs[i]
 		}
 	}
@@ -80,9 +81,9 @@ func TestAuditDistinguishesVerifiedAssumedNotProtected(t *testing.T) {
 		{"Open", "blocklist", Verified},
 		{"VPN", "direct internet", Verified},
 		{"VPN", "kill switch", Verified}, // tripped: adapter missing → blocking
-		{"VPN", "kill switch (simulated drop)", Verified},
+		{"VPN", "kill switch (simulated drop)", Simulated},
 		{"Upstream", "upstream", Verified},
-		{"Upstream", "fail-closed (upstream)", Verified},
+		{"Upstream", "fail-closed (upstream)", Simulated},
 		{"Upstream", "DNS", Assumed},
 		{"Off", "status", Info},
 		{"—", "proxy loop", Verified},
@@ -101,7 +102,7 @@ func TestAuditDistinguishesVerifiedAssumedNotProtected(t *testing.T) {
 	// The missing list must be reported as not protected.
 	gone := false
 	for _, r := range rs {
-		if strings.HasPrefix(r.Endpoint, "Open") && r.Check == "blocklist" && r.Level == NotProtected {
+		if strings.HasPrefix(r.Endpoint, "Open") && r.Key == "blocklist" && r.Level == NotProtected {
 			gone = true
 		}
 	}
@@ -148,7 +149,7 @@ func TestAuditEncryptedDNSFailClosed(t *testing.T) {
 	if r := find(rs, "Default", "DNS"); r == nil || r.Level != Assumed {
 		t.Fatalf("DNS without test query must be 'assumed': %+v", r)
 	}
-	if r := find(rs, "Default", "fail-closed (DNS)"); r == nil || r.Level != Verified {
+	if r := find(rs, "Default", "fail-closed (DNS)"); r == nil || r.Level != Simulated {
 		t.Fatalf("DNS fail-closed: %+v", r)
 	}
 	c.Active().DNS.AllowFallback = true
@@ -209,5 +210,45 @@ func TestAuditDetectsInterception(t *testing.T) {
 	rs = Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
 	if r := find(rs, "Default", "interception"); r == nil || r.Level != Verified {
 		t.Fatalf("direct run: %+v", r)
+	}
+}
+
+func TestAuditGuardStrict(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	g0, _ := config.TemplateGuard(config.TemplateStrict)
+	c.Active().Guard = g0
+	// An allow rule must not be able to widen the guard.
+	c.Active().Rules = append(c.Active().Rules, rules.Rule{ID: "r1", Enabled: true, Action: rules.Allow, Host: "*"})
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	g := gateway.New(monitor.New(10), nil)
+	g.Apply(c, true)
+	defer g.StopAll()
+	rs := Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
+	for _, chk := range []string{"port allowlist", "local network", "local network (DNS rebinding)"} {
+		if r := find(rs, "Default", chk); r == nil || r.Level != Simulated {
+			t.Errorf("%s: %+v", chk, r)
+		}
+	}
+	if r := find(rs, "Default", "relay"); r == nil || r.Level != Info {
+		t.Errorf("relay with guard must be info: %+v", r)
+	}
+	// Each simulation must be refused for its own reason, so a guard must not
+	// make other simulations pass.
+	if r := find(rs, "Default", "program protection"); r != nil {
+		t.Errorf("guard active but reported: %+v", r)
+	}
+}
+
+func TestVerdictRequiresReason(t *testing.T) {
+	var got []Result
+	add := func(c string, l Level, f string, a ...any) { got = append(got, Result{Check: c, Level: l}) }
+	verdict(add, "x", simResult{refused: true, reason: "kill switch"}, "DNS", "ok", "bad")
+	verdict(add, "y", simResult{refused: true, reason: "DNS resolution failed"}, "DNS", "ok", "bad")
+	verdict(add, "z", simResult{refused: false}, "DNS", "ok", "bad")
+	if got[0].Level != Info || got[1].Level != Simulated || got[2].Level != Failed {
+		t.Fatalf("%+v", got)
 	}
 }

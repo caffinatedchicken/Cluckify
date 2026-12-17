@@ -1,0 +1,112 @@
+package audit
+
+import "github.com/caffinatedchicken/Cluckify/internal/i18n"
+
+// tr translates an English check name or format string to the active UI
+// language. Untranslated strings are returned unchanged; a test makes sure
+// every string used in this package has a Danish version.
+func tr(s string) string {
+	if i18n.Lang() == "da" {
+		if d, ok := da[s]; ok {
+			return d
+		}
+	}
+	return s
+}
+
+var da = map[string]string{
+	// Check names.
+	"status":                        "status",
+	"exposure":                      "eksponering",
+	"SOCKS5":                        "SOCKS5",
+	"HTTP":                          "HTTP",
+	"relay":                         "videresendelse",
+	"direct internet":               "direkte internet",
+	"interception":                  "aflytning",
+	"upstream":                      "upstream",
+	"fail-closed (upstream)":        "fail-closed (upstream)",
+	"adapter binding":               "adapterbinding",
+	"kill switch":                   "kill switch",
+	"kill switch (simulated drop)":  "kill switch (simuleret udfald)",
+	"DNS":                           "DNS",
+	"fail-closed (DNS)":             "fail-closed (DNS)",
+	"blocklist":                     "blokeringsliste",
+	"policy":                        "politik",
+	"program protection":            "programbeskyttelse",
+	"port allowlist":                "tilladte porte",
+	"local network":                 "lokalnetværk",
+	"local network (DNS rebinding)": "lokalnetværk (DNS-rebinding)",
+	"proxy loop":                    "proxy-løkke",
+	"apps outside the proxy":        "programmer uden om proxyen",
+	"TLS":                           "TLS",
+	"audit":                         "selvtest",
+
+	// Details.
+	"answers SOCKS5 handshakes":                                       "besvarer SOCKS5-handshakes",
+	"answers HTTP proxy requests":                                     "besvarer HTTP-proxyforespørgsler",
+	"disabled – not tested":                                           "slået fra – ikke testet",
+	"enabled but not running – apps pointed at it cannot connect":     "slået til, men kører ikke – programmer, der peger på den, kan ikke forbinde",
+	"listens on loopback only (%s)":                                   "lytter kun på loopback (%s)",
+	"reachable from the network on %s – anyone on the LAN can use it": "kan nås fra netværket på %s – alle på lokalnetværket kan bruge den",
+	"inconclusive – the test connection never reached CLUCKIFY (intercepted, see 'interception')":                                                                        "uafklaret – testforbindelsen nåede aldrig CLUCKIFY (opsnappet, se 'aflytning')",
+	"worked only on attempt %d of 3 – earlier attempts were reset by something on this PC":                                                                               "virkede først ved forsøg %d af 3 – tidligere forsøg blev afbrudt af noget på denne pc",
+	"the connection reached CLUCKIFY but was reset before the answer arrived – if this persists, security software filtering local connections is the likely cause (%v)": "forbindelsen nåede CLUCKIFY, men blev afbrudt, før svaret kom frem – sker det igen, er sikkerhedssoftware, der filtrerer lokale forbindelser, den sandsynlige årsag (%v)",
+	"%v":                         "%v",
+	"%s":                         "%s",
+	"test connection failed: %v": "testforbindelsen fejlede: %v",
+	"direct connections are refused (fail-closed)":                                                  "direkte forbindelser afvises (fail-closed)",
+	"profile forbids direct connections but a direct connection was made":                           "profilen forbyder direkte forbindelser, men der blev oprettet en direkte forbindelse",
+	"relayed traffic only on attempt %d of 3 – earlier attempts were reset by something on this PC": "videresendte først trafik ved forsøg %d af 3 – tidligere forsøg blev afbrudt af noget på denne pc",
+	"relays traffic end to end": "videresender trafik hele vejen igennem",
+	"the live relay test uses a local address and port, which this profile's program protection blocks – see the simulated protection checks":                                                    "live-testen af videresendelse bruger en lokal adresse og port, som profilens programbeskyttelse blokerer – se de simulerede beskyttelsestests",
+	"test connection to 127.0.0.1 was blocked by this profile's rules":                                                                                                                           "testforbindelsen til 127.0.0.1 blev blokeret af profilens regler",
+	"CLUCKIFY's outbound connection never reached the local test server – it was diverted by another program (typically Proxifier without a 'Cluckify.exe → Direct' rule first in the list)":     "CLUCKIFYs udgående forbindelse nåede aldrig den lokale testserver – den blev omdirigeret af et andet program (typisk Proxifier uden en 'Cluckify.exe → Direct'-regel øverst på listen)",
+	"the test server answered, but the data was lost on the way back (received %q) – typical of security software that filters local connections (antivirus web/network shield, VPN app filter)": "testserveren svarede, men data gik tabt på vej tilbage (modtog %q) – typisk for sikkerhedssoftware, der filtrerer lokale forbindelser (antivirus web-/netværksskjold, VPN-appfilter)",
+	"unexpected SOCKS5 reply %d":                                    "uventet SOCKS5-svar %d",
+	"routed via upstream/adapter – local relay test not applicable": "sendes via upstream/adapter – lokal test af videresendelse er ikke mulig",
+	"another program intercepted CLUCKIFY's own connections to 127.0.0.1 (typically Proxifier without a 'Cluckify.exe → Direct' rule). This can create loops and slow or freeze the PC. Add the rule first in Proxifier and run the self-test again": "et andet program opsnappede CLUCKIFYs egne forbindelser til 127.0.0.1 (typisk Proxifier uden en 'Cluckify.exe → Direct'-regel). Det kan skabe løkker og gøre pc'en langsom eller få den til at fryse. Tilføj reglen øverst i Proxifier og kør selvtesten igen",
+	"test connections reached CLUCKIFY directly – nothing in between":           "testforbindelserne nåede CLUCKIFY direkte – intet imellem",
+	"%s upstream %s is reachable":                                               "%s-upstream %s kan nås",
+	"%s upstream %s unreachable: %v – connections on this endpoint fail closed": "%s-upstream %s kan ikke nås: %v – forbindelser på denne port afvises (fail-closed)",
+	"with a dead upstream the connection is refused – no direct fallback":       "med en død upstream afvises forbindelsen – ingen direkte reserveforbindelse",
+	"with a dead upstream the connection was NOT refused":                       "med en død upstream blev forbindelsen IKKE afvist",
+	"bound to %s (up)": "bundet til %s (oppe)",
+	"%s is missing or down – connections fail closed": "%s mangler eller er nede – forbindelser afvises (fail-closed)",
+	"armed – %s is up": "aktiv – %s er oppe",
+	"TRIPPED – %s is down, traffic on this endpoint is blocked":                                                       "UDLØST – %s er nede, trafik på denne port blokeres",
+	"when the adapter is down, connections are refused":                                                               "når adapteren er nede, afvises forbindelser",
+	"a connection was allowed while the adapter was down":                                                             "en forbindelse blev tilladt, mens adapteren var nede",
+	"off – if your VPN drops, traffic on this endpoint continues":                                                     "slået fra – hvis din VPN falder ud, fortsætter trafikken på denne port",
+	"host names are resolved by the upstream (remote DNS) – only if the app sends names (e.g. socks5h / 'Proxy DNS')": "værtsnavne slås op af upstream (fjern-DNS) – kun hvis programmet sender navne (f.eks. socks5h / 'Proxy DNS')",
+	"Windows DNS – queries are unencrypted":                                                                           "Windows-DNS – opslag er ukrypterede",
+	"%s – plaintext fallback is allowed":                                                                              "%s – ukrypteret reserve-DNS er tilladt",
+	"encrypted DNS works (%d address(es) for example.com via %s)":                                                     "krypteret DNS virker (%d adresse(r) for example.com via %s)",
+	"test query via %s failed: %v – connections needing DNS fail closed":                                              "testopslag via %s fejlede: %v – forbindelser, der kræver DNS, afvises (fail-closed)",
+	"%s configured – test query not sent (enable the DNS test)":                                                       "%s er sat op – testopslag ikke sendt (slå DNS-testen til)",
+	"when encrypted DNS fails, the connection is refused – no plaintext fallback":                                     "når krypteret DNS fejler, afvises forbindelsen – ingen ukrypteret reserve",
+	"a connection was made although DNS failed":                                                                       "der blev oprettet en forbindelse, selvom DNS fejlede",
+	"%s is empty": "%s er tom",
+	"%s: sample audit.%s is blocked (first match: %s)":             "%s: stikprøven audit.%s blokeres (første match: %s)",
+	"%s: sample audit.%s is allowed by your own rule (%s)":         "%s: stikprøven audit.%s tillades af din egen regel (%s)",
+	"%d selected list(s) are not downloaded and are NOT enforced":  "%d valgt(e) liste(r) er ikke hentet og håndhæves IKKE",
+	"no blocklists selected for profile %s":                        "ingen blokeringslister valgt for profilen %s",
+	"allowlist mode: everything not explicitly allowed is blocked": "tilladelsesliste-tilstand: alt, der ikke udtrykkeligt er tilladt, blokeres",
+	"inconclusive: %v": "uafklaret: %v",
+	"inconclusive – the simulated connection was refused for another reason (%s)":                                 "uafklaret – den simulerede forbindelse blev afvist af en anden grund (%s)",
+	"no port allowlist and local network allowed – any port and LAN address can be reached through this endpoint": "ingen portbegrænsning, og lokalnetværket er tilladt – alle porte og LAN-adresser kan nås gennem denne port",
+	"inconclusive – the test port %d is itself allowed (%s)":                                                      "uafklaret – testporten %d er selv tilladt (%s)",
+	"only ports %s are allowed – a connection to port %d was refused before any rule was checked":                 "kun port %s er tilladt – en forbindelse til port %d blev afvist, før nogen regel blev tjekket",
+	"a connection to port %d was allowed although only %s are permitted":                                          "en forbindelse til port %d blev tilladt, selvom kun %s er tilladt",
+	"all destination ports are allowed":                                                                           "alle destinationsporte er tilladt",
+	"a connection to a local address (127.0.0.1) was refused":                                                     "en forbindelse til en lokal adresse (127.0.0.1) blev afvist",
+	"a connection to a local address was allowed":                                                                 "en forbindelse til en lokal adresse blev tilladt",
+	"a public-looking name that resolves to a local address was refused":                                          "et offentligt udseende navn, der peger på en lokal adresse, blev afvist",
+	"a name resolving to a local address was allowed":                                                             "et navn, der peger på en lokal adresse, blev tilladt",
+	"local network addresses can be reached through this endpoint":                                                "adresser på lokalnetværket kan nås gennem denne port",
+	"%d looping connection(s) were refused since start – add a Proxifier rule 'Cluckify.exe → Direct'":            "%d forbindelse(r) i løkke er afvist siden start – tilføj Proxifier-reglen 'Cluckify.exe → Direct'",
+	"no loop seen; loop protection is active":                                                                     "ingen løkke set; løkkebeskyttelse er aktiv",
+	"%d established connection(s) do not use CLUCKIFY and are not filtered (see System monitor)":                  "%d etableret(e) forbindelse(r) bruger ikke CLUCKIFY og filtreres ikke (se Systemmonitor)",
+	"no established connections bypass the proxy right now":                                                       "ingen etablerede forbindelser går uden om proxyen lige nu",
+	"HTTPS is relayed end to end – CLUCKIFY never decrypts or installs certificates":                              "HTTPS videresendes uændret – CLUCKIFY dekrypterer aldrig og installerer aldrig certifikater",
+	"could not start local test listener: %v":                                                                     "kunne ikke starte den lokale testserver: %v",
+}

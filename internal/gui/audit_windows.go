@@ -78,11 +78,15 @@ func (a *App) pollAudit() {
 		p.lastRun = time.Now()
 		enable(p.run, true)
 		a.update(p.list, func() int { p.rows = rs; return len(rs) })
-		var v, as, np, f int
+		var v, sim, un, as, np, f int
 		for _, r := range rs {
 			switch r.Level {
 			case audit.Verified:
 				v++
+			case audit.Simulated:
+				sim++
+			case audit.Unstable:
+				un++
 			case audit.Assumed:
 				as++
 			case audit.NotProtected:
@@ -91,11 +95,11 @@ func (a *App) pollAudit() {
 				f++
 			}
 		}
-		setText(p.summary, fmt.Sprintf(i18n.T("audit.summary"), p.lastRun.Format("15:04:05"), v, as, np, f))
+		setText(p.summary, fmt.Sprintf(i18n.T("audit.summary"), p.lastRun.Format("15:04:05"), v, sim, un, as, np, f))
 		switch {
 		case f > 0:
 			a.roles[p.summary] = roleBad
-		case np > 0:
+		case np > 0 || un > 0:
 			a.roles[p.summary] = roleAccent
 		default:
 			a.roles[p.summary] = roleGood
@@ -132,8 +136,10 @@ func (a *App) auditColor(r int) (COLORREF, bool) {
 		return 0, false
 	}
 	switch p.rows[r].Level {
-	case audit.Verified:
+	case audit.Verified, audit.Simulated:
 		return a.pal.good, true
+	case audit.Unstable:
+		return a.pal.accent, true
 	case audit.Failed:
 		return a.pal.bad, true
 	case audit.NotProtected:

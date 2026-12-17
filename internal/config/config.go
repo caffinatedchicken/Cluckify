@@ -56,6 +56,45 @@ type Profile struct {
 	Lists         []string     `json:"lists,omitempty"` // ids of blocklists used by this profile
 	DefaultPolicy rules.Action `json:"defaultPolicy"`
 	Rules         []rules.Rule `json:"rules"`
+	// Guard holds profile-wide restrictions (CLUCKGUARD) that are checked
+	// before any rule; allow rules and lists cannot override them.
+	Guard Guard `json:"guard,omitempty"`
+}
+
+// Guard is the user-mode part of CLUCKGUARD for traffic through an endpoint.
+type Guard struct {
+	// AllowedPorts limits destination ports ("80,443"); "" = any port.
+	AllowedPorts string `json:"allowedPorts,omitempty"`
+	// BlockLAN refuses destinations in local networks (private, loopback,
+	// link-local, unique-local, local host names), also when a public name
+	// resolves to such an address.
+	BlockLAN bool `json:"blockLAN,omitempty"`
+}
+
+// Validate checks the guard settings.
+func (g Guard) Validate() error {
+	if _, err := rules.ParsePortSet(g.AllowedPorts); err != nil {
+		return fmt.Errorf("allowed ports: %w", err)
+	}
+	return nil
+}
+
+// Profile templates. They only set the guard; everything else in a profile
+// (upstream, DNS, lists, rules) is kept.
+const (
+	TemplateNormal = "normal"
+	TemplateStrict = "strict"
+)
+
+// TemplateGuard returns the guard settings of a template.
+func TemplateGuard(name string) (Guard, bool) {
+	switch name {
+	case TemplateNormal:
+		return Guard{}, true
+	case TemplateStrict:
+		return Guard{AllowedPorts: "80,443", BlockLAN: true}, true
+	}
+	return Guard{}, false
 }
 
 // BlockList is a registered blocklist. Its data lives in the list store
@@ -376,6 +415,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("profile %q: invalid log mode %q", p.Name, p.LogMode)
 		}
 		if err := p.DNS.Validate(); err != nil {
+			return fmt.Errorf("profile %q: %w", p.Name, err)
+		}
+		if err := p.Guard.Validate(); err != nil {
 			return fmt.Errorf("profile %q: %w", p.Name, err)
 		}
 		for _, id := range p.Lists {

@@ -83,21 +83,73 @@ Modules: **CLUCKROUTE** (per-app routing), **CLUCKGUARD** (adaptive app firewall
 
 New result levels as requested: **verified · simulated · assumed · unstable · not protected · failed**.
 - *simulated* = proven by an in-memory simulation (today shown as verified – will be relabelled).
-- *unstable* = passed only after retries. **Change needed:** 0.2.0 reports "verified (passed on attempt 3)"; per the brief, retries must not hide instability → report *unstable* instead.
+- *unstable* = passed only after retries. ✅ Done in 0.2.1 (0.2.0 reported "verified (passed on attempt N)").
 
 New checks per feature: application routing, port blocks, HARD DENY priority, quarantine + automatic release, IPv4/IPv6 bypass, DNS leaks (direct port 53/853 attempts), VPN drop (system-wide, with service), unauthorised direct connections, inbound connections, proxy loops, rule isolation between profiles, safe recovery after a crash (service killed → dynamic filters gone → verified).
 
 ## 5. Safety rules for the privileged parts
-1. Dynamic WFP sessions by default; a watchdog restores normal networking if the UI and service disagree.
-2. A **"panic / restore networking"** button and a command-line recovery (`cluckify-svc --remove-all-filters`).
+1. Filter lifetime follows the **recovery policy** (section 5a) – never "dynamic by default" for protected applications.
+2. A **"panic / restore networking"** button and a separate emergency recovery tool (section 5a).
 3. CLUCKIFY's own process, DNS resolver and update/blocklist downloads are always permitted explicitly (no self-lockout, no loops).
-4. Lockdown changes require confirmation and auto-revert after 60 s unless confirmed (like display-resolution changes).
+4. *Enabling* a system-wide lockdown requires confirmation and auto-reverts after 60 s unless confirmed (like display-resolution changes). This applies only to the moment of change, never to a crash.
 5. The UI stays unprivileged; the service exposes a minimal, ACL-protected named-pipe API.
 
+## 5a. Recovery policies – crash and reboot behaviour (requirement added 2026-12-17)
+
+**Requirement:** dynamic WFP sessions must not silently undermine fail-closed protection when the CLUCKIFY service crashes. **A protected application is never silently reverted to direct internet access.**
+
+### Research findings
+| Mechanism | Behaviour (Microsoft documentation) | Use |
+|---|---|---|
+| Dynamic session (`FWPM_SESSION_FLAG_DYNAMIC`) | All objects added in the session are deleted when the session ends – including when the service process crashes. | Only for *temporary* restrictions, and for protected apps only under Safe Recovery. |
+| Persistent filter (`FWPM_FILTER_FLAG_PERSISTENT`) | Survives a stop/start of the Base Filtering Engine (BFE) and lives until deleted; it is independent of the CLUCKIFY process. Cannot be created from a dynamic session. | Strict Lockdown: survives a service crash and a reboot. |
+| Boot-time filter (`FWPM_FILTER_FLAG_BOOTTIME`) | Enforced from when tcpip.sys starts, before BFE runs; disabled when BFE starts and persistent filters take over. The hand-over is atomic, so a provider with both never has a gap. Cannot be combined with the persistent flag on one filter. | Strict Lockdown: closes the window during boot before BFE has loaded persistent filters. |
+| Provider with a Windows service name | BFE can decide at start whether a provider's persistent objects are added, depending on the linked service. | To be tested: must **not** be used in a way that drops Strict Lockdown filters when cluckify-svc is disabled. |
+| Security auditing | Windows logs events when boot-time/persistent filters are added and when run-time filters are added/removed. | Independent evidence for CLUCKAUDIT and incident review. |
+
+All CLUCKIFY objects are created under **one CLUCKIFY provider GUID and one sub-layer**, so they can be enumerated, compared and removed exactly, without touching other software's filters.
+
+### Two selectable policies (per protected application or profile)
+
+| | **Safe Recovery** | **Strict Lockdown** |
+|---|---|---|
+| Filter lifetime | Dynamic session | Persistent + boot-time filters |
+| Service crash | Restrictions disappear | App stays blocked (fail-closed) |
+| Reboot | Restrictions gone until the service starts | Blocked from early boot until protection is restored |
+| Leaves the PC usable if CLUCKIFY breaks | Yes | Yes for everything *not* protected; protected apps stay blocked |
+| Unlock | Automatic (but never silent – see below) | Service restores protection, **or** the user explicitly unlocks in the UI or with the emergency tool |
+| Intended for | Session rules, LEARNING approvals, temporary quarantine, testing new rules | Apps marked "protected" (locked to proxy, VPN-only, NO EYES), system kill switch |
+| Default | For temporary restrictions | **For protected applications** |
+
+**"Never silent" under Safe Recovery:** choosing Safe Recovery for a protected app needs an explicit confirmation that names the consequence. If the restrictions disappear because the service failed, CLUCKIFY must make it visible: a watchdog in the UI/tray notifies as soon as the service is gone; on the next start an unclean-shutdown marker produces a prominent warning ("app X had direct internet from 14:02 to 14:09"); the event is logged; CLUCKAUDIT reports it as *not protected* until acknowledged.
+
+**Strict Lockdown safety:** only applications the user listed are locked – never the whole PC unless the user explicitly enabled the system kill switch. CLUCKIFY's own executables and the emergency tool are always permitted. The UI shows "protected apps are blocked – protection not active" with two buttons: *Restore protection* and *Unlock* (unlock asks for confirmation and is logged).
+
+### Persistent enforcement and safe rollback
+- Every change is made in a WFP transaction: either the whole new rule set is active, or the old one stays. A failed add is never reported as success.
+- An on-disk **state journal** (expected filter set + hash) lets the service compare what *should* be active with what *is* active after a crash or reboot, and repair it.
+- Rollback restores the previous journal state; removing protection for an app is an explicit user action, never a side effect of an error.
+
+### Emergency recovery
+- `cluckify-recover.exe` – a small separate tool (admin) that lists, and after confirmation removes, **only** objects of the CLUCKIFY provider. Works when the service and UI cannot start. Dry-run mode shows what would be removed. Every use is logged.
+- Documented manual steps (incl. Windows Safe Mode) – to be written and tested before 0.3 ships.
+
+### CLUCKAUDIT checks for this part
+| Check | Method | Level |
+|---|---|---|
+| Policy matches enforcement | Enumerate the CLUCKIFY provider's filters: persistent/boot-time for Strict apps, dynamic for Safe apps | verified |
+| Expected filters present | Compare live filters with the state journal | verified / failed |
+| Crash behaviour | A disposable test service instance applies a canary rule (non-existent test executable) under each policy and is killed; Safe → rule must be gone, Strict → rule must remain | verified |
+| Reboot behaviour | After every boot the service records whether Strict filters were present before it started (boot-time hand-over) | verified (with time of last boot) / failed |
+| Rollback | Apply + roll back a canary rule set; nothing may remain | verified |
+| Emergency recovery | Dry run of the recovery tool against the canary set | verified |
+| Silent reversion | Unclean-shutdown markers and unacknowledged Safe Recovery reversions | not protected until acknowledged |
+| Repeated attempts | A filter operation that needed retries | unstable – never hidden by retries |
+
 ## 6. Proposed order (planning first, one module at a time)
-1. **0.2.1** – audit levels *simulated* / *unstable*; Danish audit texts; profile templates NORMAL/STRICT (port allowlist, no-LAN) in user mode.
+1. ✅ **0.2.1** – audit levels *simulated* / *unstable*; Danish audit texts; profile templates NORMAL/STRICT (port allowlist, no-LAN) in user mode.
 2. **0.2.2** – HARD DENY tier + emergency rules; CLUCKBAN v1 for proxied traffic (quarantine, thresholds, release, reasons).
 3. **0.2.3** – LEARNING mode + "approve once / session / permanent" prompts.
-4. **0.3** – `cluckify-svc` + WFP: lock app to proxy, block app, port allowlists for all apps, inbound default-deny, QUIC/DNS anti-bypass, VPN-only per app, system-wide kill switch, recovery tools.
+4. **0.3** – `cluckify-svc` + WFP with the recovery policies of section 5a (Safe Recovery / Strict Lockdown, journal, emergency tool, crash/reboot audit) **before** any enforcement feature ships; then lock app to proxy, block app, port allowlists for all apps, inbound default-deny, QUIC/DNS anti-bypass, VPN-only per app, system-wide kill switch, recovery tools.
 5. **0.4** – research + prototype of transparent routing (WinDivert vs. own driver), then CLUCKROUTE "route this .exe through port X".
 6. **Later** – CLUCKSHIELD research items, CLUCKCOMPANION.
