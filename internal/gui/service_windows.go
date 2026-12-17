@@ -1,0 +1,199 @@
+//go:build windows
+
+package gui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/version"
+)
+
+// servicePage shows the optional privileged service (WFP 0.3). Stage A is
+// read-only: it displays what the Windows Filtering Platform contains and
+// changes nothing. The portable proxy works without this service.
+type servicePage struct {
+	title, note, state, detail       HWND
+	list                             *vlist
+	rows                             []svcproto.ProviderInfo
+	refresh, install, uninstall, rec HWND
+	busy                             bool
+	done                             chan svcResult
+}
+
+type svcResult struct {
+	state svcclient.State
+	resp  *svcproto.Response
+	err   error
+}
+
+func (a *App) buildService() {
+	T := i18n.T
+	p := &a.sv
+	p.done = make(chan svcResult, 1)
+	p.title = a.label(T("svc.title"), roleText)
+	p.note = a.label(T("svc.note"), roleMuted)
+	p.state = a.label("", roleText)
+	p.detail = a.label("", roleMuted)
+	p.list = a.list([]colDef{{"svc.col.kind", 130}, {"svc.col.name", 330}, {"svc.col.filters", 70}, {"svc.col.block", 70},
+		{"svc.col.permit", 70}, {"svc.col.hard", 90}, {"svc.col.pers", 80}, {"svc.col.boot", 70}},
+		a.svcCell, func(r int) (COLORREF, bool) {
+			if r < len(p.rows) && p.rows[r].Kind == svcproto.KindCluckify {
+				return a.pal.accent, true
+			}
+			return 0, false
+		}, func(r int) string {
+			if r < len(p.rows) {
+				return p.rows[r].Key
+			}
+			return ""
+		})
+	p.refresh = a.button(T("svc.refresh"), rolePrimary, a.svcRefresh)
+	p.install = a.button(T("svc.install"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "install --pause", "svc.install.confirm") })
+	p.uninstall = a.button(T("svc.uninstall"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "uninstall --pause", "svc.uninstall.confirm") })
+	p.rec = a.button(T("svc.recover"), roleButton, func() { a.svcElevated(svcproto.RecoverExe, "--list --all --pause", "") })
+}
+
+func (a *App) layoutService(x0, y, cw, ch int) {
+	S := a.S
+	p := &a.sv
+	move(p.title, x0, y, cw, S(26))
+	move(p.note, x0, y+S(26), cw, S(62))
+	move(p.state, x0, y+S(92), cw, S(26))
+	move(p.detail, x0, y+S(118), cw, S(44))
+	bx := x0
+	for _, b := range []HWND{p.refresh, p.install, p.uninstall, p.rec} {
+		move(b, bx, y+S(166), S(220), S(30))
+		bx += S(228)
+	}
+	ly := y + S(206)
+	move(p.list.h, x0, ly, cw, max(ch-(ly-y), S(80)))
+}
+
+// svcRefresh queries the service in the background.
+func (a *App) svcRefresh() {
+	p := &a.sv
+	if p.busy {
+		return
+	}
+	p.busy = true
+	setText(p.state, i18n.T("svc.querying"))
+	go func() {
+		st, _ := svcclient.ServiceState()
+		var r svcResult
+		r.state = st
+		if st == svcclient.Running {
+			r.resp, r.err = svcclient.Query(svcproto.OpStatus)
+		}
+		p.done <- r
+	}()
+}
+
+// pollService picks up finished queries (called from tick).
+func (a *App) pollService() {
+	p := &a.sv
+	select {
+	case r := <-p.done:
+		p.busy = false
+		a.showService(r)
+	default:
+	}
+}
+
+func (a *App) showService(r svcResult) {
+	T := i18n.T
+	p := &a.sv
+	var rows []svcproto.ProviderInfo
+	switch {
+	case r.state == svcclient.NotInstalled:
+		setText(p.state, T("svc.st.notinstalled"))
+		setText(p.detail, T("svc.portable"))
+	case r.state != svcclient.Running:
+		setText(p.state, T("svc.st.stopped"))
+		setText(p.detail, T("svc.portable"))
+	case r.err != nil:
+		setText(p.state, T("svc.st.error"))
+		setText(p.detail, r.err.Error())
+	default:
+		st := r.resp.Status
+		setText(p.state, fmt.Sprintf(T("svc.st.running"), st.ServiceVersion, r.resp.Stage))
+		var parts []string
+		if st.WFP != nil {
+			w := st.WFP
+			rows = w.Providers
+			parts = append(parts, fmt.Sprintf(T("svc.wfp"), w.TotalFilters, len(w.Providers), w.CluckifyObjects))
+			if w.Has(svcproto.KindProtonVPN) {
+				parts = append(parts, T("svc.protonvpn"))
+			}
+		}
+		parts = append(parts, fwText(st.Firewall))
+		for _, e := range st.Errors {
+			parts = append(parts, T("err")+": "+e)
+		}
+		setText(p.detail, strings.Join(parts, " · "))
+	}
+	a.update(p.list, func() int { p.rows = rows; return len(rows) })
+}
+
+func fwText(f svcproto.FirewallState) string {
+	v := func(b *bool) string {
+		switch {
+		case b == nil:
+			return "?"
+		case *b:
+			return i18n.T("svc.on")
+		}
+		return i18n.T("svc.off")
+	}
+	return fmt.Sprintf(i18n.T("svc.fw"), v(f.Domain), v(f.Private), v(f.Public))
+}
+
+func (a *App) svcCell(r, c int) string {
+	p := &a.sv
+	if r >= len(p.rows) {
+		return ""
+	}
+	x := p.rows[r]
+	switch c {
+	case 0:
+		return i18n.T("svc.kind." + string(x.Kind))
+	case 1:
+		return x.Name
+	case 2:
+		return fmt.Sprint(x.Filters)
+	case 3:
+		return fmt.Sprint(x.Block)
+	case 4:
+		return fmt.Sprint(x.Permit)
+	case 5:
+		return fmt.Sprint(x.HardPermit)
+	case 6:
+		return fmt.Sprint(x.PersistentF)
+	case 7:
+		return fmt.Sprint(x.BootTimeF)
+	}
+	return ""
+}
+
+// svcElevated starts cluckify-svc / cluckify-recover from the folder of
+// Cluckify.exe with a UAC prompt. CLUCKIFY itself never runs elevated.
+func (a *App) svcElevated(exe, args, confirmKey string) {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	path := filepath.Join(filepath.Dir(self), exe)
+	if _, err := os.Stat(path); err != nil {
+		msgBox(a.hwnd, fmt.Sprintf(i18n.T("svc.missing"), exe, filepath.Dir(self)), version.Name, MB_ICONINFO)
+		return
+	}
+	if confirmKey != "" && msgBox(a.hwnd, i18n.T(confirmKey), version.Name, MB_YESNO|MB_ICONINFO) != IDYES {
+		return
+	}
+	pShellExecuteW.Call(a.hwnd, u16p("runas"), u16p(path), u16p(args), u16p(filepath.Dir(path)), SW_SHOWNORMAL)
+}

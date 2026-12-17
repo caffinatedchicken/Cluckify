@@ -15,3 +15,11 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
   -ldflags "-s -w -H windowsgui -X github.com/caffinatedchicken/Cluckify/internal/version.Version=${VERSION}" \
   -o dist/Cluckify.exe ./cmd/cluckify
 echo "Built dist/Cluckify.exe"
+# Optional privileged parts (WFP 0.3). Console programs; Cluckify.exe does not
+# depend on them and works without them (portable proxy mode).
+for tool in cluckify-svc cluckify-recover; do
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-s -w -X github.com/caffinatedchicken/Cluckify/internal/version.Version=${VERSION}" \
+    -o "dist/${tool}.exe" "./cmd/${tool}"
+  echo "Built dist/${tool}.exe"
+done

@@ -1,8 +1,15 @@
-**CLUCKIFY 0.2.5 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.1 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.1 – WFP stage A (test version, read-only)
+- **Optional CLUCKIFY service** (`cluckify-svc.exe`) – the first step towards system-wide protection. **Stage A only reads** the Windows Filtering Platform: which WFP filters exist (ProtonVPN, Windows Firewall, other software) and the Windows Firewall profiles. **It changes nothing in your network.**
+- New page **Tjeneste (WFP)**: install/uninstall (one UAC prompt), status, provider list.
+- **cluckify-recover.exe** – standalone emergency tool (stage A: list only).
+- Self-test: *WFP service* and *WFP objects* checks.
+- **Cluckify.exe alone works exactly as before** (portable proxy mode). To try the service, put all three .exe files in one folder. Test checklist: docs/WFP_STAGE_A_TEST.md.
 
 ### What's new in 0.2.5
 - **LEARNING page** – profiles with LEARNING on list every connection that no rule or blocklist decided. You decide: *Allow 5 min*, *Allow this session*, *Allow always*, *Block always* or *Ignore*. Nothing is approved automatically.

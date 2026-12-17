@@ -2,6 +2,18 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.1 – WFP stage A (read-only service)
+
+- **cluckify-svc.exe** (optional Windows service, LocalSystem): installs itself to `%ProgramFiles%\CLUCKIFY` with a protected ACL (administrators write, users read/execute), logs to `%ProgramData%\CLUCKIFY\service.log`. It **only reads** WFP (providers, sublayers, filters via a dynamic session that adds nothing) and the Windows Firewall profile policy. No network settings are changed.
+- **Pipe** `\\.\pipe\cluckify-svc`: `PIPE_REJECT_REMOTE_CLIENTS`, network SID denied, SYSTEM/Administrators full, interactive users read/write; first-instance flag against pipe squatting; 5 s deadline; strict JSON protocol – only `ping` and `status`; unknown fields/ops rejected and logged with the client program path.
+- **GUI client** (stdlib only, Cluckify.exe has no new dependencies): checks the pipe server's PID against the service's PID from the service manager (imposter protection) and opens the pipe with `SECURITY_IDENTIFICATION`.
+- **cluckify-recover.exe**: standalone; lists CLUCKIFY's own WFP objects (and, with `--all`, every provider for information). Removal arrives with stage B.
+- **Uninstall** refuses if CLUCKIFY owns any WFP objects (points to the recovery tool) and never touches third-party objects.
+- New GUI page *Tjeneste (WFP)*; CLUCKAUDIT checks *WFP service* and *WFP objects*.
+- Vendored, pinned: tailscale/wf, golang.org/x/sys (windows), go4.org/netipx – used only by the two new programs (third_party/README.md).
+- Not run in the sandbox (no Windows): every Windows-facing part needs the checklist in docs/WFP_STAGE_A_TEST.md.
+- Requirements recorded for later stages: verify enforcement with ProtonVPN/Windows Firewall/other security software; test new **and established** TCP/UDP connections on policy change; atomic updates with rollback; uninstall removes only CLUCKIFY objects; never disable or modify third-party policies.
+
 ## 0.3 planning – WFP service (docs/WFP_PLAN.md)
 
 - Libraries inspected by cloning: tailscale/wf (BSD-3, selected), wireguard-windows firewall (MIT, reference), ProtonVPN win-app (GPLv3, reference – dynamic + permanent kill-switch sessions), simplewall and Portmaster (GPLv3, reference).

@@ -1,0 +1,313 @@
+// Package svcproto defines the request/response protocol between the
+// unprivileged CLUCKIFY GUI and the privileged cluckify-svc Windows service,
+// plus the read-only WFP status model. It is plain Go (no Windows APIs) so it
+// can be tested on any platform and imported by both sides without pulling
+// the service's dependencies into the portable Cluckify.exe.
+//
+// Stage A of WFP 0.3 is strictly read-only: the only operations are "ping"
+// and "status". Any other operation is rejected.
+package svcproto
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Version of the pipe protocol.
+const Version = 1
+
+// Stage identifies what the service is allowed to do.
+const Stage = "A (read-only)"
+
+// Names shared by the service, the recovery tool and the GUI.
+const (
+	ServiceName        = "CluckifyService"
+	ServiceDisplayName = "CLUCKIFY service"
+	PipeName           = `\\.\pipe\cluckify-svc`
+	InstallDirName     = "CLUCKIFY" // under %ProgramFiles%
+	ServiceExe         = "cluckify-svc.exe"
+	RecoverExe         = "cluckify-recover.exe"
+
+	// ProviderKey is the GUID of CLUCKIFY's own WFP provider. Every WFP
+	// object CLUCKIFY will ever create (stage B onwards) is owned by it, so
+	// recovery and uninstall can remove exactly CLUCKIFY's objects and
+	// nothing else. Stage A creates none.
+	ProviderKey = "c4da4c93-1f78-4bd0-a5f7-eecadc9ca3e0"
+)
+
+// Security descriptors (SDDL).
+const (
+	// PipeSDDL: SYSTEM and Administrators full access; interactive users
+	// read/write (to send requests). Protected (P) – no inherited entries.
+	// Remote clients are additionally rejected with PIPE_REJECT_REMOTE_CLIENTS
+	// and the network SID is denied explicitly.
+	PipeSDDL = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
+	// InstallDirSDDL: SYSTEM and Administrators full control; users read and
+	// execute only, so the privileged binaries cannot be replaced by a normal
+	// user. Protected, inherited to files and subfolders.
+	InstallDirSDDL = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+	// DataDirSDDL: service state and logs (ProgramData). Users may read.
+	DataDirSDDL = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+)
+
+// Limits.
+const (
+	MaxRequestBytes  = 4 << 10
+	MaxResponseBytes = 4 << 20
+	IOTimeout        = 5 * time.Second
+)
+
+// Operations allowed in stage A.
+const (
+	OpPing   = "ping"
+	OpStatus = "status"
+)
+
+// Request is one client request (one JSON object per line).
+type Request struct {
+	V  int    `json:"v"`
+	Op string `json:"op"`
+}
+
+// Response is the service's answer.
+type Response struct {
+	V      int     `json:"v"`
+	OK     bool    `json:"ok"`
+	Error  string  `json:"error,omitempty"`
+	Stage  string  `json:"stage"`
+	Status *Status `json:"status,omitempty"`
+}
+
+// ErrBadRequest is returned for malformed or disallowed requests.
+var ErrBadRequest = errors.New("bad request")
+
+// ParseRequest validates a raw request line. Unknown fields, unknown
+// operations, other protocol versions and oversized input are rejected.
+func ParseRequest(b []byte) (Request, error) {
+	var r Request
+	if len(b) == 0 || len(b) > MaxRequestBytes {
+		return r, fmt.Errorf("%w: size %d", ErrBadRequest, len(b))
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		return r, fmt.Errorf("%w: %v", ErrBadRequest, err)
+	}
+	if dec.More() {
+		return r, fmt.Errorf("%w: trailing data", ErrBadRequest)
+	}
+	if r.V != Version {
+		return r, fmt.Errorf("%w: protocol version %d", ErrBadRequest, r.V)
+	}
+	switch r.Op {
+	case OpPing, OpStatus:
+		return r, nil
+	}
+	return r, fmt.Errorf("%w: operation %q is not available in stage %s", ErrBadRequest, r.Op, Stage)
+}
+
+// EncodeRequest returns the wire form of a request.
+func EncodeRequest(op string) []byte {
+	b, _ := json.Marshal(Request{V: Version, Op: op})
+	return append(b, '\n')
+}
+
+// --- read-only status model ---------------------------------------------
+
+// Status is what the service reports.
+type Status struct {
+	ServiceVersion string        `json:"serviceVersion"`
+	Time           time.Time     `json:"time"`
+	WFP            *WFPSummary   `json:"wfp,omitempty"`
+	Firewall       FirewallState `json:"firewall"`
+	Errors         []string      `json:"errors,omitempty"`
+}
+
+// FirewallState is the Windows Firewall (Defender Firewall) profile state as
+// read from its policy; nil = unknown.
+type FirewallState struct {
+	Domain  *bool `json:"domain,omitempty"`
+	Private *bool `json:"private,omitempty"`
+	Public  *bool `json:"public,omitempty"`
+}
+
+// Kind of WFP provider, for display and for the audit.
+type Kind string
+
+const (
+	KindCluckify  Kind = "cluckify"
+	KindProtonVPN Kind = "protonvpn"
+	KindWireGuard Kind = "wireguard"
+	KindOpenVPN   Kind = "openvpn"
+	KindWinFW     Kind = "windows-firewall"
+	KindMicrosoft Kind = "microsoft"
+	KindNone      Kind = "no-provider"
+	KindOther     Kind = "other"
+)
+
+// ProviderInfo summarises one provider and the filters it owns.
+type ProviderInfo struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Kind        Kind   `json:"kind"`
+	ServiceName string `json:"serviceName,omitempty"`
+	Persistent  bool   `json:"persistent"`
+	Disabled    bool   `json:"disabled"`
+	Sublayers   int    `json:"sublayers"`
+	Filters     int    `json:"filters"`
+	PersistentF int    `json:"persistentFilters"`
+	BootTimeF   int    `json:"bootTimeFilters"`
+	Block       int    `json:"block"`
+	Permit      int    `json:"permit"`
+	HardPermit  int    `json:"hardPermit"`
+	Other       int    `json:"otherActions"`
+}
+
+// WFPSummary is the read-only view of the Windows Filtering Platform.
+type WFPSummary struct {
+	Providers       []ProviderInfo `json:"providers"`
+	TotalFilters    int            `json:"totalFilters"`
+	TotalSublayers  int            `json:"totalSublayers"`
+	CluckifyObjects int            `json:"cluckifyObjects"` // providers + sublayers + filters owned by CLUCKIFY
+	EnumeratedIn    time.Duration  `json:"enumeratedIn"`
+}
+
+// Has reports whether a provider of the given kind is present.
+func (w *WFPSummary) Has(k Kind) bool {
+	if w == nil {
+		return false
+	}
+	for _, p := range w.Providers {
+		if p.Kind == k {
+			return true
+		}
+	}
+	return false
+}
+
+// ProviderRec, SublayerRec and FilterRec are the minimal raw facts the
+// Windows side collects; Summarize turns them into a WFPSummary.
+type ProviderRec struct {
+	Key, Name, Description, ServiceName string
+	Persistent, Disabled                bool
+}
+
+type SublayerRec struct {
+	Key, Provider string
+}
+
+// Action of a filter as far as the summary cares.
+type Action int
+
+const (
+	ActBlock Action = iota
+	ActPermit
+	ActOther // callouts, continue
+)
+
+type FilterRec struct {
+	Provider             string // "" = none
+	Action               Action
+	Hard                 bool
+	Persistent, BootTime bool
+}
+
+// Classify guesses a provider's kind from its key, name and description.
+func Classify(key, name, desc string) Kind {
+	if strings.EqualFold(normGUID(key), ProviderKey) {
+		return KindCluckify
+	}
+	s := strings.ToLower(name + " " + desc)
+	switch {
+	case strings.Contains(s, "protonvpn") || strings.Contains(s, "proton vpn"):
+		return KindProtonVPN
+	case strings.Contains(s, "wireguard"):
+		return KindWireGuard
+	case strings.Contains(s, "openvpn"):
+		return KindOpenVPN
+	case strings.Contains(s, "windows firewall") || strings.Contains(s, "mpssvc") || strings.Contains(s, "windows defender firewall"):
+		return KindWinFW
+	case strings.Contains(s, "microsoft") || strings.Contains(s, "windows"):
+		return KindMicrosoft
+	}
+	return KindOther
+}
+
+func normGUID(s string) string { return strings.ToLower(strings.Trim(s, "{} ")) }
+
+// Summarize builds the summary. Filters without a provider are grouped
+// under a pseudo-provider; providers are sorted by kind importance, then by
+// filter count.
+func Summarize(provs []ProviderRec, subs []SublayerRec, filters []FilterRec) *WFPSummary {
+	idx := map[string]*ProviderInfo{}
+	var order []*ProviderInfo
+	get := func(key string) *ProviderInfo {
+		k := normGUID(key)
+		if p := idx[k]; p != nil {
+			return p
+		}
+		p := &ProviderInfo{Key: k, Name: "(unknown provider " + k + ")", Kind: KindOther}
+		if k == "" {
+			p.Name, p.Kind = "(filters without a provider)", KindNone
+		}
+		idx[k] = p
+		order = append(order, p)
+		return p
+	}
+	for _, pr := range provs {
+		p := get(pr.Key)
+		p.Name = pr.Name
+		p.ServiceName = pr.ServiceName
+		p.Persistent, p.Disabled = pr.Persistent, pr.Disabled
+		p.Kind = Classify(pr.Key, pr.Name, pr.Description)
+	}
+	s := &WFPSummary{TotalSublayers: len(subs), TotalFilters: len(filters)}
+	for _, sl := range subs {
+		if sl.Provider == "" {
+			continue
+		}
+		p := get(sl.Provider)
+		p.Sublayers++
+	}
+	for _, f := range filters {
+		p := get(f.Provider)
+		p.Filters++
+		if f.Persistent {
+			p.PersistentF++
+		}
+		if f.BootTime {
+			p.BootTimeF++
+		}
+		switch f.Action {
+		case ActBlock:
+			p.Block++
+		case ActPermit:
+			p.Permit++
+			if f.Hard {
+				p.HardPermit++
+			}
+		default:
+			p.Other++
+		}
+	}
+	rank := map[Kind]int{KindCluckify: 0, KindProtonVPN: 1, KindWireGuard: 2, KindOpenVPN: 3, KindWinFW: 4, KindOther: 5, KindMicrosoft: 6, KindNone: 7}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if rank[a.Kind] != rank[b.Kind] {
+			return rank[a.Kind] < rank[b.Kind]
+		}
+		return a.Filters > b.Filters
+	})
+	for _, p := range order {
+		if p.Kind == KindCluckify {
+			s.CluckifyObjects += 1 + p.Sublayers + p.Filters
+		}
+		s.Providers = append(s.Providers, *p)
+	}
+	return s
+}

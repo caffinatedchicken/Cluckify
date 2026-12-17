@@ -1,0 +1,92 @@
+package svcproto
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestParseRequestStageAIsReadOnly(t *testing.T) {
+	for _, ok := range []string{`{"v":1,"op":"ping"}`, `{"v":1,"op":"status"}`} {
+		if _, err := ParseRequest([]byte(ok)); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	bad := []string{
+		``,
+		`{"v":2,"op":"status"}`,
+		`{"v":1,"op":"addRule"}`,
+		`{"v":1,"op":"unlock"}`,
+		`{"v":1,"op":"status","rule":{}}`, // unknown field
+		`{"v":1,"op":"status"} {"v":1,"op":"ping"}`,
+		`not json`,
+		`{"v":1,"op":"status"` + strings.Repeat(" ", MaxRequestBytes) + `}`,
+	}
+	for _, b := range bad {
+		if _, err := ParseRequest([]byte(b)); !errors.Is(err, ErrBadRequest) {
+			t.Errorf("accepted %q (%v)", b[:min(len(b), 40)], err)
+		}
+	}
+	if r, err := ParseRequest(EncodeRequest(OpStatus)); err != nil || r.Op != OpStatus {
+		t.Fatal("round trip")
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	provs := []ProviderRec{
+		{Key: "{" + strings.ToUpper(ProviderKey) + "}", Name: "CLUCKIFY"},
+		{Key: "aaaa", Name: "ProtonVPN Provider", Persistent: true},
+		{Key: "bbbb", Name: "Microsoft Windows WFP Built-in TCP Templates provider"},
+		{Key: "cccc", Name: "Windows Firewall IPsec Provider"},
+		{Key: "dddd", Name: "Some AV"},
+	}
+	subs := []SublayerRec{{Key: "s1", Provider: "aaaa"}, {Key: "s2", Provider: ProviderKey}, {Key: "s3"}}
+	filters := []FilterRec{
+		{Provider: "aaaa", Action: ActBlock, Persistent: true},
+		{Provider: "aaaa", Action: ActPermit},
+		{Provider: "aaaa", Action: ActPermit, Hard: true},
+		{Provider: "", Action: ActBlock, BootTime: true},
+		{Provider: "dddd", Action: ActOther},
+		{Provider: "eeee", Action: ActBlock}, // provider not enumerated
+	}
+	s := Summarize(provs, subs, filters)
+	if s.TotalFilters != 6 || s.TotalSublayers != 3 {
+		t.Fatalf("%+v", s)
+	}
+	if s.Providers[0].Kind != KindCluckify || s.CluckifyObjects != 2 { // provider + 1 sublayer
+		t.Fatalf("cluckify: %+v objects=%d", s.Providers[0], s.CluckifyObjects)
+	}
+	var pv ProviderInfo
+	for _, p := range s.Providers {
+		if p.Kind == KindProtonVPN {
+			pv = p
+		}
+	}
+	if pv.Filters != 3 || pv.Block != 1 || pv.Permit != 2 || pv.HardPermit != 1 || pv.PersistentF != 1 || pv.Sublayers != 1 {
+		t.Fatalf("protonvpn: %+v", pv)
+	}
+	if !s.Has(KindProtonVPN) || !s.Has(KindWinFW) || !s.Has(KindNone) || s.Has(KindWireGuard) {
+		t.Fatal("Has")
+	}
+	b, err := json.Marshal(Response{V: Version, OK: true, Stage: Stage, Status: &Status{WFP: s}})
+	if err != nil || len(b) > MaxResponseBytes {
+		t.Fatal(err)
+	}
+}
+
+func TestClassify(t *testing.T) {
+	cases := map[string]Kind{
+		"WireGuard provider":        KindWireGuard,
+		"OpenVPN WFP":               KindOpenVPN,
+		"Windows Defender Firewall": KindWinFW,
+		"Microsoft Corporation":     KindMicrosoft,
+		"Proton VPN":                KindProtonVPN,
+		"Acme":                      KindOther,
+	}
+	for name, want := range cases {
+		if got := Classify("x", name, ""); got != want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}

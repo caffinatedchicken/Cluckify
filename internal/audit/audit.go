@@ -73,6 +73,17 @@ type Options struct {
 	HardDeny int
 	// Ban is the CLUCKBAN configuration in force.
 	Ban ban.Settings
+	// Service is the state of the optional WFP service (nil = not checked).
+	Service *ServiceInfo
+}
+
+// ServiceInfo is what the GUI learned from the WFP service (stage A).
+type ServiceInfo struct {
+	Installed, Running bool
+	Err                string // invalid answer, imposter, …
+	CluckifyObjects    int
+	ProtonVPN          bool
+	Stage              string
 }
 
 const auditBanner = "cluckify-audit-ok\n"
@@ -94,6 +105,7 @@ func Run(ctx context.Context, snaps []gateway.Snapshot, mon *monitor.Monitor, op
 	}
 	out = append(out, globalChecks(mon, opt)...)
 	out = append(out, protectionChecks(tl, opt)...)
+	out = append(out, serviceChecks(opt.Service)...)
 	return out
 }
 
@@ -802,4 +814,32 @@ func upstreamProbe(u config.Upstream, to time.Duration) error {
 		resp.Body.Close()
 	}
 	return nil
+}
+
+// serviceChecks reports the optional WFP service (stage A: read-only).
+func serviceChecks(si *ServiceInfo) []Result {
+	if si == nil {
+		return nil
+	}
+	var r []Result
+	add := func(check string, l Level, f string, a ...any) { r = append(r, result("—", check, l, f, a...)) }
+	switch {
+	case !si.Installed:
+		add("WFP service", Info, "not installed – portable proxy mode: no system-wide enforcement, programs outside the proxy are not filtered")
+	case !si.Running:
+		add("WFP service", Info, "installed but not running")
+	case si.Err != "":
+		add("WFP service", Failed, "no valid answer from the service: %s", si.Err)
+	default:
+		add("WFP service", Verified, "running (stage %s) – answer verified to come from the CLUCKIFY service process", si.Stage)
+		if si.CluckifyObjects == 0 {
+			add("WFP objects", Verified, "CLUCKIFY owns no WFP objects (enumerated) – stage A changes nothing in the network")
+		} else {
+			add("WFP objects", Failed, "%d CLUCKIFY WFP object(s) exist although stage A is read-only", si.CluckifyObjects)
+		}
+		if si.ProtonVPN {
+			add("WFP objects", Info, "ProtonVPN WFP filters detected – CLUCKIFY will never change them")
+		}
+	}
+	return r
 }

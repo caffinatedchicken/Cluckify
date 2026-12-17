@@ -29,7 +29,9 @@ jobs:
       - name: Build Cluckify.exe
         run: |
           VERSION="${{ steps.ver.outputs.version }}" ./build.sh
-          cd dist && sha256sum Cluckify.exe > Cluckify.exe.sha256 && cat Cluckify.exe.sha256
+          cd dist
+          for f in Cluckify.exe cluckify-svc.exe cluckify-recover.exe; do sha256sum "$f" > "$f.sha256"; done
+          cat *.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: Cluckify-windows-x64
@@ -51,5 +53,5 @@ jobs:
           fi
           PRE=""
           [[ "$TAG" == *-* ]] && PRE="--prerelease"
-          gh release create "$TAG" dist/Cluckify.exe dist/Cluckify.exe.sha256 $PRE \
+          gh release create "$TAG" dist/*.exe dist/*.exe.sha256 $PRE \
             --target "$GITHUB_SHA" --title "CLUCKIFY $TAG" --notes-file .github/RELEASE_NOTES.md

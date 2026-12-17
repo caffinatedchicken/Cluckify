@@ -5,11 +5,14 @@ package gui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/audit"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 )
 
 // auditPage holds the controls of the "Self-test" page.
@@ -71,6 +74,7 @@ func (a *App) auditRun() {
 	mon := a.d.Mon
 	ch := p.done
 	go func() {
+		opt.Service = queryServiceInfo()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		ch <- audit.Run(ctx, snaps, mon, opt)
@@ -156,4 +160,26 @@ func (a *App) auditColor(r int) (COLORREF, bool) {
 		return a.pal.muted, true
 	}
 	return 0, false
+}
+
+// queryServiceInfo asks the optional WFP service for the audit.
+func queryServiceInfo() *audit.ServiceInfo {
+	st, _ := svcclient.ServiceState()
+	si := &audit.ServiceInfo{Installed: st != svcclient.NotInstalled, Running: st == svcclient.Running}
+	if !si.Running {
+		return si
+	}
+	resp, err := svcclient.Query(svcproto.OpStatus)
+	if err != nil {
+		si.Err = err.Error()
+		return si
+	}
+	si.Stage = resp.Stage
+	if w := resp.Status.WFP; w != nil {
+		si.CluckifyObjects = w.CluckifyObjects
+		si.ProtonVPN = w.Has(svcproto.KindProtonVPN)
+	} else {
+		si.Err = strings.Join(resp.Status.Errors, "; ")
+	}
+	return si
 }

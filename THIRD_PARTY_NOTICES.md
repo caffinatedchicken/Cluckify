@@ -36,3 +36,12 @@ Blocklists and DNS resolvers are **user-selected at run time** and never shipped
 ## License compatibility summary (for contributors)
 
 CLUCKIFY is GPLv3. You may add dependencies under MIT, BSD-2/3-Clause, Apache-2.0, LGPLv3, GPLv3 or AGPLv3 (the last imposes network-use obligations on the combined work). GPLv2-*only* code is **not** compatible. Every new dependency must be listed here with its verified license.
+
+
+## Vendored Go modules (used only by cluckify-svc.exe and cluckify-recover.exe)
+
+See third_party/README.md for pinned commits.
+
+- **github.com/tailscale/wf** – BSD-3-Clause, Copyright (c) The Inet.af AUTHORS. Full text: third_party/wf/LICENSE.
+- **golang.org/x/sys** (windows packages) – BSD-3-Clause, Copyright The Go Authors, with the Go additional patent grant. Full text: third_party/xsys/LICENSE and PATENTS.
+- **go4.org/netipx** – BSD-3-Clause, Copyright (c) The Inet.af AUTHORS. Full text: third_party/netipx/LICENSE.

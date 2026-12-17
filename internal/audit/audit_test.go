@@ -329,3 +329,25 @@ func TestAuditLearning(t *testing.T) {
 		t.Fatal("audit wrote into the live learning list")
 	}
 }
+
+func TestServiceChecks(t *testing.T) {
+	if serviceChecks(nil) != nil {
+		t.Fatal("nil")
+	}
+	r := serviceChecks(&ServiceInfo{})
+	if len(r) != 1 || r[0].Level != Info {
+		t.Fatalf("%+v", r)
+	}
+	r = serviceChecks(&ServiceInfo{Installed: true, Running: true, Err: "imposter"})
+	if r[0].Level != Failed {
+		t.Fatalf("%+v", r)
+	}
+	r = serviceChecks(&ServiceInfo{Installed: true, Running: true, Stage: "A", ProtonVPN: true})
+	if len(r) != 3 || r[0].Level != Verified || r[1].Level != Verified {
+		t.Fatalf("%+v", r)
+	}
+	r = serviceChecks(&ServiceInfo{Installed: true, Running: true, CluckifyObjects: 2})
+	if r[1].Level != Failed {
+		t.Fatalf("%+v", r)
+	}
+}

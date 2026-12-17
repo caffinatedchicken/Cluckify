@@ -1,0 +1,253 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/wfpread"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
+)
+
+// installDir is %ProgramFiles%\CLUCKIFY – writable by administrators only.
+func installDir() (string, error) {
+	pf, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(pf, svcproto.InstallDirName), nil
+}
+
+// dataDir is %ProgramData%\CLUCKIFY – service log (and, from stage B, the
+// state journal). SYSTEM/Administrators write, users read.
+func dataDir() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(pd, svcproto.InstallDirName), nil
+}
+
+// protectDir creates dir and sets a protected DACL so that normal users can
+// neither replace the privileged binaries nor change their data.
+func protectDir(dir, sddl string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION,
+		admins, nil, dacl, nil)
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".new"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst) // MoveFileEx(REPLACE_EXISTING): atomic on the same volume
+}
+
+func install() error {
+	if !elevated() {
+		return errors.New("administrator rights are required: right-click → Run as administrator, or approve the UAC prompt")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir, err := installDir()
+	if err != nil {
+		return err
+	}
+	ddir, err := dataDir()
+	if err != nil {
+		return err
+	}
+	fmt.Println("CLUCKIFY service – stage", svcproto.Stage)
+	fmt.Println("This service only reads the Windows Filtering Platform. It changes no network settings.")
+	if err := protectDir(dir, svcproto.InstallDirSDDL); err != nil {
+		return fmt.Errorf("prepare %s: %w", dir, err)
+	}
+	if err := protectDir(ddir, svcproto.DataDirSDDL); err != nil {
+		return fmt.Errorf("prepare %s: %w", ddir, err)
+	}
+
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("service manager: %w", err)
+	}
+	defer m.Disconnect()
+	// An existing service is stopped before its binary is replaced.
+	if s, err := m.OpenService(svcproto.ServiceName); err == nil {
+		stopAndWait(s)
+		s.Close()
+	}
+
+	target := filepath.Join(dir, svcproto.ServiceExe)
+	if !strings.EqualFold(filepath.Clean(self), filepath.Clean(target)) {
+		if err := copyFile(self, target); err != nil {
+			return fmt.Errorf("copy service binary: %w", err)
+		}
+	}
+	if rec := filepath.Join(filepath.Dir(self), svcproto.RecoverExe); fileExists(rec) {
+		if err := copyFile(rec, filepath.Join(dir, svcproto.RecoverExe)); err != nil {
+			fmt.Println("warning: could not copy", svcproto.RecoverExe+":", err)
+		}
+	}
+	fmt.Println("Installed to", dir, "(writable by administrators only)")
+
+	cfg := mgr.Config{
+		DisplayName:  svcproto.ServiceDisplayName,
+		Description:  "CLUCKIFY privacy gateway – stage A: reads Windows Filtering Platform status only. Changes no network settings.",
+		StartType:    mgr.StartAutomatic,
+		ErrorControl: mgr.ErrorNormal,
+		SidType:      windows.SERVICE_SID_TYPE_UNRESTRICTED,
+	}
+	s, err := m.OpenService(svcproto.ServiceName)
+	if err == nil {
+		old, _ := s.Config()
+		cfg.ServiceType = old.ServiceType
+		cfg.BinaryPathName = `"` + target + `"`
+		if err := s.UpdateConfig(cfg); err != nil {
+			s.Close()
+			return fmt.Errorf("update service: %w", err)
+		}
+		fmt.Println("Updated the existing service.")
+	} else {
+		s, err = m.CreateService(svcproto.ServiceName, target, cfg)
+		if err != nil {
+			return fmt.Errorf("create service: %w", err)
+		}
+		fmt.Println("Registered service", svcproto.ServiceName, "(LocalSystem, automatic start).")
+	}
+	defer s.Close()
+	if err := s.Start(); err != nil {
+		return fmt.Errorf("start service: %w", err)
+	}
+	if err := waitState(s, svc.Running, 15*time.Second); err != nil {
+		return err
+	}
+	fmt.Println("The service is running. Open CLUCKIFY → Service to see the read-only WFP status.")
+	return nil
+}
+
+func uninstall() error {
+	if !elevated() {
+		return errors.New("administrator rights are required: right-click → Run as administrator, or approve the UAC prompt")
+	}
+	// Safety: only CLUCKIFY's own objects may ever be removed, and stage A
+	// never creates any. If some exist (from a later stage), refuse and
+	// point to the recovery tool instead of leaving them orphaned.
+	if raw, err := wfpread.Read(); err == nil {
+		if n := raw.Summary().CluckifyObjects; n > 0 {
+			return fmt.Errorf("%d CLUCKIFY WFP object(s) exist; remove them with %s first – nothing was changed", n, svcproto.RecoverExe)
+		}
+		fmt.Println("Checked: no CLUCKIFY WFP objects exist. Third-party WFP objects are never touched.")
+	} else {
+		return fmt.Errorf("cannot verify WFP state (%v) – nothing was changed", err)
+	}
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("service manager: %w", err)
+	}
+	defer m.Disconnect()
+	if s, err := m.OpenService(svcproto.ServiceName); err == nil {
+		stopAndWait(s)
+		if err := s.Delete(); err != nil {
+			s.Close()
+			return fmt.Errorf("delete service: %w", err)
+		}
+		s.Close()
+		fmt.Println("Service removed.")
+	} else {
+		fmt.Println("Service was not installed.")
+	}
+	dir, err := installDir()
+	if err != nil {
+		return err
+	}
+	self, _ := os.Executable()
+	for _, name := range []string{svcproto.ServiceExe, svcproto.RecoverExe} {
+		p := filepath.Join(dir, name)
+		if !fileExists(p) {
+			continue
+		}
+		if strings.EqualFold(filepath.Clean(p), filepath.Clean(self)) {
+			// A running program cannot delete itself; remove it at next boot.
+			pp, _ := windows.UTF16PtrFromString(p)
+			windows.MoveFileEx(pp, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+			fmt.Println("Will be deleted at next restart:", p)
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			fmt.Println("warning:", err)
+		}
+	}
+	os.Remove(dir) // only if empty
+	fmt.Println("Uninstalled. The log in %ProgramData%\\CLUCKIFY was kept.")
+	return nil
+}
+
+func stopAndWait(s *mgr.Service) {
+	st, err := s.Query()
+	if err != nil || st.State == svc.Stopped {
+		return
+	}
+	s.Control(svc.Stop)
+	waitState(s, svc.Stopped, 15*time.Second)
+}
+
+func waitState(s *mgr.Service, want svc.State, d time.Duration) error {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		st, err := s.Query()
+		if err != nil {
+			return err
+		}
+		if st.State == want {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Errorf("service did not reach state %d within %s", want, d)
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}

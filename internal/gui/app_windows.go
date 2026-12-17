@@ -51,6 +51,7 @@ const (
 	pgRules
 	pgProtect
 	pgLearn
+	pgService
 	pgLists
 	pgProxy
 	pgNet
@@ -189,6 +190,7 @@ type App struct {
 	au                                                        auditPage
 	pp                                                        protectPage
 	lp2                                                       learnPage
+	sv                                                        servicePage
 	statuses                                                  []gateway.Status
 	rulesProfLbl, rulesProf                                   HWND
 	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
@@ -468,7 +470,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.learn", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.learn", "nav.service", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -582,6 +584,9 @@ func (a *App) build() {
 
 	a.building = pgLearn
 	a.buildLearn()
+
+	a.building = pgService
+	a.buildService()
 
 	a.building = pgLists
 	a.buildLists()
@@ -882,6 +887,8 @@ func (a *App) layout() {
 		a.layoutProtect(x0, y, cw, ch)
 	case pgLearn:
 		a.layoutLearn(x0, y, cw, ch)
+	case pgService:
+		a.layoutService(x0, y, cw, ch)
 	case pgAudit:
 		a.layoutAudit(x0, y, cw, ch)
 	case pgNet:
@@ -939,6 +946,8 @@ func (a *App) showPage(p int) {
 		a.refreshProtect()
 	case pgLearn:
 		a.refreshLearn(true)
+	case pgService:
+		a.svcRefresh()
 	case pgConn:
 		a.refreshConns()
 	}
@@ -1990,6 +1999,7 @@ func (a *App) tick() {
 	if a.page == pgLearn {
 		a.refreshLearn(false)
 	}
+	a.pollService()
 	if a.page == pgProtect && a.ticks%2 == 0 {
 		a.refreshQuarantine()
 		pInvalidateRect.Call(a.pp.hdList.h, 0, 0)

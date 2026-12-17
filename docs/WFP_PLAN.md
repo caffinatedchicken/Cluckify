@@ -83,7 +83,7 @@ Consequences:
 ## 7. Incremental rollout – each step a separate prerelease, tested on Windows, enabled only with explicit approval
 | Step | Content | System effect |
 |---|---|---|
-| **A** | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
+| **A** ✅ 0.3.0-alpha.1 (awaiting Windows test) | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
 | **B** | **Canary only**: rules for a non-existent test executable under Safe and Strict; automated crash (`taskkill /f`), service restart, BFE restart, reboot, sleep/resume tests; emergency procedures 1–3 verified | none for real apps |
 | **C** | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app |
 | **D** | **Strict Lockdown** for that app (persistent + boot-time), Unlock/Restore flows | one app, survives reboot |
@@ -99,6 +99,15 @@ Consequences:
 - App update that changes the executable path.
 - Recovery: tool, service-disabled reboot, netsh inspection.
 - Repeated runs: any result that needed a retry is reported **unstable**.
+
+## 8a. Requirements added 2026-12-17 (apply from stage B on)
+- Verify **actual** enforcement alongside ProtonVPN, Windows Firewall and other security software (traffic tests, not only rule presence).
+- Test **new and already established** TCP and UDP connections whenever a policy changes (WFP may re-authorise existing flows; this must be measured, not assumed).
+- Reject remote pipe clients (done in stage A).
+- Protect the privileged binaries and configuration from unauthorised modification (install ACL done in stage A; journal/state ACL in stage B).
+- Atomic policy updates (one WFP transaction per change) with safe rollback to the previous journal state.
+- Uninstall removes **only** CLUCKIFY's own WFP objects (provider GUID) – stage A refuses to uninstall while any exist.
+- Never disable or modify existing third-party security policies (no deletion of foreign objects, no hard permits).
 
 ## 9. CLUCKAUDIT additions
 Policy matches enforcement · expected filters present · crash/restart/reboot results with time of last test · no CLUCKIFY hard permits exist · protected-app targets present · CLUCKTREE coverage (best effort, children seen before their rule) · pipe ACL correct · recovery tool dry-run.

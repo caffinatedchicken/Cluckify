@@ -1,0 +1,262 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/version"
+	"github.com/caffinatedchicken/Cluckify/internal/wfpread"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+)
+
+type service struct {
+	log *logger
+
+	mu     sync.Mutex
+	cached *svcproto.Status
+	at     time.Time
+}
+
+func runService() {
+	l := newLogger()
+	defer l.close()
+	l.printf("start %s stage %s", version.Version, svcproto.Stage)
+	if err := svc.Run(svcproto.ServiceName, &service{log: l}); err != nil {
+		l.printf("service stopped with error: %v", err)
+	}
+}
+
+func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
+	st <- svc.Status{State: svc.StartPending}
+	p, err := newPipeServer(s)
+	if err != nil {
+		s.log.printf("pipe: %v", err)
+		return true, 1
+	}
+	go p.serve()
+	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	for c := range req {
+		switch c.Cmd {
+		case svc.Interrogate:
+			st <- c.CurrentStatus
+		case svc.Stop, svc.Shutdown:
+			st <- svc.Status{State: svc.StopPending}
+			p.stop()
+			s.log.printf("stop")
+			return false, 0
+		}
+	}
+	return false, 0
+}
+
+// status returns a cached status (WFP enumeration can take a moment).
+func (s *service) status() *svcproto.Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached == nil || time.Since(s.at) > 10*time.Second {
+		s.cached = wfpread.Status(version.Version)
+		s.at = time.Now()
+	}
+	return s.cached
+}
+
+// --- named pipe ----------------------------------------------------------
+
+type pipeServer struct {
+	s       *service
+	sa      *windows.SecurityAttributes
+	first   windows.Handle
+	stopped chan struct{}
+	once    sync.Once
+}
+
+func newPipeServer(s *service) (*pipeServer, error) {
+	sd, err := windows.SecurityDescriptorFromString(svcproto.PipeSDDL)
+	if err != nil {
+		return nil, err
+	}
+	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	p := &pipeServer{s: s, sa: sa, stopped: make(chan struct{})}
+	// FILE_FLAG_FIRST_PIPE_INSTANCE: fails if another process already owns
+	// the pipe name (pipe squatting) instead of silently joining it.
+	h, err := p.create(true)
+	if err != nil {
+		return nil, fmt.Errorf("create pipe (is another process using %s?): %w", svcproto.PipeName, err)
+	}
+	p.first = h
+	return p, nil
+}
+
+func (p *pipeServer) create(first bool) (windows.Handle, error) {
+	name, _ := windows.UTF16PtrFromString(svcproto.PipeName)
+	flags := uint32(windows.PIPE_ACCESS_DUPLEX)
+	if first {
+		flags |= windows.FILE_FLAG_FIRST_PIPE_INSTANCE
+	}
+	return windows.CreateNamedPipe(name, flags,
+		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
+		4, svcproto.MaxResponseBytes, svcproto.MaxRequestBytes, 0, p.sa)
+}
+
+func (p *pipeServer) serve() {
+	h := p.first
+	for {
+		err := windows.ConnectNamedPipe(h, nil)
+		select {
+		case <-p.stopped:
+			windows.CloseHandle(h)
+			return
+		default:
+		}
+		if err != nil && err != windows.ERROR_PIPE_CONNECTED {
+			p.s.log.printf("connect: %v", err)
+			windows.CloseHandle(h)
+		} else {
+			go p.handle(h)
+		}
+		var cerr error
+		h, cerr = p.create(false)
+		if cerr != nil {
+			p.s.log.printf("create pipe instance: %v", cerr)
+			time.Sleep(time.Second)
+			if h, cerr = p.create(false); cerr != nil {
+				return
+			}
+		}
+	}
+}
+
+func (p *pipeServer) stop() {
+	p.once.Do(func() {
+		close(p.stopped)
+		// Wake the blocking ConnectNamedPipe by connecting once ourselves.
+		name, _ := windows.UTF16PtrFromString(svcproto.PipeName)
+		if h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0); err == nil {
+			windows.CloseHandle(h)
+		}
+	})
+}
+
+// handle serves exactly one request on a connected instance.
+func (p *pipeServer) handle(h windows.Handle) {
+	defer windows.CloseHandle(h)
+	defer windows.DisconnectNamedPipe(h)
+	// Deadline for receiving the request: a client that does not send a
+	// complete line in time is disconnected (this unblocks ReadFile). It does
+	// not cover building the status, which may take a few seconds.
+	readDone := make(chan struct{})
+	go func() {
+		select {
+		case <-readDone:
+		case <-time.After(svcproto.IOTimeout):
+			windows.DisconnectNamedPipe(h)
+		}
+	}()
+
+	var pid uint32
+	windows.GetNamedPipeClientProcessId(h, &pid)
+	client := processImage(pid)
+
+	line, err := readLine(h, svcproto.MaxRequestBytes)
+	close(readDone)
+	var resp svcproto.Response
+	resp.V, resp.Stage = svcproto.Version, svcproto.Stage
+	if err == nil {
+		var r svcproto.Request
+		r, err = svcproto.ParseRequest(line)
+		if err == nil {
+			resp.OK = true
+			if r.Op == svcproto.OpStatus {
+				resp.Status = p.s.status()
+			}
+			p.s.log.printf("request %s from pid %d (%s)", r.Op, pid, client)
+		}
+	}
+	if err != nil {
+		resp.OK, resp.Error = false, err.Error()
+		p.s.log.printf("rejected request from pid %d (%s): %v", pid, client, err)
+	}
+	b, _ := json.Marshal(resp)
+	b = append(b, '\n')
+	var n uint32
+	windows.WriteFile(h, b, &n, nil)
+	windows.FlushFileBuffers(h)
+}
+
+func readLine(h windows.Handle, max int) ([]byte, error) {
+	var buf []byte
+	tmp := make([]byte, 512)
+	for len(buf) <= max {
+		var n uint32
+		err := windows.ReadFile(h, tmp, &n, nil)
+		buf = append(buf, tmp[:n]...)
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			return buf[:i], nil
+		}
+		if err != nil && err != windows.ERROR_MORE_DATA {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("%w: request too large", svcproto.ErrBadRequest)
+}
+
+func processImage(pid uint32) string {
+	if pid == 0 {
+		return "?"
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return "?"
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
+		return "?"
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+// --- log -------------------------------------------------------------------
+
+type logger struct {
+	mu sync.Mutex
+	f  *os.File
+}
+
+func newLogger() *logger {
+	l := &logger{}
+	if dir, err := dataDir(); err == nil {
+		os.MkdirAll(dir, 0o755)
+		p := filepath.Join(dir, "service.log")
+		if st, err := os.Stat(p); err == nil && st.Size() > 1<<20 {
+			os.Rename(p, p+".1")
+		}
+		l.f, _ = os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	}
+	return l
+}
+
+func (l *logger) printf(f string, a ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f != nil {
+		fmt.Fprintf(l.f, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(f, a...))
+	}
+}
+
+func (l *logger) close() {
+	if l.f != nil {
+		l.f.Close()
+	}
+}
