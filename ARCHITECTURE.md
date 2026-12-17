@@ -1,0 +1,71 @@
+# Architecture
+
+## Technology decision
+
+| Option | Verdict | Reason |
+|---|---|---|
+| **Go** | **Chosen for 0.x** | Memory-safe, single static `.exe`, no runtime to install, excellent networking stdlib, trivial cross-compilation, direct Win32 calls via `syscall` without cgo. Same language as Portmaster and wireguard-go, so their designs are easy to study. |
+| Rust | Strong candidate for kernel-adjacent parts | Memory-safe and fast; best choice if CLUCKIFY ever needs its own WFP callout logic. Larger toolchain and slower iteration for UI. |
+| C# / .NET | Not chosen | Good WinForms/WPF tooling, but needs the .NET runtime (or large self-contained builds) and is heavier at idle. |
+| C / C++ | Not chosen for core | Required for WFP callout drivers, but memory-unsafe for a network-facing parser. Avoid unless writing a driver. |
+
+UI: **native Win32 through `syscall`** – no Electron/WebView, no Qt, no third-party Go GUI library. Result: one ~4.7 MB executable, ~15–25 MB RAM at idle (expected; to be measured on real hardware, see DEVELOPMENT_STATUS).
+
+## Layout
+
+```
+cmd/cluckify/          entry points: main_windows.go (GUI) and main_other.go (headless dev mode)
+internal/proxy/        CLUCKPROXY: listener, protocol sniffing, HTTP/CONNECT, SOCKS5, upstream dialers, kill switch
+internal/rules/        CLUCKBLOCKER rule engine (pure Go, OS-independent)
+internal/monitor/      CLUCKMONITOR registry, statistics, events, JSONL logs with retention
+internal/config/       JSON config, profiles, validation, import/export, secret protection hook
+internal/netinfo/      adapter listing, VPN heuristic, adapter IPs
+internal/winapi/       Windows-only: TCP/UDP owner tables, process names, DPAPI
+internal/gui/          Windows-only: Win32 window, pages, tray, theming
+internal/i18n/         English + Danish strings
+assets/                icon, manifest, .rc
+```
+
+Dependency direction: `gui → proxy, monitor, rules, config, netinfo, winapi`; `proxy → rules, monitor, config, netinfo`. The core packages never import `gui` or `winapi`, so **every security-relevant component is testable on any OS** with `go test`.
+
+## Data flow of a proxied connection
+
+```
+app ──TCP──▶ 127.0.0.1:3686 ──peek 1 byte──┬─ 0x05 → SOCKS5 handshake
+                                            └─ else → HTTP request (CONNECT or absolute-URI)
+   → monitor.Begin (identify client PID via GetExtendedTcpTable)
+   → authorize: kill switch check → rules.Evaluate(host, port, app)
+        blocked → 403 / SOCKS rep 0x02, monitor.Finish(blocked), event → tray notification
+   → Dial: [bind adapter] → direct | upstream HTTP CONNECT | upstream SOCKS5 (hostname passed through)
+        failure → error to client, never a fallback route
+   → relay bytes both ways (counted), closer registered for kill switch
+   → monitor.Finish(closed)
+```
+
+## Key design rules
+
+1. **Fail closed.** No code path turns a failed upstream, missing bound adapter or tripped kill switch into a direct connection. Tests cover each case.
+2. **No TLS interception.** HTTPS is an opaque byte stream after `CONNECT`. There is no certificate code in the project.
+3. **Honest reporting.** Rules live in the proxy, so the UI says so on every relevant page, and the system monitor labels non-proxied traffic as unprotected.
+4. **Least privilege.** The manifest requests `asInvoker`. Nothing needs admin rights.
+5. **Loopback by default.** A non-loopback listen address is rejected unless *Allow LAN* is explicitly enabled.
+6. **Bounded resources.** At most 1024 concurrent connections (extra ones are refused, not queued), a 30 s handshake timeout, 2000 history entries in memory.
+7. **Atomic config.** Config is written to a temp file and renamed. A corrupt config is backed up, not discarded.
+
+## Concurrency model
+
+- One goroutine per accepted connection plus two copy goroutines while relaying.
+- Rules: `RWMutex`-guarded slice swapped atomically on change.
+- Proxy settings: `atomic.Pointer[Settings]`. Changes apply to new connections; the kill switch watcher re-checks immediately.
+- UI: single OS thread (`LockOSThread`). It polls the monitor once per second, so the network goroutines never touch window handles.
+
+## Architectural decisions log
+
+| # | Decision | Alternatives | Why |
+|---|---|---|---|
+| AD-1 | Go + raw Win32, zero third-party deps | walk/lxn, Wails, Fyne | Smallest attack surface and supply chain; dependency fetching was not even needed to build. |
+| AD-2 | Single port for HTTP and SOCKS5 (first-byte sniffing) | separate ports | One address to configure; matches the spec's single default port 3686. |
+| AD-3 | Proxy-level rules first, WFP later | WFP from day one | WFP needs admin, a service and careful rollback; the spec requires no system-wide changes in early phases. |
+| AD-4 | First matching rule wins, new rules prepended | most-specific-wins | Predictable and visible in the UI ordering; users can reorder. |
+| AD-5 | Plain HTTP: one request per client connection | keep-alive pooling | Each request is routed and accounted separately; simpler and safer. |
+| AD-6 | DPAPI for upstream passwords | plaintext, custom crypto | OS-provided, bound to the Windows user, no key management. |

@@ -1,0 +1,1792 @@
+//go:build windows
+
+// Package gui is CLUCKIFY's native Win32 desktop interface.
+package gui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
+	"github.com/caffinatedchicken/Cluckify/internal/proxy"
+	"github.com/caffinatedchicken/Cluckify/internal/rules"
+	"github.com/caffinatedchicken/Cluckify/internal/version"
+	"github.com/caffinatedchicken/Cluckify/internal/winapi"
+)
+
+// Deps are the backend components the UI drives.
+type Deps struct {
+	Store   *config.Store
+	Proxy   *proxy.Server
+	Mon     *monitor.Monitor
+	Engine  *rules.Engine
+	LogDir  string
+	LoadErr error
+}
+
+const (
+	className = "CluckifyMainWindow"
+	trayMsg   = WM_APP + 1
+	timerID   = 1
+)
+
+const (
+	pgDash = iota
+	pgConn
+	pgSys
+	pgRules
+	pgProxy
+	pgNet
+	pgLogs
+	pgAbout
+	numPages
+)
+
+type palette struct {
+	bg, panel, text, muted, accent, good, bad, edit, button, buttonHot, selection COLORREF
+}
+
+var darkPalette = palette{
+	bg: rgb(0x1e, 0x1f, 0x22), panel: rgb(0x2b, 0x2d, 0x31), text: rgb(0xe8, 0xe8, 0xea),
+	muted: rgb(0xa0, 0xa3, 0xa8), accent: rgb(0xf2, 0xa3, 0x1b), good: rgb(0x43, 0xd0, 0x75),
+	bad: rgb(0xf2, 0x55, 0x55), edit: rgb(0x31, 0x33, 0x38), button: rgb(0x3a, 0x3d, 0x43),
+	buttonHot: rgb(0x4a, 0x4d, 0x55), selection: rgb(0x40, 0x42, 0x48),
+}
+
+var lightPalette = palette{
+	bg: rgb(0xf6, 0xf6, 0xf8), panel: rgb(0xe6, 0xe7, 0xeb), text: rgb(0x1a, 0x1a, 0x1e),
+	muted: rgb(0x5a, 0x5d, 0x63), accent: rgb(0xc7, 0x7a, 0x00), good: rgb(0x1a, 0x8f, 0x3c),
+	bad: rgb(0xc6, 0x28, 0x28), edit: rgb(0xff, 0xff, 0xff), button: rgb(0xd9, 0xdb, 0xe0),
+	buttonHot: rgb(0xc8, 0xcb, 0xd2), selection: rgb(0xd0, 0xd4, 0xdc),
+}
+
+type role int
+
+const (
+	roleText role = iota
+	roleMuted
+	roleAccent
+	roleGood
+	roleBad
+	roleTitle
+	roleNav
+	rolePrimary
+	roleButton
+	roleDanger
+	roleSidebar
+)
+
+type colDef struct {
+	key   string
+	width int
+}
+
+type vlist struct {
+	h     HWND
+	n     int
+	cell  func(r, c int) string
+	color func(r int) (COLORREF, bool)
+	key   func(r int) string
+}
+
+// App is the main window and all its state. All methods run on the UI thread.
+type App struct {
+	d     Deps
+	cfg   *config.Config
+	hinst HANDLE
+	hwnd  HWND
+	dpi   int
+	pal   palette
+	dark  bool
+
+	brBg, brPanel, brEdit              HBRUSH
+	font, fontBold, fontTitle, fontBig HFONT
+	iconBig, iconSmall                 HICON
+
+	nextID   uintptr
+	handlers map[uintptr]func(code uint32)
+	roles    map[HWND]role
+	edits    map[HWND]bool
+	lists    map[HWND]*vlist
+	combos   []HWND
+	all      []HWND
+
+	building int
+	pages    [numPages][]HWND
+	page     int
+	nav      [numPages]HWND
+	sidebar  []HWND
+
+	// header
+	hdrProxy, hdrKS, hdrRoute HWND
+	btnToggle                 HWND
+
+	// dashboard
+	dashTitle, dashNote HWND
+	dashKeys, dashVals  []HWND
+	dashStart, dashCopy HWND
+
+	// connections
+	connSearchLbl, connSearch, connFilter HWND
+	connList                              *vlist
+	connBtns                              []HWND
+	conns                                 []monitor.Snapshot
+
+	// system
+	sysNote, sysSearch, sysUDP, sysAuto, sysRefresh HWND
+	sysList                                         *vlist
+	sys                                             []sysRow
+	bypassCount                                     int
+
+	// rules
+	rulesNote, rulesDefLbl, rulesDef                                      HWND
+	rulesList                                                             *vlist
+	ruleLbls                                                              []HWND
+	ruleAction, ruleHost, rulePorts, ruleApp, ruleNoteE, ruleDur, ruleAdd HWND
+	ruleBtns                                                              []HWND
+
+	// proxy & profiles
+	pxLbls                                                                 []HWND
+	pxProfile, pxName, pxNew, pxDel                                        HWND
+	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter          HWND
+	pxDNS, pxListen, pxLAN, pxLog, pxRet, pxOmit, pxNotify, pxTray, pxAuto HWND
+	pxTheme, pxLang, pxApply, pxSaved                                      HWND
+	pxImport, pxExport                                                     HWND
+	bindNames, ksNames                                                     []string
+
+	// network
+	netNote, netRefresh HWND
+	netList             *vlist
+	adapters            []netinfo.Adapter
+
+	// logs
+	logNote, logSearch, logGo, logOpen, logOut HWND
+
+	// about
+	aboutText, aboutVer, aboutLink, aboutCfg HWND
+
+	tray         NOTIFYICONDATAW
+	taskbarMsg   uint32
+	trayHintDone bool
+	ticks        int
+	lastNotify   time.Time
+	pendingBlock int
+	lastEvent    string
+	quitting     bool
+	ready        bool
+}
+
+var theApp *App
+
+// Run creates the main window and runs the message loop until exit.
+func Run(d Deps) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	// Single instance: bring the existing window forward instead.
+	_, _, err := pCreateMutexW.Call(0, 0, u16p("Local\\CluckifySingleInstance"))
+	if errno, ok := err.(syscall.Errno); ok && errno == ERROR_ALREADY_EXISTS {
+		if h, _, _ := pFindWindowW.Call(u16p(className), 0); h != 0 {
+			pShowWindow.Call(h, SW_RESTORE)
+			pSetForegroundWindow.Call(h)
+		}
+		return nil
+	}
+
+	a := &App{d: d, handlers: map[uintptr]func(uint32){}, roles: map[HWND]role{}, edits: map[HWND]bool{}, lists: map[HWND]*vlist{}, nextID: 1000}
+	theApp = a
+	a.cfg = d.Store.Get()
+	a.setLanguage()
+
+	icc := INITCOMMONCONTROLSEX{DwICC: 0x1 | 0x4 | 0x100} // listview, bar, standard classes
+	icc.DwSize = uint32(unsafe.Sizeof(icc))
+	pInitCommonControlsEx.Call(uintptr(unsafe.Pointer(&icc)))
+	if b := winBuild(); b >= 18362 {
+		// Opt in to dark scrollbars/menus for dark-themed controls (uxtheme #135).
+		if uxtheme.Load() == nil {
+			gpa := kernel32.NewProc("GetProcAddress")
+			if p, _, _ := gpa.Call(uxtheme.Handle(), 135); p != 0 {
+				syscall.SyscallN(p, 1) // SetPreferredAppMode(AllowDark)
+			}
+		}
+	}
+
+	a.hinst, _, _ = pGetModuleHandleW.Call(0)
+	hdc, _, _ := pGetDC.Call(0)
+	dpi, _, _ := pGetDeviceCaps.Call(hdc, 88)
+	pReleaseDC.Call(0, hdc)
+	a.dpi = int(dpi)
+	if a.dpi < 96 {
+		a.dpi = 96
+	}
+	a.iconBig, _, _ = pLoadImageW.Call(a.hinst, 1, IMAGE_ICON, uintptr(a.S(32)), uintptr(a.S(32)), 0)
+	a.iconSmall, _, _ = pLoadImageW.Call(a.hinst, 1, IMAGE_ICON, uintptr(a.S(16)), uintptr(a.S(16)), 0)
+	cursor, _, _ := pLoadCursorW.Call(0, IDC_ARROW)
+
+	wc := WNDCLASSEXW{
+		LpfnWndProc:   syscall.NewCallback(wndProc),
+		HInstance:     a.hinst,
+		HIcon:         a.iconBig,
+		HIconSm:       a.iconSmall,
+		HCursor:       cursor,
+		LpszClassName: u16(className),
+	}
+	wc.CbSize = uint32(unsafe.Sizeof(wc))
+	if r, _, e := pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		return fmt.Errorf("RegisterClassEx: %v", e)
+	}
+	r, _, _ := pRegisterWindowMessageW.Call(u16p("TaskbarCreated"))
+	a.taskbarMsg = uint32(r)
+
+	h, _, e := pCreateWindowExW.Call(WS_EX_CONTROLPARENT, u16p(className), u16p(version.Name),
+		WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN, 0x80000000, 0x80000000, uintptr(a.S(1180)), uintptr(a.S(760)), 0, 0, a.hinst, 0)
+	if h == 0 {
+		return fmt.Errorf("CreateWindowEx: %v", e)
+	}
+	a.hwnd = h
+	a.build()
+	a.applyTheme()
+	a.addTray()
+	a.ready = true
+	a.showPage(pgDash)
+	a.layout()
+	pShowWindow.Call(h, SW_SHOW)
+	pUpdateWindow.Call(h)
+
+	if d.LoadErr != nil {
+		msgBox(h, d.LoadErr.Error(), version.Name, MB_ICONWARNING)
+	}
+	if a.cfg.UI.StartProxy && !d.Proxy.Running() {
+		if err := d.Proxy.Start(a.cfg.Listen); err != nil {
+			msgBox(h, err.Error(), version.Name, MB_ICONERROR)
+		}
+	}
+	a.tick()
+	pSetTimer.Call(h, timerID, 1000, 0)
+
+	var m MSG
+	for {
+		r, _, _ := pGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		if isDlg, _, _ := pIsDialogMessageW.Call(a.hwnd, uintptr(unsafe.Pointer(&m))); isDlg != 0 {
+			continue
+		}
+		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	return nil
+}
+
+func (a *App) setLanguage() {
+	l := a.cfg.UI.Language
+	if l == "" {
+		id, _, _ := pGetUserDefaultUILanguage.Call()
+		if id&0x3FF == 0x06 {
+			l = "da"
+		}
+	}
+	i18n.Set(l)
+}
+
+// S scales a 96-DPI value to the screen DPI.
+func (a *App) S(v int) int { return v * a.dpi / 96 }
+
+// ---------------------------------------------------------------- controls
+
+func (a *App) id() uintptr { a.nextID++; return a.nextID }
+
+func (a *App) create(class, text string, style, exStyle uint32, fn func(uint32)) HWND {
+	id := a.id()
+	h, _, _ := pCreateWindowExW.Call(uintptr(exStyle), u16p(class), u16p(text),
+		uintptr(WS_CHILD|style), 0, 0, 10, 10, a.hwnd, id, a.hinst, 0)
+	if fn != nil {
+		a.handlers[id] = fn
+	}
+	send(h, WM_SETFONT, a.font, 1)
+	a.all = append(a.all, h)
+	if a.building >= 0 {
+		a.pages[a.building] = append(a.pages[a.building], h)
+	}
+	return h
+}
+
+func (a *App) label(text string, r role) HWND {
+	h := a.create("STATIC", text, SS_LEFT|SS_NOPREFIX, 0, nil)
+	a.roles[h] = r
+	switch r {
+	case roleTitle:
+		send(h, WM_SETFONT, a.fontTitle, 1)
+	case roleAccent, roleGood, roleBad:
+		send(h, WM_SETFONT, a.fontBold, 1)
+	}
+	return h
+}
+
+func (a *App) edit(text string, style uint32) HWND {
+	h := a.create("EDIT", text, WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL|style, 0, nil)
+	send(h, EM_SETLIMITTEXT, 4096, 0)
+	a.edits[h] = true
+	return h
+}
+
+func (a *App) editCB(text string, style uint32, fn func()) HWND {
+	h := a.edit(text, style)
+	// Edit controls report EN_CHANGE through WM_COMMAND with their id,
+	// which is the id create() just assigned.
+	idOf := a.nextID
+	a.handlers[idOf] = func(code uint32) {
+		if code == EN_CHANGE {
+			fn()
+		}
+	}
+	return h
+}
+
+func (a *App) button(text string, r role, fn func()) HWND {
+	h := a.create("BUTTON", text, WS_TABSTOP|BS_OWNERDRAW, 0, func(code uint32) {
+		if code == BN_CLICKED {
+			fn()
+		}
+	})
+	a.roles[h] = r
+	if r == roleNav {
+		send(h, WM_SETFONT, a.fontBig, 1)
+	}
+	return h
+}
+
+func (a *App) check(text string, fn func()) HWND {
+	h := a.create("BUTTON", text, WS_TABSTOP|BS_AUTOCHECKBOX, 0, func(code uint32) {
+		if code == BN_CLICKED && fn != nil {
+			fn()
+		}
+	})
+	sp := u16(" ")
+	pSetWindowTheme.Call(h, uintptr(unsafe.Pointer(sp)), uintptr(unsafe.Pointer(sp)))
+	a.roles[h] = roleText
+	return h
+}
+
+func (a *App) combo(items []string, sel int, fn func()) HWND {
+	h := a.create("COMBOBOX", "", WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST, 0, func(code uint32) {
+		if code == CBN_SELCHANGE && fn != nil {
+			fn()
+		}
+	})
+	comboSet(h, items, sel)
+	a.combos = append(a.combos, h)
+	return h
+}
+
+func (a *App) list(cols []colDef, cell func(r, c int) string, color func(int) (COLORREF, bool), key func(int) string) *vlist {
+	h := a.create("SysListView32", "", WS_TABSTOP|WS_BORDER|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|LVS_OWNERDATA, 0, nil)
+	send(h, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER)
+	for i, c := range cols {
+		col := LVCOLUMNW{Mask: LVCF_TEXT | LVCF_WIDTH, Cx: int32(a.S(c.width)), PszText: u16(i18n.T(c.key))}
+		send(h, LVM_INSERTCOLUMNW, uintptr(i), uintptr(unsafe.Pointer(&col)))
+	}
+	v := &vlist{h: h, cell: cell, color: color, key: key}
+	a.lists[h] = v
+	return v
+}
+
+func selIndex(lv HWND) int { return int(int32(send(lv, LVM_GETNEXTITEM, ^uintptr(0), LVNI_SELECTED))) }
+
+func setSel(lv HWND, idx int) {
+	clear := LVITEMW{StateMask: LVIS_SELECTED | LVIS_FOCUSED}
+	send(lv, LVM_SETITEMSTATE, ^uintptr(0), uintptr(unsafe.Pointer(&clear)))
+	if idx >= 0 {
+		it := LVITEMW{StateMask: LVIS_SELECTED | LVIS_FOCUSED, State: LVIS_SELECTED | LVIS_FOCUSED}
+		send(lv, LVM_SETITEMSTATE, uintptr(idx), uintptr(unsafe.Pointer(&it)))
+	}
+}
+
+// update swaps the list's data (via swap) while keeping the selected row.
+func (a *App) update(v *vlist, swap func() int) {
+	key := ""
+	old := selIndex(v.h)
+	if old >= 0 && old < v.n && v.key != nil {
+		key = v.key(old)
+	}
+	v.n = swap()
+	send(v.h, LVM_SETITEMCOUNT, uintptr(v.n), LVSICF_NOSCROLL)
+	if key != "" {
+		idx := -1
+		for i := 0; i < v.n; i++ {
+			if v.key(i) == key {
+				idx = i
+				break
+			}
+		}
+		if idx != old {
+			setSel(v.h, idx)
+		}
+	} else if old >= v.n {
+		setSel(v.h, -1)
+	}
+	pInvalidateRect.Call(v.h, 0, 0)
+}
+
+// ---------------------------------------------------------------- build
+
+func (a *App) build() {
+	T := i18n.T
+	a.fonts()
+
+	a.building = -1
+	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
+	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
+	navKeys := []string{"nav.dashboard", "nav.connections", "nav.system", "nav.rules", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	for i, k := range navKeys {
+		i := i
+		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
+	}
+	a.btnToggle = a.button(T("btn.start"), rolePrimary, a.toggleProxy)
+	a.hdrProxy = a.label("", roleGood)
+	a.hdrKS = a.label("", roleMuted)
+	a.hdrRoute = a.label("", roleMuted)
+
+	// Dashboard
+	a.building = pgDash
+	a.dashTitle = a.label(T("dash.title"), roleTitle)
+	for _, k := range []string{"dash.address", "dash.route", "dash.policy", "dash.active", "dash.total", "dash.traffic", "dash.vpn", "dash.bypass", "Last event"} {
+		key := T(k)
+		if k == "Last event" {
+			key = map[string]string{"da": "Seneste hændelse", "en": "Last event"}[i18n.Lang()]
+		}
+		a.dashKeys = append(a.dashKeys, a.label(key, roleMuted))
+		a.dashVals = append(a.dashVals, a.label("", roleText))
+	}
+	a.dashNote = a.label(T("dash.honesty"), roleMuted)
+	a.dashStart = a.button(T("btn.start"), rolePrimary, a.toggleProxy)
+	a.dashCopy = a.button(T("btn.copy"), roleButton, func() {
+		if addrs := a.d.Proxy.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, addrs[0]) {
+			a.balloon(T("copied"), addrs[0], false)
+		}
+	})
+
+	// Connections
+	a.building = pgConn
+	a.connSearchLbl = a.label(T("conn.search"), roleMuted)
+	a.connSearch = a.editCB("", 0, func() { a.refreshConns() })
+	a.connFilter = a.combo([]string{T("conn.filter.all"), T("conn.filter.active"), T("conn.filter.blocked"), T("conn.filter.failed")}, 0, func() { a.refreshConns() })
+	a.connList = a.list([]colDef{{"col.time", 70}, {"col.app", 130}, {"col.pid", 55}, {"col.proto", 70}, {"col.dest", 210}, {"col.port", 50},
+		{"col.route", 120}, {"col.status", 75}, {"col.up", 70}, {"col.down", 75}, {"col.duration", 65}, {"col.reason", 220}},
+		a.connCell, a.connColor, func(r int) string {
+			if r < len(a.conns) {
+				return fmt.Sprint(a.conns[r].ID)
+			}
+			return ""
+		})
+	a.connBtns = []HWND{
+		a.button(T("btn.blockhost"), roleDanger, func() { a.ruleFromConn(rules.Block, false, 0) }),
+		a.button(T("btn.allowhost"), roleButton, func() { a.ruleFromConn(rules.Allow, false, 0) }),
+		a.button(T("btn.allowhost1h"), roleButton, func() { a.ruleFromConn(rules.Allow, false, time.Hour) }),
+		a.button(T("btn.blockapp"), roleDanger, func() { a.ruleFromConn(rules.Block, true, 0) }),
+		a.button(T("btn.clear"), roleButton, func() { a.d.Mon.ClearHistory(); a.refreshConns() }),
+	}
+
+	// System monitor
+	a.building = pgSys
+	a.sysNote = a.label(T("sys.note"), roleMuted)
+	a.sysSearch = a.editCB("", 0, func() { a.refreshSys(false) })
+	a.sysUDP = a.check(T("sys.udp"), func() { a.refreshSys(true) })
+	a.sysAuto = a.check(T("sys.auto"), nil)
+	setChecked(a.sysAuto, true)
+	a.sysRefresh = a.button(T("btn.refresh"), roleButton, func() { a.refreshSys(true) })
+	a.sysList = a.list([]colDef{{"col.app", 160}, {"col.pid", 60}, {"col.proto", 55}, {"col.local", 190}, {"col.remote", 220}, {"col.state", 105}, {"col.protection", 230}},
+		a.sysCell, a.sysColor, func(r int) string {
+			if r < len(a.sys) {
+				return a.sys[r].proto + a.sys[r].local + a.sys[r].remote
+			}
+			return ""
+		})
+
+	// Rules
+	a.building = pgRules
+	a.rulesNote = a.label(T("rules.note"), roleMuted)
+	a.rulesDefLbl = a.label(T("rules.default"), roleText)
+	a.rulesDef = a.combo([]string{T("rules.allowall"), T("rules.denyall")}, 0, a.setDefaultPolicy)
+	a.rulesList = a.list([]colDef{{"col.on", 40}, {"col.action", 70}, {"col.host", 220}, {"col.ports", 90}, {"col.app", 140}, {"col.expires", 120}, {"col.hits", 55}, {"col.note", 200}},
+		a.ruleCell, a.ruleColor, func(r int) string {
+			if rs := a.cfg.Active().Rules; r < len(rs) {
+				return rs[r].ID
+			}
+			return ""
+		})
+	for _, k := range []string{"rules.action", "rules.host", "rules.ports", "rules.app", "rules.note2", "rules.duration"} {
+		a.ruleLbls = append(a.ruleLbls, a.label(T(k), roleMuted))
+	}
+	a.ruleAction = a.combo([]string{T("act.block"), T("act.allow")}, 0, nil)
+	a.ruleHost = a.edit("", 0)
+	a.rulePorts = a.edit("", 0)
+	a.ruleApp = a.edit("", 0)
+	a.ruleNoteE = a.edit("", 0)
+	a.ruleDur = a.combo([]string{T("dur.perm"), T("dur.1h"), T("dur.24h")}, 0, nil)
+	a.ruleAdd = a.button(T("btn.add"), rolePrimary, a.addRuleFromForm)
+	a.ruleBtns = []HWND{
+		a.button(T("btn.remove"), roleDanger, a.removeRule),
+		a.button(T("btn.toggle"), roleButton, a.toggleRule),
+		a.button(T("btn.up"), roleButton, func() { a.moveRule(-1) }),
+		a.button(T("btn.down"), roleButton, func() { a.moveRule(1) }),
+		a.button(T("btn.import"), roleButton, a.importProfile),
+		a.button(T("btn.export"), roleButton, a.exportProfile),
+	}
+
+	// Proxy & profiles
+	a.building = pgProxy
+	lbl := func(k string) HWND { h := a.label(T(k), roleMuted); a.pxLbls = append(a.pxLbls, h); return h }
+	lbl("proxy.profile")
+	a.pxProfile = a.combo(nil, -1, a.switchProfile)
+	lbl("Name")
+	setText(a.pxLbls[len(a.pxLbls)-1], map[string]string{"da": "Navn:", "en": "Name:"}[i18n.Lang()])
+	a.pxName = a.edit("", 0)
+	a.pxNew = a.button(T("btn.newprofile"), roleButton, a.newProfile)
+	a.pxDel = a.button(T("btn.delprofile"), roleDanger, a.deleteProfile)
+	lbl("proxy.upstream")
+	a.pxUpType = a.combo([]string{T("proxy.uptype.none"), "HTTP", "SOCKS5"}, 0, a.syncProxyEnable)
+	lbl("proxy.upaddr")
+	a.pxUpAddr = a.edit("", 0)
+	lbl("proxy.user")
+	a.pxUser = a.edit("", 0)
+	lbl("proxy.pass")
+	a.pxPass = a.edit("", ES_PASSWORD)
+	lbl("proxy.bind")
+	a.pxBind = a.combo(nil, 0, nil)
+	a.pxKS = a.check(T("proxy.ks"), a.syncProxyEnable)
+	a.pxKSAdapter = a.combo(nil, 0, nil)
+	a.pxDNS = a.label(T("proxy.dnsnote"), roleMuted)
+	lbl("proxy.listen")
+	a.pxListen = a.edit("", 0)
+	a.pxLAN = a.check(T("proxy.allowlan"), nil)
+	a.pxLog = a.check(T("proxy.logging"), nil)
+	lbl("proxy.retention")
+	a.pxRet = a.edit("", ES_NUMBER)
+	a.pxOmit = a.check(T("proxy.omithosts"), nil)
+	a.pxNotify = a.check(T("proxy.notify"), nil)
+	a.pxTray = a.check(T("proxy.tray"), nil)
+	a.pxAuto = a.check(T("proxy.autostart"), nil)
+	lbl("proxy.theme")
+	a.pxTheme = a.combo([]string{T("theme.dark"), T("theme.light")}, 0, nil)
+	lbl("proxy.lang")
+	a.pxLang = a.combo([]string{T("lang.auto"), "English", "Dansk"}, 0, nil)
+	a.pxApply = a.button(T("btn.apply"), rolePrimary, a.applyProxyPage)
+	a.pxSaved = a.label("", roleGood)
+	a.pxImport = a.button(T("btn.import"), roleButton, a.importProfile)
+	a.pxExport = a.button(T("btn.export"), roleButton, a.exportProfile)
+
+	// Network
+	a.building = pgNet
+	a.netNote = a.label(T("net.note"), roleMuted)
+	a.netRefresh = a.button(T("btn.refresh"), roleButton, a.refreshNet)
+	a.netList = a.list([]colDef{{"col.adapter", 220}, {"col.status", 70}, {"col.vpn", 100}, {"col.addrs", 420}, {"col.mtu", 60}},
+		a.netCell, a.netColor, func(r int) string {
+			if r < len(a.adapters) {
+				return a.adapters[r].Name
+			}
+			return ""
+		})
+
+	// Logs
+	a.building = pgLogs
+	a.logNote = a.label(T("logs.note"), roleMuted)
+	a.logSearch = a.edit("", 0)
+	a.logGo = a.button(T("btn.search"), rolePrimary, a.searchLogs)
+	a.logOpen = a.button(T("btn.openfolder"), roleButton, func() {
+		os.MkdirAll(a.d.LogDir, 0o700)
+		shellOpen(a.d.LogDir)
+	})
+	a.logOut = a.edit("", ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_HSCROLL)
+
+	// About
+	a.building = pgAbout
+	a.aboutVer = a.label(version.Name+" "+version.Version, roleTitle)
+	a.aboutText = a.edit(T("about.text"), ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL)
+	a.aboutCfg = a.label("Config: "+a.d.Store.Path(), roleMuted)
+	a.aboutLink = a.button(version.Repo, roleButton, func() { shellOpen(version.Repo) })
+
+	a.building = -1
+	a.loadProxyPage()
+	a.refreshNet()
+	a.refreshRules()
+}
+
+func (a *App) fonts() {
+	mk := func(h int, weight int) HFONT {
+		f, _, _ := pCreateFontW.Call(uintptr(uint32(int32(-a.S(h)))), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, u16p("Segoe UI"))
+		return f
+	}
+	a.font = mk(14, 400)
+	a.fontBold = mk(14, 700)
+	a.fontBig = mk(15, 500)
+	a.fontTitle = mk(22, 700)
+}
+
+// ---------------------------------------------------------------- layout
+
+func (a *App) layout() {
+	var rc RECT
+	pGetClientRect.Call(a.hwnd, uintptr(unsafe.Pointer(&rc)))
+	W, H := int(rc.Right), int(rc.Bottom)
+	S := a.S
+	side := S(200)
+
+	move(a.sidebar[0], S(20), S(18), side-S(30), S(32))
+	for i, h := range a.nav {
+		move(h, S(10), S(70)+i*S(42), side-S(20), S(36))
+	}
+	move(a.btnToggle, S(10), H-S(56), side-S(20), S(40))
+
+	x0, y0 := side+S(20), S(14)
+	cw := W - x0 - S(20)
+	move(a.hdrProxy, x0, y0, S(260), S(24))
+	move(a.hdrKS, x0+S(270), y0, S(330), S(24))
+	move(a.hdrRoute, x0+S(610), y0, max(cw-S(610), 0), S(24))
+	y := y0 + S(42)
+	ch := H - y - S(16)
+	rowH, gap := S(26), S(10)
+
+	switch a.page {
+	case pgDash:
+		move(a.dashTitle, x0, y, cw, S(32))
+		yy := y + S(46)
+		for i := range a.dashKeys {
+			move(a.dashKeys[i], x0, yy, S(300), rowH)
+			move(a.dashVals[i], x0+S(310), yy, cw-S(310), rowH)
+			yy += S(30)
+		}
+		yy += S(10)
+		move(a.dashNote, x0, yy, min(cw, S(820)), S(70))
+		yy += S(84)
+		move(a.dashStart, x0, yy, S(170), S(38))
+		move(a.dashCopy, x0+S(180), yy, S(190), S(38))
+	case pgConn:
+		move(a.connSearchLbl, x0, y+S(4), S(50), rowH)
+		move(a.connSearch, x0+S(55), y, S(300), rowH)
+		move(a.connFilter, x0+S(365), y, S(160), S(300))
+		lh := ch - S(36) - S(48)
+		move(a.connList.h, x0, y+S(36), cw, lh)
+		bx := x0
+		for _, b := range a.connBtns {
+			move(b, bx, y+S(36)+lh+S(10), S(140), S(34))
+			bx += S(148)
+		}
+	case pgSys:
+		move(a.sysNote, x0, y, cw, S(40))
+		move(a.sysSearch, x0, y+S(44), S(300), rowH)
+		move(a.sysUDP, x0+S(312), y+S(44), S(100), rowH)
+		move(a.sysAuto, x0+S(420), y+S(44), S(170), rowH)
+		move(a.sysRefresh, x0+S(600), y+S(42), S(120), S(30))
+		move(a.sysList.h, x0, y+S(82), cw, ch-S(82))
+	case pgRules:
+		move(a.rulesNote, x0, y, cw, S(40))
+		move(a.rulesDefLbl, x0, y+S(48), S(140), rowH)
+		move(a.rulesDef, x0+S(145), y+S(44), S(260), S(300))
+		formH := S(130)
+		lh := ch - S(82) - formH
+		move(a.rulesList.h, x0, y+S(82), cw, lh)
+		fy := y + S(82) + lh + S(10)
+		widths := []int{110, 220, 100, 150, 170, 110}
+		fx := x0
+		ctrls := []HWND{a.ruleAction, a.ruleHost, a.rulePorts, a.ruleApp, a.ruleNoteE, a.ruleDur}
+		for i, w := range widths {
+			move(a.ruleLbls[i], fx, fy, S(w), S(20))
+			hh := rowH
+			if ctrls[i] == a.ruleAction || ctrls[i] == a.ruleDur {
+				hh = S(200)
+			}
+			move(ctrls[i], fx, fy+S(22), S(w), hh)
+			fx += S(w) + gap
+		}
+		move(a.ruleAdd, fx, fy+S(20), S(130), S(30))
+		bx := x0
+		for _, b := range a.ruleBtns {
+			move(b, bx, fy+S(64), S(150), S(32))
+			bx += S(158)
+		}
+	case pgProxy:
+		lx, fx2, colW := x0, x0+S(190), S(300)
+		rx := x0 + S(530)
+		yy := y
+		row := func(lblIdx int, ctrl HWND, w int, combo bool) {
+			move(a.pxLbls[lblIdx], lx, yy+S(4), S(185), rowH)
+			hh := rowH
+			if combo {
+				hh = S(260)
+			}
+			move(ctrl, fx2, yy, w, hh)
+			yy += S(34)
+		}
+		row(0, a.pxProfile, colW, true)
+		row(1, a.pxName, colW, false)
+		move(a.pxNew, fx2, yy, S(145), S(30))
+		move(a.pxDel, fx2+S(155), yy, S(145), S(30))
+		yy += S(44)
+		row(2, a.pxUpType, colW, true)
+		row(3, a.pxUpAddr, colW, false)
+		row(4, a.pxUser, colW, false)
+		row(5, a.pxPass, colW, false)
+		row(6, a.pxBind, colW, true)
+		move(a.pxKS, lx, yy, S(490), rowH)
+		yy += S(30)
+		move(a.pxKSAdapter, fx2, yy, colW, S(260))
+		yy += S(40)
+		move(a.pxDNS, lx, yy, S(490), S(64))
+
+		yy = y
+		rlx, rfx := rx, rx+S(200)
+		rw := max(cw-(rfx-x0), S(200))
+		move(a.pxLbls[7], rlx, yy+S(4), S(195), rowH)
+		move(a.pxListen, rfx, yy, rw, rowH)
+		yy += S(34)
+		for _, c := range []HWND{a.pxLAN, a.pxLog} {
+			move(c, rlx, yy, cw-(rlx-x0), rowH)
+			yy += S(30)
+		}
+		move(a.pxLbls[8], rlx, yy+S(4), S(195), rowH)
+		move(a.pxRet, rfx, yy, S(80), rowH)
+		yy += S(34)
+		for _, c := range []HWND{a.pxOmit, a.pxNotify, a.pxTray, a.pxAuto} {
+			move(c, rlx, yy, cw-(rlx-x0), rowH)
+			yy += S(30)
+		}
+		yy += S(6)
+		move(a.pxLbls[9], rlx, yy+S(4), S(195), rowH)
+		move(a.pxTheme, rfx, yy, S(200), S(200))
+		yy += S(34)
+		move(a.pxLbls[10], rlx, yy+S(4), S(195), rowH)
+		move(a.pxLang, rfx, yy, S(200), S(200))
+		yy += S(50)
+		move(a.pxApply, rlx, yy, S(180), S(38))
+		move(a.pxSaved, rlx+S(195), yy+S(8), S(300), rowH)
+		yy += S(50)
+		move(a.pxImport, rlx, yy, S(180), S(32))
+		move(a.pxExport, rlx+S(190), yy, S(180), S(32))
+	case pgNet:
+		move(a.netNote, x0, y, cw-S(140), S(40))
+		move(a.netRefresh, x0+cw-S(120), y, S(120), S(30))
+		move(a.netList.h, x0, y+S(50), cw, ch-S(50))
+	case pgLogs:
+		move(a.logNote, x0, y, cw, S(24))
+		move(a.logSearch, x0, y+S(32), S(320), rowH)
+		move(a.logGo, x0+S(330), y+S(30), S(110), S(30))
+		move(a.logOpen, x0+S(450), y+S(30), S(170), S(30))
+		move(a.logOut, x0, y+S(72), cw, ch-S(72))
+	case pgAbout:
+		move(a.aboutVer, x0, y, cw, S(34))
+		move(a.aboutText, x0, y+S(44), cw, ch-S(44)-S(90))
+		move(a.aboutCfg, x0, H-S(16)-S(80), cw, rowH)
+		move(a.aboutLink, x0, H-S(16)-S(46), S(420), S(34))
+	}
+	pInvalidateRect.Call(a.hwnd, 0, 1)
+}
+
+func (a *App) showPage(p int) {
+	for i := 0; i < numPages; i++ {
+		for _, h := range a.pages[i] {
+			if i != p {
+				show(h, false)
+			}
+		}
+	}
+	a.page = p
+	a.layout()
+	for _, h := range a.pages[p] {
+		show(h, true)
+	}
+	for _, h := range a.nav {
+		pInvalidateRect.Call(h, 0, 1)
+	}
+	for _, h := range append(append(append([]HWND{}, a.sidebar...), a.nav[:]...), a.btnToggle, a.hdrProxy, a.hdrKS, a.hdrRoute) {
+		show(h, true)
+	}
+	switch p {
+	case pgSys:
+		a.refreshSys(true)
+	case pgNet:
+		a.refreshNet()
+	case pgProxy:
+		a.loadProxyPage()
+	case pgRules:
+		a.refreshRules()
+	case pgConn:
+		a.refreshConns()
+	}
+}
+
+// ---------------------------------------------------------------- theme
+
+func (a *App) applyTheme() {
+	a.dark = a.cfg.UI.Theme != "light"
+	if a.dark {
+		a.pal = darkPalette
+	} else {
+		a.pal = lightPalette
+	}
+	for _, b := range []HBRUSH{a.brBg, a.brPanel, a.brEdit} {
+		if b != 0 {
+			pDeleteObject.Call(b)
+		}
+	}
+	a.brBg, _, _ = pCreateSolidBrush.Call(uintptr(a.pal.bg))
+	a.brPanel, _, _ = pCreateSolidBrush.Call(uintptr(a.pal.panel))
+	a.brEdit, _, _ = pCreateSolidBrush.Call(uintptr(a.pal.edit))
+
+	v := int32(0)
+	if a.dark {
+		v = 1
+	}
+	if r, _, _ := pDwmSetWindowAttribute.Call(a.hwnd, 20, uintptr(unsafe.Pointer(&v)), 4); r != 0 {
+		pDwmSetWindowAttribute.Call(a.hwnd, 19, uintptr(unsafe.Pointer(&v)), 4)
+	}
+	for h := range a.lists {
+		if a.dark {
+			setWindowTheme(h, "DarkMode_Explorer", nil)
+			hdr := send(h, LVM_GETHEADER, 0, 0)
+			setWindowTheme(hdr, "DarkMode_ItemsView", nil)
+		} else {
+			setWindowTheme(h, "Explorer", nil)
+			hdr := send(h, LVM_GETHEADER, 0, 0)
+			setWindowTheme(hdr, "Explorer", nil)
+		}
+		send(h, LVM_SETBKCOLOR, 0, uintptr(a.pal.edit))
+		send(h, LVM_SETTEXTBKCOLOR, 0, uintptr(a.pal.edit))
+		send(h, LVM_SETTEXTCOLOR, 0, uintptr(a.pal.text))
+	}
+	for _, h := range a.combos {
+		if a.dark {
+			setWindowTheme(h, "DarkMode_CFD", nil)
+		} else {
+			setWindowTheme(h, "", nil)
+		}
+	}
+	for h := range a.edits {
+		if a.dark {
+			setWindowTheme(h, "DarkMode_Explorer", nil) // dark scrollbars on multiline edits
+		} else {
+			setWindowTheme(h, "Explorer", nil)
+		}
+	}
+	pInvalidateRect.Call(a.hwnd, 0, 1)
+	for _, h := range a.all {
+		pInvalidateRect.Call(h, 0, 1)
+	}
+}
+
+func (a *App) colorOf(r role) COLORREF {
+	switch r {
+	case roleMuted:
+		return a.pal.muted
+	case roleAccent, roleSidebar:
+		return a.pal.accent
+	case roleGood:
+		return a.pal.good
+	case roleBad:
+		return a.pal.bad
+	}
+	return a.pal.text
+}
+
+func (a *App) drawButton(di *DRAWITEMSTRUCT) {
+	r := a.roles[di.HwndItem]
+	bg := a.pal.button
+	fg := a.pal.text
+	pressed := di.ItemState&ODS_SELECTED != 0
+	switch r {
+	case roleNav:
+		bg = a.pal.panel
+		for i, h := range a.nav {
+			if h == di.HwndItem && i == a.page {
+				bg = a.pal.selection
+				fg = a.pal.accent
+			}
+		}
+	case rolePrimary:
+		bg, fg = a.pal.accent, rgb(0x1a, 0x1a, 0x1a)
+		if di.HwndItem == a.btnToggle || di.HwndItem == a.dashStart {
+			if a.d.Proxy.Running() {
+				bg, fg = a.pal.button, a.pal.text
+			}
+		}
+	case roleDanger:
+		fg = a.pal.bad
+	}
+	if pressed {
+		bg = a.pal.buttonHot
+	}
+	if di.ItemState&ODS_DISABLED != 0 {
+		fg = a.pal.muted
+	}
+	br, _, _ := pCreateSolidBrush.Call(uintptr(bg))
+	pFillRect.Call(di.HDC, uintptr(unsafe.Pointer(&di.RcItem)), br)
+	pDeleteObject.Call(br)
+	if r == roleNav {
+		for i, h := range a.nav {
+			if h == di.HwndItem && i == a.page {
+				bar := di.RcItem
+				bar.Right = bar.Left + int32(a.S(4))
+				ab, _, _ := pCreateSolidBrush.Call(uintptr(a.pal.accent))
+				pFillRect.Call(di.HDC, uintptr(unsafe.Pointer(&bar)), ab)
+				pDeleteObject.Call(ab)
+			}
+		}
+	}
+	pSetBkMode.Call(di.HDC, TRANSPARENT)
+	pSetTextColor.Call(di.HDC, uintptr(fg))
+	font := a.font
+	if r == roleNav {
+		font = a.fontBig
+	} else if r == rolePrimary {
+		font = a.fontBold
+	}
+	old, _, _ := pSelectObject.Call(di.HDC, font)
+	txt := getText(di.HwndItem)
+	rc := di.RcItem
+	flags := uintptr(DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS)
+	if r == roleNav {
+		rc.Left += int32(a.S(16))
+	} else {
+		flags |= DT_CENTER
+	}
+	pDrawTextW.Call(di.HDC, u16p(txt), ^uintptr(0), uintptr(unsafe.Pointer(&rc)), flags)
+	pSelectObject.Call(di.HDC, old)
+}
+
+// ---------------------------------------------------------------- window proc
+
+func wndProc(hwnd HWND, msg uint32, wp, lp uintptr) (ret uintptr) {
+	defer func() {
+		if r := recover(); r != nil {
+			// Never let a UI bug take the proxy down silently: record it and keep running.
+			reportPanic(r)
+			ret = 0
+		}
+	}()
+	a := theApp
+	if a == nil || !a.ready {
+		r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(msg), wp, lp)
+		return r
+	}
+	switch msg {
+	case WM_SIZE:
+		if wp != 1 { // not minimized
+			a.layout()
+		}
+		return 0
+	case WM_GETMINMAXINFO:
+		mm := (*[10]int32)(unsafe.Pointer(lp))
+		mm[6], mm[7] = int32(a.S(1000)), int32(a.S(640))
+		return 0
+	case WM_ERASEBKGND:
+		var rc RECT
+		pGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+		pFillRect.Call(wp, uintptr(unsafe.Pointer(&rc)), a.brBg)
+		side := rc
+		side.Right = int32(a.S(200))
+		pFillRect.Call(wp, uintptr(unsafe.Pointer(&side)), a.brPanel)
+		return 1
+	case WM_CTLCOLORSTATIC, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORBTN:
+		h := HWND(lp)
+		pSetTextColor.Call(wp, uintptr(a.colorOf(a.roles[h])))
+		if a.edits[h] || msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX {
+			pSetBkColor.Call(wp, uintptr(a.pal.edit))
+			pSetTextColor.Call(wp, uintptr(a.pal.text))
+			return a.brEdit
+		}
+		if a.roles[h] == roleSidebar {
+			pSetBkColor.Call(wp, uintptr(a.pal.panel))
+			return a.brPanel
+		}
+		pSetBkColor.Call(wp, uintptr(a.pal.bg))
+		return a.brBg
+	case WM_DRAWITEM:
+		a.drawButton((*DRAWITEMSTRUCT)(unsafe.Pointer(lp)))
+		return 1
+	case WM_COMMAND:
+		id := uintptr(lowWord(wp))
+		code := highWord(wp)
+		if lp == 0 && code == 0 { // menu
+			a.onMenu(id)
+			return 0
+		}
+		if f := a.handlers[id]; f != nil {
+			f(code)
+		}
+		return 0
+	case WM_NOTIFY:
+		return a.onNotify(lp)
+	case WM_TIMER:
+		a.tick()
+		return 0
+	case trayMsg:
+		switch uint32(lp & 0xFFFF) {
+		case WM_LBUTTONUP, WM_LBUTTONDBLCLK:
+			a.restore()
+		case WM_RBUTTONUP:
+			a.trayMenu()
+		}
+		return 0
+	case WM_CLOSE:
+		if a.cfg.UI.MinimizeToTray && !a.quitting {
+			show(hwnd, false)
+			if !a.trayHintDone {
+				a.trayHintDone = true
+				a.balloon(version.Name, i18n.T("tray.hidden"), false)
+			}
+			return 0
+		}
+		a.exit()
+		return 0
+	case WM_DESTROY:
+		pShellNotifyIconW.Call(NIM_DELETE, uintptr(unsafe.Pointer(&a.tray)))
+		pPostQuitMessage.Call(0)
+		return 0
+	}
+	if a.taskbarMsg != 0 && msg == a.taskbarMsg {
+		a.addTray() // Explorer restarted
+		return 0
+	}
+	r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(msg), wp, lp)
+	return r
+}
+
+func (a *App) onNotify(lp uintptr) uintptr {
+	from := nmFrom(lp)
+	code := nmCode(lp)
+	v := a.lists[from]
+	if v == nil {
+		return 0
+	}
+	switch code {
+	case LVN_GETDISPINFOW:
+		di := (*NMLVDISPINFOW)(unsafe.Pointer(lp))
+		if di.Item.Mask&LVIF_TEXT != 0 && di.Item.PszText != nil && di.Item.CchTextMax > 0 {
+			s := ""
+			if r := int(di.Item.IItem); r >= 0 && r < v.n {
+				s = v.cell(r, int(di.Item.ISubItem))
+			}
+			u := utf16.Encode([]rune(s))
+			buf := unsafe.Slice(di.Item.PszText, di.Item.CchTextMax)
+			n := min(len(u), int(di.Item.CchTextMax)-1)
+			copy(buf, u[:n])
+			buf[n] = 0
+		}
+		return 0
+	case NM_CUSTOMDRAW:
+		cd := (*NMLVCUSTOMDRAW)(unsafe.Pointer(lp))
+		switch cd.DwDrawStage {
+		case CDDS_PREPAINT:
+			return CDRF_NOTIFYITEMDRAW
+		case CDDS_ITEMPREPAINT:
+			if v.color != nil {
+				if r := int(cd.DwItemSpec); r < v.n {
+					if c, ok := v.color(r); ok {
+						cd.ClrText = c
+						return CDRF_NEWFONT
+					}
+				}
+			}
+		}
+		return CDRF_DODEFAULT
+	}
+	return 0
+}
+
+// ---------------------------------------------------------------- tray
+
+func (a *App) addTray() {
+	a.tray = NOTIFYICONDATAW{HWnd: a.hwnd, UID: 1, UFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP, UCallbackMessage: trayMsg, HIcon: a.iconSmall}
+	a.tray.CbSize = uint32(unsafe.Sizeof(a.tray))
+	copy(a.tray.SzTip[:127], utf16.Encode([]rune(version.Name)))
+	pShellNotifyIconW.Call(NIM_ADD, uintptr(unsafe.Pointer(&a.tray)))
+}
+
+func (a *App) setTrayTip(s string) {
+	a.tray.UFlags = NIF_TIP
+	a.tray.SzTip = [128]uint16{}
+	u := utf16.Encode([]rune(s))
+	copy(a.tray.SzTip[:127], u[:min(len(u), 127)])
+	pShellNotifyIconW.Call(NIM_MODIFY, uintptr(unsafe.Pointer(&a.tray)))
+}
+
+func (a *App) balloon(title, text string, warn bool) {
+	n := a.tray
+	n.UFlags = NIF_INFO
+	n.SzInfo = [256]uint16{}
+	n.SzInfoTitle = [64]uint16{}
+	u := utf16.Encode([]rune(text))
+	copy(n.SzInfo[:255], u[:min(len(u), 255)])
+	t := utf16.Encode([]rune(title))
+	copy(n.SzInfoTitle[:63], t[:min(len(t), 63)])
+	n.DwInfoFlags = NIIF_INFO
+	if warn {
+		n.DwInfoFlags = NIIF_WARNING
+	}
+	pShellNotifyIconW.Call(NIM_MODIFY, uintptr(unsafe.Pointer(&n)))
+}
+
+const (
+	menuShow   = 1
+	menuToggle = 2
+	menuExit   = 3
+)
+
+func (a *App) trayMenu() {
+	m, _, _ := pCreatePopupMenu.Call()
+	pAppendMenuW.Call(m, MF_STRING, menuShow, u16p(i18n.T("tray.show")))
+	pAppendMenuW.Call(m, MF_STRING, menuToggle, u16p(i18n.T("tray.toggle")))
+	pAppendMenuW.Call(m, MF_SEPARATOR, 0, 0)
+	pAppendMenuW.Call(m, MF_STRING, menuExit, u16p(i18n.T("tray.exit")))
+	var pt POINT
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	pSetForegroundWindow.Call(a.hwnd)
+	cmd, _, _ := pTrackPopupMenu.Call(m, TPM_RIGHTBUTTON|TPM_RETURNCMD, uintptr(pt.X), uintptr(pt.Y), 0, a.hwnd, 0)
+	pPostMessageW.Call(a.hwnd, WM_NULL, 0, 0)
+	pDestroyMenu.Call(m)
+	a.onMenu(cmd)
+}
+
+func (a *App) onMenu(id uintptr) {
+	switch id {
+	case menuShow:
+		a.restore()
+	case menuToggle:
+		a.toggleProxy()
+	case menuExit:
+		a.exit()
+	}
+}
+
+func (a *App) restore() {
+	pShowWindow.Call(a.hwnd, SW_RESTORE)
+	pShowWindow.Call(a.hwnd, SW_SHOW)
+	pSetForegroundWindow.Call(a.hwnd)
+}
+
+func (a *App) exit() {
+	a.quitting = true
+	a.d.Proxy.Stop()
+	a.d.Mon.SetLogging(monitor.LogOptions{}) // flush/close log file
+	pDestroyWindow.Call(a.hwnd)
+}
+
+// ---------------------------------------------------------------- actions
+
+func (a *App) toggleProxy() {
+	if a.d.Proxy.Running() {
+		a.d.Proxy.Stop()
+	} else if err := a.d.Proxy.Start(a.cfg.Listen); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+	}
+	a.tick()
+}
+
+func (a *App) save() bool {
+	a.cfg.Active().Rules = rules.PruneExpired(a.cfg.Active().Rules, time.Now())
+	if err := a.d.Store.Update(a.cfg); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		a.cfg = a.d.Store.Get()
+		return false
+	}
+	a.applyRuntime()
+	return true
+}
+
+// applyRuntime pushes the saved config into the running backend.
+func (a *App) applyRuntime() {
+	p := a.cfg.Active()
+	a.d.Engine.Set(p.DefaultPolicy, p.Rules)
+	a.d.Proxy.SetSettings(proxy.Settings{Upstream: p.Upstream, BindAdapter: p.BindAdapter, KillSwitch: p.KillSwitch})
+	a.d.Mon.SetLogging(monitor.LogOptions{Enabled: a.cfg.Logging.Enabled, Dir: a.d.LogDir, RetentionDays: a.cfg.Logging.RetentionDays, OmitHosts: a.cfg.Logging.OmitHosts})
+	if a.d.Proxy.Running() && strings.Join(a.listening(), ",") != strings.Join(a.cfg.Listen, ",") {
+		a.d.Proxy.Stop()
+		if err := a.d.Proxy.Start(a.cfg.Listen); err != nil {
+			msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		}
+	}
+}
+
+func (a *App) listening() []string { return a.d.Proxy.Addrs() }
+
+func (a *App) refreshRules() {
+	p := a.cfg.Active()
+	sel := 0
+	if p.DefaultPolicy == rules.Block {
+		sel = 1
+	}
+	send(a.rulesDef, CB_SETCURSEL, uintptr(sel), 0)
+	a.update(a.rulesList, func() int { return len(p.Rules) })
+}
+
+func (a *App) setDefaultPolicy() {
+	p := a.cfg.Active()
+	if comboSel(a.rulesDef) == 1 {
+		p.DefaultPolicy = rules.Block
+	} else {
+		p.DefaultPolicy = rules.Allow
+	}
+	a.save()
+	a.refreshRules()
+}
+
+func (a *App) addRule(r rules.Rule) {
+	r.ID = config.NewID()
+	r.Enabled = true
+	if err := r.Validate(); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		return
+	}
+	p := a.cfg.Active()
+	// New rules go first so they take effect over older, broader ones.
+	p.Rules = append([]rules.Rule{r}, p.Rules...)
+	if a.save() {
+		a.refreshRules()
+		setSel(a.rulesList.h, 0)
+	}
+}
+
+func (a *App) addRuleFromForm() {
+	r := rules.Rule{Action: rules.Block, Host: strings.TrimSpace(getText(a.ruleHost)), Ports: strings.TrimSpace(getText(a.rulePorts)),
+		App: strings.TrimSpace(getText(a.ruleApp)), Note: strings.TrimSpace(getText(a.ruleNoteE))}
+	if comboSel(a.ruleAction) == 1 {
+		r.Action = rules.Allow
+	}
+	if r.Host == "" && r.Ports == "" && r.App == "" {
+		msgBox(a.hwnd, rules.ErrEmpty.Error(), i18n.T("err"), MB_ICONWARNING)
+		return
+	}
+	switch comboSel(a.ruleDur) {
+	case 1:
+		t := time.Now().Add(time.Hour)
+		r.Expires = &t
+	case 2:
+		t := time.Now().Add(24 * time.Hour)
+		r.Expires = &t
+	}
+	a.addRule(r)
+	for _, h := range []HWND{a.ruleHost, a.rulePorts, a.ruleApp, a.ruleNoteE} {
+		setText(h, "")
+	}
+}
+
+func (a *App) selectedRule() int {
+	i := selIndex(a.rulesList.h)
+	if i < 0 || i >= len(a.cfg.Active().Rules) {
+		msgBox(a.hwnd, i18n.T("select.first"), version.Name, MB_ICONINFO)
+		return -1
+	}
+	return i
+}
+
+func (a *App) removeRule() {
+	if i := a.selectedRule(); i >= 0 {
+		p := a.cfg.Active()
+		p.Rules = append(p.Rules[:i], p.Rules[i+1:]...)
+		a.save()
+		a.refreshRules()
+	}
+}
+
+func (a *App) toggleRule() {
+	if i := a.selectedRule(); i >= 0 {
+		p := a.cfg.Active()
+		p.Rules[i].Enabled = !p.Rules[i].Enabled
+		a.save()
+		a.refreshRules()
+	}
+}
+
+func (a *App) moveRule(d int) {
+	i := a.selectedRule()
+	if i < 0 {
+		return
+	}
+	p := a.cfg.Active()
+	j := i + d
+	if j < 0 || j >= len(p.Rules) {
+		return
+	}
+	p.Rules[i], p.Rules[j] = p.Rules[j], p.Rules[i]
+	a.save()
+	a.refreshRules()
+	setSel(a.rulesList.h, j)
+}
+
+func (a *App) ruleFromConn(act rules.Action, byApp bool, dur time.Duration) {
+	i := selIndex(a.connList.h)
+	if i < 0 || i >= len(a.conns) {
+		msgBox(a.hwnd, i18n.T("select.first"), version.Name, MB_ICONINFO)
+		return
+	}
+	c := a.conns[i]
+	r := rules.Rule{Action: act, Host: c.Host, Note: "from connection monitor"}
+	if byApp {
+		if c.App == "" {
+			msgBox(a.hwnd, i18n.T("unknown"), version.Name, MB_ICONINFO)
+			return
+		}
+		r = rules.Rule{Action: act, App: c.App, Note: "from connection monitor"}
+	}
+	if dur > 0 {
+		t := time.Now().Add(dur)
+		r.Expires = &t
+	}
+	a.addRule(r)
+}
+
+func (a *App) importProfile() {
+	path, ok := fileDialog(a.hwnd, false, i18n.T("btn.import"), "")
+	if !ok {
+		return
+	}
+	p, err := config.ImportProfile(path)
+	if err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		return
+	}
+	base := p.Name
+	for n := 2; a.cfg.Profile(p.Name) != nil; n++ {
+		p.Name = fmt.Sprintf("%s (%d)", base, n)
+	}
+	a.cfg.Profiles = append(a.cfg.Profiles, p)
+	a.cfg.ActiveProfile = p.Name
+	a.save()
+	a.loadProxyPage()
+	a.refreshRules()
+}
+
+func (a *App) exportProfile() {
+	p := a.cfg.Active()
+	path, ok := fileDialog(a.hwnd, true, i18n.T("btn.export"), "cluckify-"+safeName(p.Name)+".json")
+	if !ok {
+		return
+	}
+	if err := config.ExportProfile(*p, path); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+	}
+}
+
+func safeName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, s)
+}
+
+// ---------------------------------------------------------------- proxy page
+
+func (a *App) loadProxyPage() {
+	c := a.cfg
+	p := c.Active()
+	var names []string
+	sel := 0
+	for i, pr := range c.Profiles {
+		names = append(names, pr.Name)
+		if pr.Name == c.ActiveProfile {
+			sel = i
+		}
+	}
+	comboSet(a.pxProfile, names, sel)
+	setText(a.pxName, p.Name)
+	ut := 0
+	switch p.Upstream.Type {
+	case "http":
+		ut = 1
+	case "socks5":
+		ut = 2
+	}
+	send(a.pxUpType, CB_SETCURSEL, uintptr(ut), 0)
+	setText(a.pxUpAddr, p.Upstream.Address)
+	setText(a.pxUser, p.Upstream.Username)
+	setText(a.pxPass, p.Upstream.Password)
+
+	ads, _ := netinfo.List()
+	var all []string
+	for _, ad := range ads {
+		if !ad.Loopback {
+			all = append(all, ad.Name)
+		}
+	}
+	withSel := func(list []string, want string) ([]string, int) {
+		out := append([]string{}, list...)
+		idx := -1
+		for i, n := range out {
+			if n == want {
+				idx = i
+			}
+		}
+		if want != "" && idx < 0 {
+			out = append([]string{want}, out...)
+			idx = 0
+		}
+		return out, idx
+	}
+	bind, bi := withSel(all, p.BindAdapter)
+	a.bindNames = append([]string{""}, bind...)
+	comboSet(a.pxBind, append([]string{i18n.T("proxy.anyadapter")}, bind...), bi+1)
+	ks, ki := withSel(all, p.KillSwitch.Adapter)
+	if ki < 0 {
+		// Preselect the first likely-VPN adapter as a convenience.
+		for i, n := range ks {
+			if netinfo.LooksLikeVPN(n) {
+				ki = i
+				break
+			}
+		}
+	}
+	a.ksNames = ks
+	comboSet(a.pxKSAdapter, ks, ki)
+	setChecked(a.pxKS, p.KillSwitch.Enabled)
+
+	setText(a.pxListen, strings.Join(c.Listen, ", "))
+	setChecked(a.pxLAN, c.AllowLAN)
+	setChecked(a.pxLog, c.Logging.Enabled)
+	setText(a.pxRet, fmt.Sprint(c.Logging.RetentionDays))
+	setChecked(a.pxOmit, c.Logging.OmitHosts)
+	setChecked(a.pxNotify, c.UI.Notifications)
+	setChecked(a.pxTray, c.UI.MinimizeToTray)
+	setChecked(a.pxAuto, c.UI.StartProxy)
+	th := 0
+	if c.UI.Theme == "light" {
+		th = 1
+	}
+	send(a.pxTheme, CB_SETCURSEL, uintptr(th), 0)
+	lg := 0
+	switch c.UI.Language {
+	case "en":
+		lg = 1
+	case "da":
+		lg = 2
+	}
+	send(a.pxLang, CB_SETCURSEL, uintptr(lg), 0)
+	a.syncProxyEnable()
+}
+
+func (a *App) syncProxyEnable() {
+	up := comboSel(a.pxUpType) > 0
+	for _, h := range []HWND{a.pxUpAddr, a.pxUser, a.pxPass} {
+		enable(h, up)
+	}
+	enable(a.pxKSAdapter, checked(a.pxKS))
+}
+
+func (a *App) applyProxyPage() {
+	c := a.d.Store.Get()
+	p := c.Active()
+	name := strings.TrimSpace(getText(a.pxName))
+	if name != "" && name != p.Name {
+		if c.Profile(name) != nil {
+			msgBox(a.hwnd, "Profile name already exists", i18n.T("err"), MB_ICONERROR)
+			return
+		}
+		p.Name = name
+		c.ActiveProfile = name
+	}
+	switch comboSel(a.pxUpType) {
+	case 1:
+		p.Upstream.Type = "http"
+	case 2:
+		p.Upstream.Type = "socks5"
+	default:
+		p.Upstream.Type = ""
+	}
+	p.Upstream.Address = strings.TrimSpace(getText(a.pxUpAddr))
+	p.Upstream.Username = getText(a.pxUser)
+	p.Upstream.Password = getText(a.pxPass)
+	if i := comboSel(a.pxBind); i > 0 && i < len(a.bindNames) {
+		p.BindAdapter = a.bindNames[i]
+	} else {
+		p.BindAdapter = ""
+	}
+	p.KillSwitch.Enabled = checked(a.pxKS)
+	if i := comboSel(a.pxKSAdapter); i >= 0 && i < len(a.ksNames) {
+		p.KillSwitch.Adapter = a.ksNames[i]
+	}
+	var ls []string
+	for _, s := range strings.Split(getText(a.pxListen), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			ls = append(ls, s)
+		}
+	}
+	c.Listen = ls
+	c.AllowLAN = checked(a.pxLAN)
+	c.Logging.Enabled = checked(a.pxLog)
+	fmt.Sscan(getText(a.pxRet), &c.Logging.RetentionDays)
+	if c.Logging.RetentionDays <= 0 {
+		c.Logging.RetentionDays = 7
+	}
+	c.Logging.OmitHosts = checked(a.pxOmit)
+	c.UI.Notifications = checked(a.pxNotify)
+	c.UI.MinimizeToTray = checked(a.pxTray)
+	c.UI.StartProxy = checked(a.pxAuto)
+	oldTheme, oldLang := c.UI.Theme, c.UI.Language
+	c.UI.Theme = []string{"dark", "light"}[max(comboSel(a.pxTheme), 0)]
+	c.UI.Language = []string{"", "en", "da"}[max(comboSel(a.pxLang), 0)]
+
+	if err := a.d.Store.Update(c); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		return
+	}
+	a.cfg = a.d.Store.Get()
+	a.applyRuntime()
+	if c.UI.Theme != oldTheme {
+		a.applyTheme()
+	}
+	msg := i18n.T("saved")
+	if c.UI.Language != oldLang {
+		msg += " " + i18n.T("restartlang")
+	}
+	setText(a.pxSaved, msg)
+	a.loadProxyPage()
+}
+
+func (a *App) switchProfile() {
+	i := comboSel(a.pxProfile)
+	if i < 0 || i >= len(a.cfg.Profiles) {
+		return
+	}
+	a.cfg.ActiveProfile = a.cfg.Profiles[i].Name
+	if a.save() {
+		a.loadProxyPage()
+		a.refreshRules()
+		setText(a.pxSaved, i18n.T("saved"))
+	}
+}
+
+func (a *App) newProfile() {
+	cur := *a.cfg.Active()
+	cur.Rules = append([]rules.Rule{}, cur.Rules...)
+	n := len(a.cfg.Profiles) + 1
+	cur.Name = fmt.Sprintf("%s %d", i18n.T("newprofile.name"), n)
+	for a.cfg.Profile(cur.Name) != nil {
+		n++
+		cur.Name = fmt.Sprintf("%s %d", i18n.T("newprofile.name"), n)
+	}
+	a.cfg.Profiles = append(a.cfg.Profiles, cur)
+	a.cfg.ActiveProfile = cur.Name
+	if a.save() {
+		a.loadProxyPage()
+		a.refreshRules()
+	}
+}
+
+func (a *App) deleteProfile() {
+	if len(a.cfg.Profiles) <= 1 {
+		return
+	}
+	if msgBox(a.hwnd, i18n.T("confirm.delprofile")+"\n\n"+a.cfg.ActiveProfile, version.Name, MB_YESNO|MB_ICONWARNING) != IDYES {
+		return
+	}
+	var out []config.Profile
+	for _, p := range a.cfg.Profiles {
+		if p.Name != a.cfg.ActiveProfile {
+			out = append(out, p)
+		}
+	}
+	a.cfg.Profiles = out
+	a.cfg.ActiveProfile = out[0].Name
+	if a.save() {
+		a.loadProxyPage()
+		a.refreshRules()
+	}
+}
+
+// ---------------------------------------------------------------- logs
+
+func (a *App) searchLogs() {
+	if !a.cfg.Logging.Enabled {
+		if _, err := os.Stat(a.d.LogDir); errors.Is(err, os.ErrNotExist) {
+			setText(a.logOut, i18n.T("logs.disabled"))
+			return
+		}
+	}
+	lines := monitor.SearchLogs(a.d.LogDir, strings.TrimSpace(getText(a.logSearch)), 2000)
+	if len(lines) == 0 {
+		setText(a.logOut, "—")
+		return
+	}
+	setText(a.logOut, strings.Join(lines, "\r\n"))
+}
+
+// ---------------------------------------------------------------- periodic
+
+func (a *App) tick() {
+	a.ticks++
+	running := a.d.Proxy.Running()
+	T := i18n.T
+	st := a.d.Mon.Stats()
+	addrs := a.d.Proxy.Addrs()
+
+	if running {
+		setText(a.hdrProxy, "● "+T("status.running"))
+		a.roles[a.hdrProxy] = roleGood
+		setText(a.btnToggle, T("btn.stop"))
+		setText(a.dashStart, T("btn.stop"))
+	} else {
+		setText(a.hdrProxy, "● "+T("status.stopped"))
+		a.roles[a.hdrProxy] = roleBad
+		setText(a.btnToggle, T("btn.start"))
+		setText(a.dashStart, T("btn.start"))
+	}
+	en, tripped := a.d.Proxy.KillSwitchState()
+	switch {
+	case !en:
+		setText(a.hdrKS, T("status.ks.off"))
+		a.roles[a.hdrKS] = roleMuted
+	case tripped:
+		setText(a.hdrKS, T("status.ks.tripped"))
+		a.roles[a.hdrKS] = roleBad
+	default:
+		setText(a.hdrKS, T("status.ks.armed")+" ("+a.d.Proxy.Settings().KillSwitch.Adapter+")")
+		a.roles[a.hdrKS] = roleGood
+	}
+	route := a.routeText()
+	setText(a.hdrRoute, route+"  ·  "+a.cfg.ActiveProfile)
+	for _, h := range []HWND{a.hdrProxy, a.hdrKS, a.btnToggle, a.dashStart} {
+		pInvalidateRect.Call(h, 0, 1)
+	}
+
+	if a.ticks%3 == 1 && (a.page == pgDash || (a.page == pgSys && checked(a.sysAuto))) {
+		a.refreshSys(true)
+	}
+
+	if a.page == pgDash {
+		addr := "—"
+		if len(addrs) > 0 {
+			addr = strings.Join(addrs, ", ") + "   (HTTP · HTTPS · SOCKS5)"
+		}
+		pol := T("rules.allowall")
+		if a.d.Engine.Default() == rules.Block {
+			pol = T("rules.denyall")
+		}
+		var vpns []string
+		ads, _ := netinfo.List()
+		for _, ad := range ads {
+			if ad.LikelyVPN && ad.Up {
+				vpns = append(vpns, ad.Name)
+			}
+		}
+		vpn := "—"
+		if len(vpns) > 0 {
+			vpn = strings.Join(vpns, ", ")
+		}
+		vals := []string{addr, route, pol, fmt.Sprint(st.Active),
+			fmt.Sprintf("%d / %d / %d / %d", st.Total, st.Allowed, st.Blocked, st.Failed),
+			humanBytes(st.Up) + " / " + humanBytes(st.Down), vpn, fmt.Sprint(a.bypassCount), a.lastEvent}
+		for i, v := range vals {
+			setText(a.dashVals[i], v)
+		}
+		if a.bypassCount > 0 {
+			a.roles[a.dashVals[7]] = roleBad
+		} else {
+			a.roles[a.dashVals[7]] = roleGood
+		}
+		pInvalidateRect.Call(a.dashVals[7], 0, 1)
+	}
+	if a.page == pgConn {
+		a.refreshConns()
+	}
+	if a.page == pgRules && a.ticks%5 == 0 {
+		pInvalidateRect.Call(a.rulesList.h, 0, 0) // hit counters
+	}
+	if a.ticks%60 == 0 {
+		before := len(a.cfg.Active().Rules)
+		if len(rules.PruneExpired(a.cfg.Active().Rules, time.Now())) != before {
+			a.save()
+			a.refreshRules()
+		}
+	}
+
+	// Events → notifications.
+	for _, e := range a.d.Mon.DrainEvents() {
+		a.lastEvent = e.Time.Format("15:04:05") + "  " + e.Message
+		switch e.Kind {
+		case monitor.EventKillSwitch:
+			a.balloon(T("notify.ks"), e.Message, true)
+		case monitor.EventBlocked:
+			if a.cfg.UI.Notifications {
+				if time.Since(a.lastNotify) > 5*time.Second {
+					msg := e.Message
+					if a.pendingBlock > 0 {
+						msg += fmt.Sprintf(" (+%d)", a.pendingBlock)
+					}
+					a.balloon(T("notify.blocked"), msg, false)
+					a.lastNotify = time.Now()
+					a.pendingBlock = 0
+				} else {
+					a.pendingBlock++
+				}
+			}
+		}
+	}
+
+	tip := version.Name + " – " + T("status.stopped")
+	if running {
+		tip = fmt.Sprintf("%s – %s\n%d active · %d blocked", version.Name, strings.Join(addrs, ", "), st.Active, st.Blocked)
+	}
+	a.setTrayTip(tip)
+}
+
+func (a *App) routeText() string {
+	s := a.d.Proxy.Settings()
+	r := i18n.T("status.upstream.none")
+	if s.Upstream.Type != "" {
+		r = strings.ToUpper(s.Upstream.Type) + " → " + s.Upstream.Address
+	}
+	if s.BindAdapter != "" {
+		r += "  [" + s.BindAdapter + "]"
+	}
+	return r
+}
+
+func humanBytes(n int64) string {
+	const k = 1024
+	switch {
+	case n < k:
+		return fmt.Sprintf("%d B", n)
+	case n < k*k:
+		return fmt.Sprintf("%.1f KB", float64(n)/k)
+	case n < k*k*k:
+		return fmt.Sprintf("%.1f MB", float64(n)/(k*k))
+	}
+	return fmt.Sprintf("%.2f GB", float64(n)/(k*k*k))
+}
+
+func fmtDur(d time.Duration) string {
+	d = d.Round(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+}
+
+func reportPanic(r any) {
+	buf := make([]byte, 16<<10)
+	n := runtime.Stack(buf, false)
+	msg := fmt.Sprintf("%s %s\npanic: %v\n\n%s", time.Now().Format(time.RFC3339), version.Version, r, buf[:n])
+	dir := config.Dir()
+	os.MkdirAll(dir, 0o700)
+	if f, err := os.OpenFile(dir+string(os.PathSeparator)+"crash.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		f.WriteString(msg + "\n")
+		f.Close()
+	}
+}
+
+var _ = winapi.ProcessName

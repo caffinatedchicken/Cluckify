@@ -1,0 +1,72 @@
+<p align="center"><img src="assets/cluckify.png" width="128" alt="CLUCKIFY logo"></p>
+
+# CLUCKIFY – Privacy & Network Security Suite
+
+A lightweight, free and open-source privacy and network tool for **Windows 10/11 (x64)**.
+One small portable `.exe`, no installer, no drivers, no administrator rights, no telemetry.
+
+> **Status: 0.1.0 – early MVP.** CLUCKIFY protects the applications you point at its proxy.
+> It does **not** (yet) force other programs through it. Read [What it does not do](#what-it-does-not-do).
+
+## Modules
+
+| Module | Status | What it does |
+|---|---|---|
+| **CLUCKPROXY** | ✅ working | Local proxy on `127.0.0.1:3686`: HTTP, HTTPS (CONNECT) and SOCKS5 on one port, IPv4 + IPv6, upstream chaining (HTTP or SOCKS5 with auth), bind to a network adapter, fail-closed. No TLS interception, ever. |
+| **CLUCKBLOCKER** | ✅ proxy-level | Per-application, host, domain (incl. subdomains), IP, CIDR and port rules. Blocklist or allowlist (default-deny) mode. Temporary permissions (1 h / 24 h). Network profiles with import/export. VPN kill switch. |
+| **CLUCKMONITOR** | ✅ working | Live list of proxied connections (app, PID, destination, route, bytes, duration, status), one-click block/allow, plus a read-only **system-wide** view that clearly marks connections that bypass the proxy as *not protected*. Optional on-disk logs with retention and a privacy mode. |
+| **CLUCKBOX** | 🗺️ planned | Application isolation. Research only – see [ROADMAP.md](ROADMAP.md). |
+
+UI: native Win32 (no web framework, no runtime), dark and light theme, system tray, English and Danish.
+
+## Quick start
+
+1. Download `Cluckify.exe` from [Releases](../../releases) (or build it, see below) and run it.
+   Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
+2. The proxy starts on **127.0.0.1:3686**.
+3. Point an application at it, for example:
+   - **Firefox:** Settings → Network Settings → Manual proxy → *SOCKS Host* `127.0.0.1`, Port `3686`, SOCKS v5, and tick *Proxy DNS when using SOCKS v5*.
+   - **Chrome/Edge:** start with `--proxy-server="socks5://127.0.0.1:3686"`.
+   - **Proxifier:** add proxy `127.0.0.1:3686`, type SOCKS5 (or HTTPS).
+   - **curl:** `curl -x socks5h://127.0.0.1:3686 https://example.com`
+4. Watch connections appear under **Connections**; select one and press *Block host*.
+
+Settings live in `%APPDATA%\Cluckify\config.json`. Upstream passwords are encrypted with Windows DPAPI for your user account. Delete the folder to reset everything.
+
+## What it does not do
+
+- It does **not** change Windows Firewall, routing, DNS or proxy settings, and installs **no drivers or services**.
+- Applications that are not configured to use CLUCKPROXY are **not filtered**. The *System monitor* shows them as **"Bypasses proxy – NOT protected"**, and the dashboard counts them.
+- The kill switch protects **proxied** traffic only. It closes and refuses proxy connections when your VPN adapter goes down; it cannot stop other apps from using the normal network.
+- UDP through SOCKS5 (`UDP ASSOCIATE`) is not supported yet.
+- In direct mode, host names are resolved by Windows. Use a SOCKS5/HTTP upstream (e.g. your VPN provider's SOCKS server) for remote DNS. Details in [SECURITY.md](SECURITY.md).
+
+System-wide enforcement through the Windows Filtering Platform is the next big milestone. See [ROADMAP.md](ROADMAP.md).
+
+## Building
+
+Requires Go 1.24+. There are **no third-party Go dependencies** – only the standard library and Windows system DLLs.
+
+```bash
+./build.sh            # → dist/Cluckify.exe (cross-compiles from Linux/macOS too)
+go test ./...         # core tests (proxy, rules, config, monitor) run on any OS
+go run ./cmd/cluckify # on Linux/macOS: headless proxy for development
+```
+
+`build.sh` regenerates the icon/manifest resource with `windres` (mingw-w64) when available; otherwise the committed `rsrc_windows_amd64.syso` is used.
+
+## Documentation
+
+[ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SECURITY.md) · [THREAT_MODEL](THREAT_MODEL.md) · [ROADMAP](ROADMAP.md) · [DEVELOPMENT_STATUS](DEVELOPMENT_STATUS.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) · [docs/RESEARCH.md](docs/RESEARCH.md)
+
+## Principles
+
+Privacy by design · offline-first · no telemetry, analytics, accounts, ads or subscriptions · no silent external connections · no automatic fallback to an unprotected route · least privilege · secure defaults · explicit user control.
+
+## Kort på dansk
+
+CLUCKIFY er et lille, gratis open source-program til Windows. Det samler en lokal proxy (HTTP/HTTPS/SOCKS5 på `127.0.0.1:3686`), firewallregler pr. program, vært og port, en VPN kill switch og en live netværksmonitor i én portabel .exe. Programmet kræver ikke administratorrettigheder og sender intet ud. Kun programmer, du har sat op til at bruge proxyen, bliver beskyttet, og alt andet vises tydeligt som "IKKE beskyttet". Brugerfladen kan vises på dansk under *Proxy og profiler → Sprog*.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). Copyright © 2026 CLUCKIFY contributors.

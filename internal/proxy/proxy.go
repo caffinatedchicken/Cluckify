@@ -1,0 +1,378 @@
+// Package proxy implements CLUCKPROXY: a small local proxy that speaks HTTP,
+// HTTPS (CONNECT) and SOCKS5 on the same port, with optional upstream proxy
+// chaining, adapter binding, a fail-closed kill switch and CLUCKBLOCKER rules.
+//
+// CLUCKPROXY never intercepts TLS and never injects certificates: HTTPS is
+// relayed as an opaque byte stream after CONNECT.
+package proxy
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
+	"github.com/caffinatedchicken/Cluckify/internal/rules"
+)
+
+// Settings are the routing parameters taken from the active profile.
+type Settings struct {
+	Upstream    config.Upstream
+	BindAdapter string
+	KillSwitch  config.KillSwitch
+}
+
+// ProcessLookup identifies the local process that owns a client connection.
+// client is the client's address, server is the proxy's local address.
+type ProcessLookup func(client, server net.Addr) (pid int, app string)
+
+// AdapterCheck reports whether an adapter exists and is usable. Replaceable in tests.
+type AdapterCheck func(name string) (exists, usable bool)
+
+// Errors returned by the dialer.
+var (
+	ErrKillSwitch = errors.New("kill switch active: VPN adapter is down")
+	ErrBind       = errors.New("bound adapter is unavailable")
+)
+
+const (
+	handshakeTimeout = 30 * time.Second
+	dialTimeout      = 15 * time.Second
+	maxConns         = 1024
+)
+
+// Server is a CLUCKPROXY instance.
+type Server struct {
+	Mon     *monitor.Monitor
+	Rules   *rules.Engine
+	Lookup  ProcessLookup
+	Adapter AdapterCheck
+
+	settings atomic.Pointer[Settings]
+	tripped  atomic.Bool
+
+	mu        sync.Mutex
+	listeners []net.Listener
+	wg        sync.WaitGroup
+	stopWatch chan struct{}
+	sem       chan struct{}
+}
+
+// New creates a server. Call Start to begin listening.
+func New(mon *monitor.Monitor, eng *rules.Engine) *Server {
+	s := &Server{Mon: mon, Rules: eng, Adapter: netinfo.Status, sem: make(chan struct{}, maxConns)}
+	s.settings.Store(&Settings{})
+	return s
+}
+
+// SetSettings atomically replaces routing settings. Existing connections keep
+// their route; the kill switch watcher re-evaluates immediately.
+func (s *Server) SetSettings(st Settings) {
+	cp := st
+	s.settings.Store(&cp)
+	s.checkKillSwitch()
+}
+
+// Settings returns the current routing settings.
+func (s *Server) Settings() Settings { return *s.settings.Load() }
+
+// Start listens on all given addresses. On any failure nothing is left listening.
+func (s *Server) Start(addrs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.listeners) > 0 {
+		return errors.New("proxy already running")
+	}
+	var ls []net.Listener
+	for _, a := range addrs {
+		l, err := net.Listen("tcp", strings.TrimSpace(a))
+		if err != nil {
+			for _, x := range ls {
+				x.Close()
+			}
+			return fmt.Errorf("cannot listen on %s: %w", a, err)
+		}
+		ls = append(ls, l)
+	}
+	s.listeners = ls
+	s.stopWatch = make(chan struct{})
+	for _, l := range ls {
+		s.wg.Add(1)
+		go s.serve(l)
+	}
+	go s.watch(s.stopWatch)
+	s.Mon.Event(monitor.EventInfo, "CLUCKPROXY started on "+strings.Join(s.addrsLocked(), ", "))
+	return nil
+}
+
+// Stop closes listeners and all active proxied connections.
+func (s *Server) Stop() {
+	s.mu.Lock()
+	ls := s.listeners
+	s.listeners = nil
+	if s.stopWatch != nil {
+		close(s.stopWatch)
+		s.stopWatch = nil
+	}
+	s.mu.Unlock()
+	if len(ls) == 0 {
+		return
+	}
+	for _, l := range ls {
+		l.Close()
+	}
+	s.wg.Wait()
+	s.Mon.CloseAll("proxy stopped")
+	s.Mon.Event(monitor.EventInfo, "CLUCKPROXY stopped")
+}
+
+// Running reports whether the proxy is listening.
+func (s *Server) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.listeners) > 0
+}
+
+// Addrs returns the actual listening addresses.
+func (s *Server) Addrs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addrsLocked()
+}
+
+func (s *Server) addrsLocked() []string {
+	var out []string
+	for _, l := range s.listeners {
+		out = append(out, l.Addr().String())
+	}
+	return out
+}
+
+// KillSwitchState returns (enabled, tripped).
+func (s *Server) KillSwitchState() (bool, bool) {
+	st := s.settings.Load()
+	return st.KillSwitch.Enabled, s.tripped.Load()
+}
+
+func (s *Server) watch(stop chan struct{}) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.checkKillSwitch()
+		}
+	}
+}
+
+func (s *Server) checkKillSwitch() {
+	st := s.settings.Load()
+	if !st.KillSwitch.Enabled {
+		if s.tripped.Swap(false) {
+			s.Mon.Event(monitor.EventKillSwitch, "Kill switch disabled")
+		}
+		return
+	}
+	_, ok := s.Adapter(st.KillSwitch.Adapter)
+	if !ok {
+		if !s.tripped.Swap(true) {
+			n := s.Mon.CloseAll("kill switch")
+			s.Mon.Event(monitor.EventKillSwitch, fmt.Sprintf("Kill switch TRIPPED: %s is down. %d connection(s) closed, new connections are refused.", st.KillSwitch.Adapter, n))
+		}
+	} else if s.tripped.Swap(false) {
+		s.Mon.Event(monitor.EventKillSwitch, "Kill switch: "+st.KillSwitch.Adapter+" is back up, connections allowed again")
+	}
+}
+
+func (s *Server) serve(l net.Listener) {
+	defer s.wg.Done()
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				continue
+			}
+			return
+		}
+		select {
+		case s.sem <- struct{}{}:
+		default:
+			c.Close() // over capacity: refuse rather than queue unbounded
+			continue
+		}
+		go func() {
+			defer func() { <-s.sem }()
+			s.handle(c)
+		}()
+	}
+}
+
+func (s *Server) handle(c net.Conn) {
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(handshakeTimeout))
+	br := bufio.NewReader(c)
+	first, err := br.Peek(1)
+	if err != nil {
+		return
+	}
+	switch first[0] {
+	case 0x05:
+		s.handleSOCKS5(c, br)
+	case 0x04:
+		// SOCKS4 is not supported (no remote DNS, no IPv6).
+		return
+	default:
+		s.handleHTTP(c, br)
+	}
+}
+
+// begin registers a connection and identifies the client process.
+func (s *Server) begin(c net.Conn, proto, host string, port int) *monitor.Conn {
+	mc := &monitor.Conn{Client: c.RemoteAddr().String(), Protocol: proto, Host: host, Port: port}
+	if s.Lookup != nil {
+		mc.PID, mc.App = s.Lookup(c.RemoteAddr(), c.LocalAddr())
+	}
+	return s.Mon.Begin(mc)
+}
+
+// authorize applies kill switch and rules. Returns a non-empty reason if blocked.
+func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
+	st := s.settings.Load()
+	if st.KillSwitch.Enabled {
+		if _, ok := s.Adapter(st.KillSwitch.Adapter); !ok {
+			return true, "kill switch"
+		}
+	}
+	d := s.Rules.Evaluate(rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App})
+	if d.Action == rules.Block {
+		return true, d.Reason
+	}
+	return false, ""
+}
+
+// Dial connects to host:port according to the current settings. It never
+// falls back to a less protected route: if the upstream or bound adapter is
+// unavailable, the dial fails (fail-closed).
+func (s *Server) Dial(ctx context.Context, host string, port int) (net.Conn, string, error) {
+	st := s.settings.Load()
+	if st.KillSwitch.Enabled {
+		if _, ok := s.Adapter(st.KillSwitch.Adapter); !ok {
+			return nil, "", ErrKillSwitch
+		}
+	}
+	target := net.JoinHostPort(host, strconv.Itoa(port))
+	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
+	route := "direct"
+	if st.BindAdapter != "" {
+		v4, v6, err := netinfo.AdapterIPs(st.BindAdapter)
+		if err != nil || (v4 == nil && v6 == nil) {
+			return nil, "", fmt.Errorf("%w: %s", ErrBind, st.BindAdapter)
+		}
+		hostForFamily := host
+		if st.Upstream.Type == "http" || st.Upstream.Type == "socks5" {
+			hostForFamily, _, _ = net.SplitHostPort(st.Upstream.Address)
+		}
+		ip := net.ParseIP(hostForFamily)
+		local := v4
+		if (ip != nil && ip.To4() == nil) || local == nil {
+			local = v6
+		}
+		if local == nil {
+			return nil, "", fmt.Errorf("%w: no suitable address family on %s", ErrBind, st.BindAdapter)
+		}
+		d.LocalAddr = &net.TCPAddr{IP: local}
+		route = "direct via " + st.BindAdapter
+	}
+	switch st.Upstream.Type {
+	case "http":
+		c, err := d.DialContext(ctx, "tcp", st.Upstream.Address)
+		if err != nil {
+			return nil, "", fmt.Errorf("upstream unreachable: %w", err)
+		}
+		if err := httpConnect(c, target, st.Upstream); err != nil {
+			c.Close()
+			return nil, "", err
+		}
+		return c, "upstream http " + st.Upstream.Address, nil
+	case "socks5":
+		c, err := d.DialContext(ctx, "tcp", st.Upstream.Address)
+		if err != nil {
+			return nil, "", fmt.Errorf("upstream unreachable: %w", err)
+		}
+		if err := socks5Connect(c, host, port, st.Upstream); err != nil {
+			c.Close()
+			return nil, "", err
+		}
+		return c, "upstream socks5 " + st.Upstream.Address, nil
+	}
+	c, err := d.DialContext(ctx, "tcp", target)
+	if err != nil {
+		return nil, "", err
+	}
+	return c, route, nil
+}
+
+// relay connects, then copies bytes both ways until either side closes.
+func (s *Server) relay(mc *monitor.Conn, client net.Conn, clientR io.Reader, server net.Conn) {
+	_ = client.SetDeadline(time.Time{})
+	var once sync.Once
+	closeBoth := func() { once.Do(func() { client.Close(); server.Close() }) }
+	s.Mon.SetCloser(mc, closeBoth)
+	s.Mon.Allowed(mc)
+
+	done := make(chan struct{}, 2)
+	go func() {
+		io.Copy(&countWriter{w: server, n: &mc.Up}, clientR)
+		closeWrite(server)
+		done <- struct{}{}
+	}()
+	go func() {
+		io.Copy(&countWriter{w: client, n: &mc.Down}, server)
+		closeWrite(client)
+		done <- struct{}{}
+	}()
+	<-done
+	// Give the other direction a moment to drain after a half-close.
+	select {
+	case <-done:
+	case <-time.After(2 * time.Minute):
+	}
+	closeBoth()
+	s.Mon.Finish(mc, monitor.StatusClosed, "")
+}
+
+type countWriter struct {
+	w io.Writer
+	n *atomic.Int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n.Add(int64(n))
+	return n, err
+}
+
+func closeWrite(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		cw.CloseWrite()
+		return
+	}
+	c.Close()
+}
+
+func dialCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), dialTimeout+5*time.Second)
+}

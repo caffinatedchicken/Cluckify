@@ -1,0 +1,296 @@
+package proxy
+
+import (
+	"bufio"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/rules"
+)
+
+func startProxy(t *testing.T, def rules.Action, rs []rules.Rule) (*Server, string) {
+	t.Helper()
+	s := New(monitor.New(100), rules.NewEngine(def, rs))
+	s.Lookup = func(client, server net.Addr) (int, string) { return 42, "test.exe" }
+	if err := s.Start([]string{"127.0.0.1:0"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	return s, s.Addrs()[0]
+}
+
+func origin(t *testing.T) (*httptest.Server, string, int) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "hello %s", r.URL.Path)
+	}))
+	t.Cleanup(ts.Close)
+	u, _ := url.Parse(ts.URL)
+	p, _ := strconv.Atoi(u.Port())
+	return ts, u.Hostname(), p
+}
+
+func httpClientVia(proxyAddr string) *http.Client {
+	pu, _ := url.Parse("http://" + proxyAddr)
+	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+}
+
+func TestHTTPProxy(t *testing.T) {
+	s, addr := startProxy(t, rules.Allow, nil)
+	ts, _, _ := origin(t)
+	resp, err := httpClientVia(addr).Get(ts.URL + "/abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "hello /abc" {
+		t.Fatalf("got %q", b)
+	}
+	waitFor(t, func() bool { return s.Mon.Stats().Allowed == 1 && s.Mon.Stats().Active == 0 })
+	l := s.Mon.List()
+	if l[0].App != "test.exe" || l[0].Protocol != "HTTP" || l[0].Down == 0 {
+		t.Fatalf("bad record %+v", l[0])
+	}
+}
+
+func TestHTTPSConnectTunnel(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "secure") }))
+	defer ts.Close()
+	_, addr := startProxy(t, rules.Allow, nil)
+	pu, _ := url.Parse("http://" + addr)
+	tr := ts.Client().Transport.(*http.Transport).Clone()
+	tr.Proxy = http.ProxyURL(pu)
+	c := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+	resp, err := c.Get(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "secure" {
+		t.Fatalf("got %q", b)
+	}
+}
+
+// socksGet performs a raw SOCKS5 CONNECT and an HTTP GET through it.
+func socksGet(proxyAddr, host string, port int, path string) (string, byte, error) {
+	c, err := net.DialTimeout("tcp", proxyAddr, 3*time.Second)
+	if err != nil {
+		return "", 0, err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	c.Write([]byte{5, 1, 0})
+	r := make([]byte, 2)
+	if _, err := io.ReadFull(c, r); err != nil {
+		return "", 0, err
+	}
+	req := []byte{5, 1, 0, 3, byte(len(host))}
+	req = append(req, host...)
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
+	c.Write(req)
+	rep := make([]byte, 10)
+	if _, err := io.ReadFull(c, rep); err != nil {
+		return "", 0, err
+	}
+	if rep[1] != 0 {
+		return "", rep[1], nil
+	}
+	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", path, host)
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		return "", 0, err
+	}
+	b, _ := io.ReadAll(resp.Body)
+	return string(b), 0, nil
+}
+
+func TestSOCKS5WithDomain(t *testing.T) {
+	_, addr := startProxy(t, rules.Allow, nil)
+	_, _, port := origin(t)
+	body, rep, err := socksGet(addr, "localhost", port, "/s")
+	if err != nil || rep != 0 || body != "hello /s" {
+		t.Fatalf("body=%q rep=%d err=%v", body, rep, err)
+	}
+}
+
+func TestRulesBlock(t *testing.T) {
+	s, addr := startProxy(t, rules.Allow, []rules.Rule{{ID: "r1", Enabled: true, Action: rules.Block, Host: "localhost"}})
+	_, _, port := origin(t)
+	_, rep, err := socksGet(addr, "localhost", port, "/")
+	if err != nil || rep != repNotAllowed {
+		t.Fatalf("expected not-allowed, rep=%d err=%v", rep, err)
+	}
+	// HTTP CONNECT is blocked with 403.
+	c, _ := net.Dial("tcp", addr)
+	fmt.Fprintf(c, "CONNECT localhost:%d HTTP/1.1\r\nHost: localhost:%d\r\n\r\n", port, port)
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	c.Close()
+	if err != nil || resp.StatusCode != 403 {
+		t.Fatalf("expected 403, got %v %v", resp, err)
+	}
+	waitFor(t, func() bool { return s.Mon.Stats().Blocked == 2 })
+	ev := s.Mon.DrainEvents()
+	found := false
+	for _, e := range ev {
+		if e.Kind == monitor.EventBlocked {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no blocked event")
+	}
+}
+
+func TestDefaultDeny(t *testing.T) {
+	_, addr := startProxy(t, rules.Block, []rules.Rule{{ID: "ok", Enabled: true, Action: rules.Allow, Host: "127.0.0.1"}})
+	ts, _, port := origin(t)
+	if _, err := httpClientVia(addr).Get(ts.URL); err != nil { // 127.0.0.1 allowed
+		t.Fatal(err)
+	}
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != repNotAllowed {
+		t.Fatalf("localhost should be denied by default, rep=%d", rep)
+	}
+}
+
+func TestUpstreamChainingSOCKSAndHTTP(t *testing.T) {
+	_, _, port := origin(t)
+	for _, typ := range []string{"socks5", "http"} {
+		t.Run(typ, func(t *testing.T) {
+			up, upAddr := startProxy(t, rules.Allow, nil)
+			front, frontAddr := startProxy(t, rules.Allow, nil)
+			front.SetSettings(Settings{Upstream: config.Upstream{Type: typ, Address: upAddr}})
+			body, rep, err := socksGet(frontAddr, "localhost", port, "/chain")
+			if err != nil || rep != 0 || body != "hello /chain" {
+				t.Fatalf("body=%q rep=%d err=%v", body, rep, err)
+			}
+			waitFor(t, func() bool { return up.Mon.Stats().Total >= 1 })
+			// The upstream must have received the hostname, not a resolved IP (remote DNS).
+			if h := up.Mon.List()[0].Host; h != "localhost" {
+				t.Fatalf("upstream saw host %q, want localhost", h)
+			}
+			if r := front.Mon.List()[0].Route; !strings.HasPrefix(r, "upstream "+typ) {
+				t.Fatalf("route %q", r)
+			}
+		})
+	}
+}
+
+func TestUpstreamFailClosed(t *testing.T) {
+	_, _, port := origin(t)
+	front, addr := startProxy(t, rules.Allow, nil)
+	front.SetSettings(Settings{Upstream: config.Upstream{Type: "socks5", Address: "127.0.0.1:1"}})
+	_, rep, err := socksGet(addr, "localhost", port, "/")
+	if err != nil || rep == 0 {
+		t.Fatalf("must fail closed when upstream is down (rep=%d err=%v)", rep, err)
+	}
+}
+
+func TestKillSwitch(t *testing.T) {
+	_, _, port := origin(t)
+	s, addr := startProxy(t, rules.Allow, nil)
+	var up atomic.Bool
+	up.Store(true)
+	s.Adapter = func(string) (bool, bool) { return true, up.Load() }
+	s.SetSettings(Settings{KillSwitch: config.KillSwitch{Enabled: true, Adapter: "wg0"}})
+	if _, rep, err := socksGet(addr, "localhost", port, "/"); err != nil || rep != 0 {
+		t.Fatalf("should work while VPN up: rep=%d err=%v", rep, err)
+	}
+
+	// Hold a tunnel open, then drop the "VPN": the tunnel must be closed.
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			io.Copy(io.Discard, c)
+		}
+	}()
+	lp := ln.Addr().(*net.TCPAddr).Port
+	c, _ := net.Dial("tcp", addr)
+	fmt.Fprintf(c, "CONNECT 127.0.0.1:%d HTTP/1.1\r\nHost: x\r\n\r\n", lp)
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("tunnel: %v %v", resp, err)
+	}
+	up.Store(false)
+	s.checkKillSwitch()
+	c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("tunnel should have been closed by kill switch")
+	}
+	c.Close()
+	if en, tripped := s.KillSwitchState(); !en || !tripped {
+		t.Fatal("kill switch should be tripped")
+	}
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != repNotAllowed {
+		t.Fatalf("new connections must be refused, rep=%d", rep)
+	}
+	up.Store(true)
+	s.checkKillSwitch()
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != 0 {
+		t.Fatalf("should recover, rep=%d", rep)
+	}
+}
+
+func TestBindMissingAdapterFailsClosed(t *testing.T) {
+	_, _, port := origin(t)
+	s, addr := startProxy(t, rules.Allow, nil)
+	s.SetSettings(Settings{BindAdapter: "does-not-exist-123"})
+	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != repNetworkUnreachable {
+		t.Fatalf("expected network unreachable, rep=%d", rep)
+	}
+}
+
+func TestDirectRequestToProxyIsRejected(t *testing.T) {
+	_, addr := startProxy(t, rules.Allow, nil)
+	resp, err := http.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 400 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestStopClosesEverything(t *testing.T) {
+	s := New(monitor.New(10), rules.NewEngine(rules.Allow, nil))
+	if err := s.Start([]string{"127.0.0.1:0", "[::1]:0"}); err != nil {
+		// No IPv6 loopback on this machine: still verify the IPv4 path, and
+		// that the failed multi-listen left nothing behind.
+		if err := s.Start([]string{"127.0.0.1:0", "127.0.0.1:0"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := s.Addrs()
+	s.Stop()
+	for _, x := range a {
+		if c, err := net.DialTimeout("tcp", x, time.Second); err == nil {
+			c.Close()
+			t.Fatalf("%s still listening", x)
+		}
+	}
+}
+
+func waitFor(t *testing.T, f func() bool) {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		if f() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("condition not met")
+}
