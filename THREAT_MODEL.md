@@ -63,6 +63,13 @@
 | T27 | Driver risk (stability, signing, supply chain) | Prefer WFP filters; driver only for transparent routing, using a signed, maintained component (WinDivert) unless an own driver is justified |
 | T28 | Overclaiming exploit protection | CLUCKSHIELD documented as attack-surface reduction only; no zero-day claims; audit wording |
 
+### Research areas (no protection claimed)
+| # | Threat | Status |
+|---|---|---|
+| T33 | Website/traffic fingerprinting from packet sizes and timing | Not protected by CLUCKIFY. Needs a cooperating tunnel endpoint; see docs/TRAFFIC_PRIVACY.md |
+| T34 | VPN protocol fingerprinting by DPI | Not protected; VPN provider's responsibility; CLUCKIFY may only inform |
+| T35 | Harvest-now-decrypt-later on DNS | DoH offers hybrid X25519MLKEM768 (Go default) – negotiation not yet verified; see docs/POST_QUANTUM.md |
+
 ## Explicit non-goals (0.1)
 
 Anonymity against a global adversary, protection against malware already running as the user, protection of traffic from apps that are not configured to use the proxy, and sandboxing (CLUCKBOX) are all out of scope.

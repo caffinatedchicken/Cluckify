@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## Research added after 0.2.5 – CLUCKOBSCURA and CLUCKQUANTUM
+
+- docs/TRAFFIC_PRIVACY.md: what observers see today, RFC 8467/9230/9849, Maybenot/DAITA, ephemeral defences, WFDefProxy, VPN fingerprinting; client-only vs. cooperating endpoint; verification plan and audit levels (verified / simulated / research-stage / unsupported / unknown effectiveness). Two sources could not be read yet (C&S 2022 DNS defence paper; PoPETs 2026 full text).
+- docs/POST_QUANTUM.md: FIPS 203/204/205, RFC 10024; **finding: CLUCKDNS already offers X25519MLKEM768 first** (Go 1.24 default, tested locally), but Go 1.24 cannot report the negotiated group; Require-PQ is feasible by offering only the hybrid group (fail closed). Browser traffic stays outside CLUCKIFY's control.
+
 ## 0.2.5 – LEARNING, LOCKDOWN, notification levels
 
 - **LEARNING (per profile):** connections that no rule or blocklist decided (only the default policy) are listed on the new *Learning* page with program, host, port, count and time. Nothing is approved automatically. Decisions: *Allow 5 min* (expiring rule), *Allow this session* (in-memory rule until CLUCKIFY exits), *Allow always* / *Block always* (profile rule), *Ignore*. Behind Proxifier, rules omit the program (it would only say Proxifier.exe). The list is bounded (1000 entries); self-test connections are never recorded.

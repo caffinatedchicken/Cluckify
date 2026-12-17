@@ -56,6 +56,10 @@
 - Research and prototype: WinDivert (signed, LGPL-3.0) vs. own WFP connect-redirect callout driver; child processes, existing connections, UDP, IPv6, loop exclusion of CLUCKIFY itself
 - "Route this program through endpoint X" from the network task manager – aims to replace Proxifier
 
+## Research tracks (no code yet)
+- **CLUCKOBSCURA** – traffic-analysis protection: [docs/TRAFFIC_PRIVACY.md](docs/TRAFFIC_PRIVACY.md). Padding/cover traffic needs a cooperating tunnel endpoint; only lab-measured results (classifier accuracy against adaptive attackers + overhead) may be claimed.
+- **CLUCKQUANTUM** – post-quantum crypto: [docs/POST_QUANTUM.md](docs/POST_QUANTUM.md). CLUCKDNS already *offers* X25519MLKEM768 (Go 1.24 default); next: audit handshake to *verify* resolver support, and Standard / Prefer / Require-PQ policies for DNS.
+
 ## Long-term
 - **CLUCKCOMPANION** browser extension (Firefox + Chromium MV3): status, auto proxy config, tracking-parameter removal, WebRTC policy, diagnostics
 - Browser policy templates (Firefox `policies.json`, Chromium/Edge policies) generated for the user to apply
