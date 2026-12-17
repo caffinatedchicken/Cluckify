@@ -85,7 +85,7 @@ Consequences:
 |---|---|---|
 | **A** ✅ 0.3.0-alpha.1 – confirmed on Windows 2026-12-17 | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
 | **B** 🧪 0.3.0-alpha.7 – recovery tests **passed on Windows 2026-12-17** (alpha.6); service-link fix verified in alpha.7; ✅ **stage B complete on Windows 2026-12-17** ([checklist](WFP_STAGE_B_TEST.md)) | **Canary only**: rules for a non-existent test executable under Safe and Strict; crash (`taskkill /f`), service stop/restart, reboot; emergency procedures 1–3 verified. BFE restart is not tested (it would also drop ProtonVPN's and Windows Firewall's runtime state). | none for real apps |
-| **C** | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app |
+| **C** 🧪 0.3.0-alpha.8 – implemented, **awaiting Windows verification** ([checklist](WFP_STAGE_C_TEST.md)) | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app (max 4) |
 | **D** | **Strict Lockdown** for that app (persistent + boot-time), Unlock/Restore flows | one app, survives reboot |
 | **E** | **Lock app to proxy** (permit only to CLUCKIFY endpoints) + anti-bypass per app: DNS 53/853, QUIC (UDP 443), IPv6 policy; inbound default-deny per app | selected apps |
 | **F** | CLUCKTREE (best effort) and, last, the opt-in **system-wide kill switch** (always permits VPN client + tunnel + CLUCKIFY) | system-wide only after explicit approval with auto-revert at enable time |
@@ -102,6 +102,14 @@ Consequences:
 - **No direct Safe ↔ Strict switching** (alpha.6): both use the same provider and keys, so a switch would have to drop the current policy before the new one exists. Until a safe transition is designed, the user removes the canary first; the current policy stays untouched by a refused switch. Strict → Strict is an atomic replace.
 - **Open questions for the Windows test:** whether boot-time filters are enumerable while BFE runs, and what BFE does with persistent and boot-time filters when the provider's service is disabled (procedure 2).
 - **Library:** the pinned tailscale/wf has the transaction syscalls but no wrapper; `Session.BeginTransaction/Commit/Abort` was copied unchanged from upstream commit a7e78b7 (same licence), see third_party/README.md.
+
+## 7b. Stage C implementation notes (0.3.0-alpha.8)
+- **Rules:** per program four non-hard block filters (ALE_AUTH_CONNECT and ALE_AUTH_RECV_ACCEPT, v4 and v6), only condition ALE_APP_ID (Windows' own `FwpmGetAppIdFromFileName0` – the file must exist). Deterministic name-based keys per app ID and layer. They live in the service's single dynamic session together with the Safe canary; each add/remove is one transaction.
+- **Choice of program:** the only requests that carry data (a path). Validated: absolute drive path, `.exe`, no `..`, never CLUCKIFY's own programs or folder, never critical Windows programs under the Windows directory; must exist; max 4. Elevated clients only.
+- **Journal:** the blocked programs are recorded (hash extended; stage-B journals keep their hash). A failed journal write rolls the block back. At service start, recorded programs are reported as *lost* (they had unrestricted access since the service ended) and never re-applied; the audit says *not protected* until acknowledged.
+- **Mode rules:** no Strict canary while programs are blocked (its one-transaction replace would drop them) and no program blocks while the Strict canary is active.
+- **Watchdog:** the GUI asks the service every 15 s; if the service is gone while programs were blocked, or it reports a loss, one notification and a persistent dashboard line.
+- **Audit honesty:** rule presence *verified* (enumerated); that traffic is really blocked is *assumed* – CLUCKIFY never starts the program to test it. Real enforcement is measured by the stage C checklist, including with ProtonVPN connected (hard permits could override the block).
 
 ## 8. Test plan per step (on the user's Windows PC with ProtonVPN)
 - Crash: kill the service mid-operation → Safe: rules gone + warning shown; Strict: rules still active.

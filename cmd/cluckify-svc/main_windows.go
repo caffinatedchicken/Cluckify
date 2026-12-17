@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
@@ -82,11 +83,14 @@ func run(args []string) int {
 			sub = strings.ToLower(args[1])
 		}
 		return canaryCmd(sub)
+	case "app":
+		return appCmd(args[1:])
 	}
 	fmt.Printf(`cluckify-svc %s – stage %s (canary test rules only)
-Stage B can add ONE test rule set that blocks only a non-existent test
-executable (%%ProgramFiles%%\CLUCKIFY\canary\cluckify-canary-does-not-exist.exe).
-No real application or system-wide traffic is filtered.
+Stage C: the canary test rules (a non-existent executable) and blocking of up
+to 4 programs you choose, under Safe Recovery only: the blocks end when the
+service stops, and CLUCKIFY then warns that the programs were unblocked.
+Nothing system-wide is filtered.
 
   cluckify-svc install          install to %%ProgramFiles%%\CLUCKIFY and start (admin)
   cluckify-svc uninstall        stop and remove the service and its files (admin)
@@ -95,6 +99,9 @@ No real application or system-wide traffic is filtered.
   cluckify-svc canary strict    apply the canary under Strict Lockdown (admin)
   cluckify-svc canary remove    remove all CLUCKIFY WFP objects (admin)
   cluckify-svc canary status    show the canary state
+  cluckify-svc app block "C:\path\program.exe"     block one program (Safe Recovery, admin)
+  cluckify-svc app unblock "C:\path\program.exe"   lift the block (admin)
+  cluckify-svc app list                             show blocked programs
   cluckify-svc version
 `, version.Version, svcproto.Stage)
 	return 1
@@ -157,11 +164,21 @@ func printCanary(c *svcproto.CanaryStatus) {
 	for _, m := range c.Extra {
 		fmt.Println("  unexpected CLUCKIFY filter:", m)
 	}
+	if len(c.Apps) == 0 {
+		fmt.Println("Blocked programs: none")
+	}
+	for _, a := range c.Apps {
+		state := fmt.Sprintf("%d of %d filters", a.Present, a.Expected)
+		if a.Disabled > 0 {
+			state += fmt.Sprintf(" (%d DISABLED)", a.Disabled)
+		}
+		fmt.Printf("Blocked program:  %s – %s (Safe Recovery, since %s)\n", a.Path, state, a.Applied.Local().Format("15:04:05"))
+	}
 	switch {
 	case !c.ScopeChecked:
 		fmt.Println("Scope check:      not run")
 	case len(c.Scope) == 0:
-		fmt.Println("Scope check:      OK – every CLUCKIFY filter targets only the non-existent canary")
+		fmt.Println("Scope check:      OK – every CLUCKIFY filter targets only the canary or a program you chose")
 	default:
 		fmt.Println("Scope check:      FAILED")
 		for _, p := range c.Scope {
@@ -188,3 +205,50 @@ func report(err error) int {
 }
 
 func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+func appCmd(args []string) int {
+	sub := ""
+	if len(args) > 0 {
+		sub = strings.ToLower(args[0])
+	}
+	switch sub {
+	case "list":
+		return canaryCmd("status")
+	case "block", "unblock":
+	default:
+		fmt.Println(`usage: cluckify-svc app block|unblock "C:\path\program.exe"  |  cluckify-svc app list`)
+		return 1
+	}
+	if len(args) < 2 {
+		fmt.Println("give the full path of the program's .exe file")
+		return 1
+	}
+	path := strings.Join(args[1:], " ") // tolerate an unquoted path with spaces
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if !elevated() {
+		fmt.Println("This needs administrator rights: run it from an elevated prompt.")
+		return 2
+	}
+	op := svcproto.OpAppBlock
+	if sub == "unblock" {
+		op = svcproto.OpAppUnblock
+	}
+	resp, err := svcclient.QueryPath(op, path)
+	if err != nil {
+		fmt.Println("ERROR:", err)
+		return 1
+	}
+	code := 0
+	if !resp.OK {
+		fmt.Println("FAILED:", resp.Error)
+		code = 1
+	} else {
+		fmt.Printf("OK: %sed %s\n", sub, path)
+	}
+	if resp.Status != nil {
+		printCanary(resp.Status.Canary)
+	}
+	return code
+}

@@ -134,8 +134,8 @@ func install() error {
 		return err
 	}
 	fmt.Println("CLUCKIFY service – stage", svcproto.Stage)
-	fmt.Println("Stage B: the service reads the Windows Filtering Platform and can add ONE test rule set that")
-	fmt.Println("only matches a non-existent executable (the canary). It filters no real application.")
+	fmt.Println("Stage C: the service reads the Windows Filtering Platform, runs the canary tests and can block")
+	fmt.Println("up to 4 programs YOU choose (Safe Recovery). Nothing else is filtered.")
 	if err := protectDir(dir, svcproto.InstallDirSDDL); err != nil {
 		return fmt.Errorf("prepare %s: %w", dir, err)
 	}
@@ -179,7 +179,7 @@ func install() error {
 
 	cfg := mgr.Config{
 		DisplayName:  svcproto.ServiceDisplayName,
-		Description:  "CLUCKIFY privacy gateway – stage B: reads Windows Filtering Platform status; test rules only for a non-existent canary executable.",
+		Description:  "CLUCKIFY privacy gateway – stage C: WFP status, canary tests, and blocking of programs you choose (Safe Recovery).",
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,
 		SidType:      windows.SERVICE_SID_TYPE_UNRESTRICTED,

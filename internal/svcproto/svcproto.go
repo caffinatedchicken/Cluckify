@@ -24,7 +24,7 @@ import (
 const Version = 1
 
 // Stage identifies what the service is allowed to do.
-const Stage = "B"
+const Stage = "C"
 
 // Names shared by the service, the recovery tool and the GUI.
 const (
@@ -72,21 +72,32 @@ const (
 	OpCanarySafe   = "canary-safe"   // apply the canary under Safe Recovery
 	OpCanaryStrict = "canary-strict" // apply the canary under Strict Lockdown
 	OpCanaryRemove = "canary-remove" // remove the canary (and acknowledge a Safe loss)
+	// Stage C (elevated clients only): block one chosen program under Safe
+	// Recovery, or lift the block. These are the only requests with a path.
+	OpAppBlock   = "app-block"
+	OpAppUnblock = "app-unblock"
 )
+
+// MaxPathLen bounds the program path in a request.
+const MaxPathLen = 1024
 
 // IsWriteOp reports whether op changes WFP state (requires elevation).
 func IsWriteOp(op string) bool {
 	switch op {
-	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove:
+	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock:
 		return true
 	}
 	return false
 }
 
+// needsPath reports whether op carries a program path.
+func needsPath(op string) bool { return op == OpAppBlock || op == OpAppUnblock }
+
 // Request is one client request (one JSON object per line).
 type Request struct {
-	V  int    `json:"v"`
-	Op string `json:"op"`
+	V    int    `json:"v"`
+	Op   string `json:"op"`
+	Path string `json:"path,omitempty"` // only for app-block / app-unblock
 }
 
 // Response is the service's answer.
@@ -120,15 +131,24 @@ func ParseRequest(b []byte) (Request, error) {
 		return r, fmt.Errorf("%w: protocol version %d", ErrBadRequest, r.V)
 	}
 	switch r.Op {
-	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove:
+	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock:
+		switch {
+		case needsPath(r.Op) && (r.Path == "" || len(r.Path) > MaxPathLen):
+			return r, fmt.Errorf("%w: %s needs a program path (max %d bytes)", ErrBadRequest, r.Op, MaxPathLen)
+		case !needsPath(r.Op) && r.Path != "":
+			return r, fmt.Errorf("%w: %s takes no path", ErrBadRequest, r.Op)
+		}
 		return r, nil
 	}
 	return r, fmt.Errorf("%w: operation %q is not available in stage %s", ErrBadRequest, r.Op, Stage)
 }
 
 // EncodeRequest returns the wire form of a request.
-func EncodeRequest(op string) []byte {
-	b, _ := json.Marshal(Request{V: Version, Op: op})
+func EncodeRequest(op string) []byte { return EncodeRequestPath(op, "") }
+
+// EncodeRequestPath returns the wire form of a request with a program path.
+func EncodeRequestPath(op, path string) []byte {
+	b, _ := json.Marshal(Request{V: Version, Op: op, Path: path})
 	return append(b, '\n')
 }
 
@@ -158,12 +178,13 @@ type CanaryStatus struct {
 	Extra      []string  `json:"extra,omitempty"`   // CLUCKIFY filters the mode does not expect
 	// Scope: problems found by checking every CLUCKIFY filter targets only
 	// the canary. Empty + ScopeChecked = no real traffic can be affected.
-	Scope        []string  `json:"scope,omitempty"`
-	ScopeChecked bool      `json:"scopeChecked"`
-	Lost         string    `json:"lost,omitempty"` // unacknowledged Safe Recovery loss
-	LostAt       time.Time `json:"lostAt,omitempty"`
-	LastEvent    string    `json:"lastEvent,omitempty"`
-	Error        string    `json:"error,omitempty"`
+	Scope        []string    `json:"scope,omitempty"`
+	ScopeChecked bool        `json:"scopeChecked"`
+	Apps         []AppStatus `json:"apps,omitempty"` // stage C program blocks
+	Lost         string      `json:"lost,omitempty"` // unacknowledged Safe Recovery loss
+	LostAt       time.Time   `json:"lostAt,omitempty"`
+	LastEvent    string      `json:"lastEvent,omitempty"`
+	Error        string      `json:"error,omitempty"`
 }
 
 // FirewallState is the Windows Firewall (Defender Firewall) profile state as
@@ -348,4 +369,14 @@ func Summarize(provs []ProviderRec, subs []SublayerRec, filters []FilterRec) *WF
 		s.Providers = append(s.Providers, *p)
 	}
 	return s
+}
+
+// AppStatus is one blocked program as the service sees it.
+type AppStatus struct {
+	Path     string    `json:"path"`
+	AppID    string    `json:"appId"`
+	Applied  time.Time `json:"applied"`
+	Expected int       `json:"expected"`
+	Present  int       `json:"present"`
+	Disabled int       `json:"disabled"`
 }

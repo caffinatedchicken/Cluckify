@@ -227,19 +227,22 @@ func TestCheckTransition(t *testing.T) {
 	cases := []struct {
 		safe   bool
 		owned  int
+		apps   bool
 		target Mode
 		ok     bool
 	}{
-		{false, 0, ModeSafe, true},
-		{false, 0, ModeStrict, true},
-		{false, 6, ModeStrict, true}, // Strict → Strict: atomic replace
-		{true, 3, ModeStrict, false}, // Safe → Strict: refused
-		{true, 3, ModeSafe, false},
-		{false, 6, ModeSafe, false}, // Strict → Safe: refused
-		{false, 0, "bogus", false},
+		{false, 0, false, ModeSafe, true},
+		{false, 0, false, ModeStrict, true},
+		{false, 4, false, ModeStrict, true}, // Strict → Strict: atomic replace
+		{true, 0, false, ModeStrict, false}, // Safe → Strict: refused
+		{true, 0, false, ModeSafe, false},
+		{false, 4, false, ModeSafe, false},  // Strict → Safe: refused
+		{false, 0, true, ModeSafe, true},    // Safe canary next to program blocks: same session
+		{false, 0, true, ModeStrict, false}, // Strict would drop program blocks
+		{false, 0, false, "bogus", false},
 	}
 	for _, c := range cases {
-		err := CheckTransition(c.safe, c.owned, c.target)
+		err := CheckTransition(c.safe, c.owned, c.apps, c.target)
 		if (err == nil) != c.ok {
 			t.Errorf("%+v: %v", c, err)
 		}

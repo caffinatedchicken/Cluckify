@@ -21,3 +21,6 @@ var ErrNotInstalled = errors.New("the CLUCKIFY service exists on Windows only")
 
 func ServiceState() (State, uint32)            { return NotInstalled, 0 }
 func Query(string) (*svcproto.Response, error) { return nil, ErrNotInstalled }
+
+// QueryPath is not available outside Windows.
+func QueryPath(string, string) (*svcproto.Response, error) { return nil, ErrNotInstalled }

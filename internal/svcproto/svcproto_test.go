@@ -8,7 +8,8 @@ import (
 )
 
 func TestParseRequestOnlyKnownOps(t *testing.T) {
-	for _, ok := range []string{`{"v":1,"op":"ping"}`, `{"v":1,"op":"status"}`, `{"v":1,"op":"canary-safe"}`, `{"v":1,"op":"canary-strict"}`, `{"v":1,"op":"canary-remove"}`} {
+	for _, ok := range []string{`{"v":1,"op":"ping"}`, `{"v":1,"op":"status"}`, `{"v":1,"op":"canary-safe"}`, `{"v":1,"op":"canary-strict"}`, `{"v":1,"op":"canary-remove"}`,
+		`{"v":1,"op":"app-block","path":"C:\\Windows\\System32\\curl.exe"}`, `{"v":1,"op":"app-unblock","path":"C:\\x\\a.exe"}`} {
 		if _, err := ParseRequest([]byte(ok)); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
@@ -20,6 +21,9 @@ func TestParseRequestOnlyKnownOps(t *testing.T) {
 		`{"v":1,"op":"unlock"}`,
 		`{"v":1,"op":"canary-safe","path":"C:\\Windows\\explorer.exe"}`, // no caller-chosen paths
 		`{"v":1,"op":"canary"}`,
+		`{"v":1,"op":"app-block"}`,                 // path required
+		`{"v":1,"op":"status","path":"C:\\x.exe"}`, // only app ops carry a path
+		`{"v":1,"op":"app-block","path":"` + strings.Repeat("a", MaxPathLen+1) + `"}`,
 		`{"v":1,"op":"status","rule":{}}`, // unknown field
 		`{"v":1,"op":"status"} {"v":1,"op":"ping"}`,
 		`not json`,
@@ -33,7 +37,7 @@ func TestParseRequestOnlyKnownOps(t *testing.T) {
 	if r, err := ParseRequest(EncodeRequest(OpStatus)); err != nil || r.Op != OpStatus {
 		t.Fatal("round trip")
 	}
-	if IsWriteOp(OpStatus) || IsWriteOp(OpPing) || !IsWriteOp(OpCanarySafe) || !IsWriteOp(OpCanaryStrict) || !IsWriteOp(OpCanaryRemove) {
+	if IsWriteOp(OpStatus) || IsWriteOp(OpPing) || !IsWriteOp(OpCanarySafe) || !IsWriteOp(OpCanaryStrict) || !IsWriteOp(OpCanaryRemove) || !IsWriteOp(OpAppBlock) || !IsWriteOp(OpAppUnblock) {
 		t.Fatal("write-op classification")
 	}
 }

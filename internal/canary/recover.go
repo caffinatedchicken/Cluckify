@@ -156,18 +156,26 @@ func Recover(st Store, w WFP, dryRun bool, now time.Time, actor string) RecoverR
 // provider and object keys, so Safe would have to be removed before Strict is
 // added, and a failure in between would leave neither. Until a safe
 // transition exists, the user removes the canary first.
-func CheckTransition(safeActive bool, ownedObjects int, target Mode) error {
+//
+// strictObjects counts live persistent or boot-time CLUCKIFY filters;
+// appsBlocked reports Safe Recovery program blocks (stage C). Strict cannot be
+// applied while programs are blocked: its one-transaction replace would
+// silently drop those blocks.
+func CheckTransition(safeActive bool, strictObjects int, appsBlocked bool, target Mode) error {
 	switch target {
 	case ModeSafe:
 		if safeActive {
 			return errors.New("the Safe Recovery canary is already active")
 		}
-		if ownedObjects > 0 {
+		if strictObjects > 0 {
 			return errors.New("Strict Lockdown objects exist – switching directly is disabled; remove the canary first (canary remove)")
 		}
 	case ModeStrict:
 		if safeActive {
 			return errors.New("the Safe Recovery canary is active – switching directly to Strict Lockdown is disabled until a safe transition exists; remove it first (canary remove), then apply Strict")
+		}
+		if appsBlocked {
+			return errors.New("programs are blocked under Safe Recovery – Strict Lockdown canary is not available until they are unblocked")
 		}
 		// Strict → Strict is an atomic replace in one transaction.
 	default:

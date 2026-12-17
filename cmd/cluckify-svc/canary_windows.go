@@ -190,21 +190,22 @@ func (c *canaryMgr) apply(mode canary.Mode) error {
 	}
 	live := wfpwrite.Owned(raw)
 	// Only one mode at a time, and never on top of foreign-looking objects.
-	if probs := canary.ScopeProblems(live, appID); len(probs) > 0 {
+	if probs := canary.ScopeProblems(live, canary.AllowedIDs(c.j, appID)...); len(probs) > 0 {
 		return fmt.Errorf("existing CLUCKIFY objects fail the scope check – remove them first: %s", strings.Join(probs, "; "))
 	}
 	// No direct Safe ↔ Strict switching (see canary.CheckTransition): the
 	// current policy is never dropped before the new one is in place.
-	if err := canary.CheckTransition(c.safe != nil, len(live), mode); err != nil {
+	if err := canary.CheckTransition(c.j.Mode == canary.ModeSafe, strictCount(live), len(c.j.Apps) > 0, mode); err != nil {
 		return err
 	}
 	switch mode {
 	case canary.ModeSafe:
-		ss, err := wfpwrite.ApplySafe(appID)
-		if err != nil {
+		if err := c.ensureSafe(); err != nil {
+			return err
+		}
+		if err := c.safe.AddCanary(appID); err != nil {
 			return err // one transaction: nothing was added
 		}
-		c.safe = ss
 	case canary.ModeStrict:
 		// Strict → Strict replaces in one transaction; on failure the old
 		// objects stay.
@@ -247,6 +248,141 @@ func (c *canaryMgr) remove() error {
 	return nil
 }
 
+// strictCount counts live persistent or boot-time CLUCKIFY filters.
+func strictCount(live []canary.Filter) int {
+	n := 0
+	for _, f := range live {
+		if f.Persistent || f.BootTime {
+			n++
+		}
+	}
+	return n
+}
+
+func (c *canaryMgr) ensureSafe() error {
+	if c.safe != nil {
+		return nil
+	}
+	ss, err := wfpwrite.OpenSafe()
+	if err != nil {
+		return err
+	}
+	c.safe = ss
+	return nil
+}
+
+func windowsDir() string {
+	if d := os.Getenv("SystemRoot"); d != "" {
+		return d
+	}
+	return `C:\Windows`
+}
+
+// appBlock blocks one program under Safe Recovery (stage C).
+func (c *canaryMgr) appBlock(path string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	unlock, err := c.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c.reload()
+	if c.err != nil {
+		return fmt.Errorf("journal unusable: %w", c.err)
+	}
+	clean, err := canary.ValidateAppPath(path, c.install, windowsDir())
+	if err != nil {
+		return err
+	}
+	appID, err := wfpwrite.AppIDOf(clean)
+	if err != nil {
+		return err
+	}
+	if c.j.Mode == canary.ModeStrict {
+		return errors.New("the Strict Lockdown canary is active – remove it first (canary remove); program blocks use Safe Recovery only in stage C")
+	}
+	if c.j.HasApp(appID) {
+		return fmt.Errorf("%s is already blocked", clean)
+	}
+	if len(c.j.Apps) >= canary.MaxApps {
+		return fmt.Errorf("stage C allows at most %d blocked programs", canary.MaxApps)
+	}
+	raw, err := wfpread.Read()
+	if err != nil {
+		return err
+	}
+	canaryID, _ := wfpwrite.NTAppID(canary.Path(c.install))
+	if probs := canary.ScopeProblems(wfpwrite.Owned(raw), canary.AllowedIDs(c.j, canaryID)...); len(probs) > 0 {
+		return fmt.Errorf("existing CLUCKIFY objects fail the scope check – remove them first: %s", strings.Join(probs, "; "))
+	}
+	if err := c.ensureSafe(); err != nil {
+		return err
+	}
+	if err := c.safe.AddApp(appID); err != nil {
+		return err // one transaction: nothing was added
+	}
+	c.j.Apps = append(c.j.Apps, canary.AppRule{Path: clean, AppID: appID, Applied: time.Now().UTC()})
+	c.j.LastEvent = "program blocked (Safe Recovery): " + clean
+	if err := c.save(); err != nil {
+		// Never leave a rule the journal does not know about: roll back.
+		c.j.RemoveApp(appID)
+		if rerr := c.safe.RemoveApp(appID); rerr != nil {
+			return fmt.Errorf("journal write failed (%v) and rolling back the block failed too (%v) – status reports it as unexpected; use canary remove", err, rerr)
+		}
+		return fmt.Errorf("journal could not be written (%v) – the block was rolled back, nothing changed", err)
+	}
+	c.log.printf("app: blocked %s (%s)", clean, appID)
+	return nil
+}
+
+// appUnblock lifts the block for one program.
+func (c *canaryMgr) appUnblock(path string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	unlock, err := c.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c.reload()
+	if c.err != nil {
+		return fmt.Errorf("journal unusable: %w", c.err)
+	}
+	var rule *canary.AppRule
+	for i := range c.j.Apps {
+		if strings.EqualFold(c.j.Apps[i].Path, path) {
+			rule = &c.j.Apps[i]
+		}
+	}
+	if rule == nil {
+		if clean, err := canary.ValidateAppPath(path, c.install, windowsDir()); err == nil {
+			for i := range c.j.Apps {
+				if strings.EqualFold(c.j.Apps[i].Path, clean) {
+					rule = &c.j.Apps[i]
+				}
+			}
+		}
+	}
+	if rule == nil {
+		return fmt.Errorf("%s is not blocked by CLUCKIFY", path)
+	}
+	appID, p := rule.AppID, rule.Path
+	if c.safe == nil {
+		return errors.New("no Safe Recovery session – nothing to unblock (restart the service to clear the journal)")
+	}
+	if err := c.safe.RemoveApp(appID); err != nil {
+		return err
+	}
+	c.j.RemoveApp(appID)
+	c.j.LastEvent = "program unblocked: " + p
+	if err := c.save(); err != nil {
+		return fmt.Errorf("unblocked, but the journal could not be written (%v) – the next service start may report the program as lost", err)
+	}
+	c.log.printf("app: unblocked %s", p)
+	return nil
+}
+
 // status describes the canary for the protocol.
 func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 	c.mu.Lock()
@@ -266,13 +402,19 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 		return st
 	}
 	live := wfpwrite.Owned(raw)
-	p := canary.Compare(c.j.Mode, live)
+	p := canary.CompareSpecs(canary.ExpectedFor(c.j), live)
 	st.Expected, st.Present, st.Disabled, st.Missing, st.Extra = p.Expected, p.Present, p.Disabled, p.Missing, p.Extra
 	appID := c.j.AppID
 	if appID == "" {
 		appID, _ = wfpwrite.NTAppID(st.Path)
 	}
-	st.Scope = canary.ScopeProblems(live, appID)
+	st.Scope = canary.ScopeProblems(live, canary.AllowedIDs(c.j, appID)...)
 	st.ScopeChecked = true
+	for _, a := range c.j.Apps {
+		k := canary.AppKeys(a.AppID)
+		ap := canary.CompareSpecs(k[:], live)
+		st.Apps = append(st.Apps, svcproto.AppStatus{Path: a.Path, AppID: a.AppID, Applied: a.Applied,
+			Expected: ap.Expected, Present: ap.Present, Disabled: ap.Disabled})
+	}
 	return st
 }

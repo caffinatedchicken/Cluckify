@@ -1,8 +1,13 @@
-**CLUCKIFY 0.3.0-alpha.7 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.8 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.8 – WFP stage C (test version)
+- **Block a program completely (optional service):** Tjeneste → *Bloker program* → choose an .exe. It can then neither connect out nor accept connections (IPv4/IPv6). Up to 4 programs; never CLUCKIFY itself or critical Windows programs.
+- **Safe Recovery:** if the service stops or crashes, the block ends – CLUCKIFY tells you at once (one notification + dashboard line) and never re-applies it silently.
+- Self-test shows the rules as *verified* and the actual blocking as *assumed* until you have tested it (checklist: docs/WFP_STAGE_C_TEST.md). **Not yet verified on Windows.**
 
 ### What's new in 0.3.0-alpha.7 – stage B fixes from the Windows test
 - **Strict Lockdown can no longer be switched off by changing the service's start type.** The Windows test showed that "disabled" made Windows deactivate the Strict rules at once (and it stuck after a reboot). Strict now ends only with *Kanariefugl: fjern* or the emergency tool, and the service repairs deactivated rules and says so.

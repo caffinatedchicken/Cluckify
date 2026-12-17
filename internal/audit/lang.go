@@ -161,4 +161,10 @@ var da = map[string]string{
 	"WFP canary":   "WFP-kanariefugl",
 	"WFP scope":    "WFP-omfang",
 	"WFP recovery": "WFP-gendannelse",
+	"all CLUCKIFY filters are non-hard blocks for the canary or the %d program(s) you chose – nothing system-wide is filtered": "alle CLUCKIFY-filtre er bløde blokeringer for kanariefuglen eller de %d program(mer), du har valgt – intet filtreres for hele systemet",
+	"WFP program block": "WFP-programblokering",
+	"%s: %d of %d filters missing – the program may have network access":                                                                           "%s: %d af %d filtre mangler – programmet kan have netadgang",
+	"%s: %d filter(s) disabled by Windows":                                                                                                         "%s: %d filter/filtre deaktiveret af Windows",
+	"%s: blocked in and out, IPv4 and IPv6 (%d filters, enumerated; Safe Recovery – ends if the service stops)":                                    "%s: blokeret ind og ud, IPv4 og IPv6 (%d filtre, opregnet; Safe Recovery – ophører, hvis tjenesten stopper)",
+	"%s: that traffic is really stopped is not tested by the self-test (CLUCKIFY never starts the program) – test it, also with the VPN connected": "%s: at trafikken faktisk stoppes, testes ikke af selvtesten (CLUCKIFY starter aldrig programmet) – test det selv, også med VPN forbundet",
 }

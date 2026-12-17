@@ -147,6 +147,7 @@ type App struct {
 	trayTip             string
 	loading             chan struct{}     // closed when blocklists are loaded at start-up
 	errSeen             map[string]string // endpoint ID → error already announced
+	svw                 svcWatch          // service watchdog (stage C program blocks)
 	startAfterLoad      bool              // start/stop pressed while loading (toggles the start-up wish)
 	dashKeys, dashVals  []HWND
 	dashStart, dashCopy HWND
@@ -2044,6 +2045,7 @@ func (a *App) tick() {
 		a.refreshLearn(false)
 	}
 	a.pollService()
+	a.watchService()
 	if a.page == pgProtect && a.ticks%2 == 0 {
 		a.refreshQuarantine()
 		pInvalidateRect.Call(a.pp.hdList.h, 0, 0)
@@ -2193,6 +2195,7 @@ func (a *App) killSwitchNotices() {
 		}
 		a.errSeen[e.ID] = e.Err
 	}
+	lines = append(lines, a.watchLines()...)
 	if len(lines) > 0 {
 		setText(a.dashAlert, "⚠ "+strings.Join(lines, "\n⚠ "))
 		a.setTrayTip(version.Name + " – " + T("ks.tray"))

@@ -391,3 +391,24 @@ func TestCanaryAuditLevels(t *testing.T) {
 		t.Fatal("orphan objects")
 	}
 }
+
+func TestProgramBlockAuditIsHonest(t *testing.T) {
+	c := &svcproto.CanaryStatus{ScopeChecked: true, Apps: []svcproto.AppStatus{{Path: `C:\Windows\System32\curl.exe`, Expected: 4, Present: 4}}}
+	rs := canaryChecks(c, 7)
+	var levels []Level
+	for _, r := range rs {
+		if r.Key == "WFP program block" {
+			levels = append(levels, r.Level)
+		}
+	}
+	// Rule presence is verified; real blocking is only assumed (not tested).
+	if len(levels) != 2 || levels[0] != Verified || levels[1] != Assumed {
+		t.Fatalf("%v", rs)
+	}
+	c.Apps[0].Present = 2
+	for _, r := range canaryChecks(c, 5) {
+		if r.Key == "WFP program block" && r.Level != Failed {
+			t.Fatal("missing filters not failed")
+		}
+	}
+}

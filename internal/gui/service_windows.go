@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
@@ -24,6 +26,8 @@ type servicePage struct {
 	refresh, install, uninstall, rec HWND
 	canary                           HWND // canary state line
 	cSafe, cStrict, cRemove, rRemove HWND
+	aBlock, aUnblock                 HWND
+	apps                             []svcproto.AppStatus
 	busy                             bool
 	done                             chan svcResult
 }
@@ -64,6 +68,35 @@ func (a *App) buildService() {
 	p.cStrict = a.button(T("svc.c.strict"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary strict --pause", "svc.c.strict.confirm") })
 	p.cRemove = a.button(T("svc.c.remove"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary remove --pause", "") })
 	p.rRemove = a.button(T("svc.r.remove"), roleButton, func() { a.svcElevated(svcproto.RecoverExe, "--remove --pause", "svc.r.remove.confirm") })
+	p.aBlock = a.button(T("svc.a.block"), roleButton, a.svcAppBlock)
+	p.aUnblock = a.button(T("svc.a.unblock"), roleButton, a.svcAppUnblock)
+}
+
+// svcAppBlock lets the user pick one program and blocks it (stage C, Safe
+// Recovery) through the elevated command line.
+func (a *App) svcAppBlock() {
+	T := i18n.T
+	path, ok := fileDialogFilter(a.hwnd, false, T("svc.a.pick"), "", "Programs (*.exe)\x00*.exe\x00", "exe")
+	if !ok {
+		return
+	}
+	if msgBox(a.hwnd, fmt.Sprintf(T("svc.a.confirm"), path), version.Name, MB_YESNO|MB_ICONINFO) != IDYES {
+		return
+	}
+	a.svcElevated(svcproto.ServiceExe, `app block "`+path+`" --pause`, "")
+}
+
+func (a *App) svcAppUnblock() {
+	T := i18n.T
+	def := ""
+	if len(a.sv.apps) > 0 {
+		def = a.sv.apps[0].Path
+	}
+	path, ok := fileDialogFilter(a.hwnd, false, T("svc.a.pickun"), def, "Programs (*.exe)\x00*.exe\x00", "exe")
+	if !ok {
+		return
+	}
+	a.svcElevated(svcproto.ServiceExe, `app unblock "`+path+`" --pause`, "")
 }
 
 func (a *App) layoutService(x0, y, cw, ch int) {
@@ -84,7 +117,12 @@ func (a *App) layoutService(x0, y, cw, ch int) {
 		move(b, bx, y+S(272), S(220), S(30))
 		bx += S(228)
 	}
-	ly := y + S(312)
+	bx = x0
+	for _, b := range []HWND{p.aBlock, p.aUnblock} {
+		move(b, bx, y+S(310), S(220), S(30))
+		bx += S(228)
+	}
+	ly := y + S(350)
 	move(p.list.h, x0, ly, cw, max(ch-(ly-y), S(80)))
 }
 
@@ -151,6 +189,10 @@ func (a *App) showService(r svcResult) {
 		}
 		setText(p.detail, strings.Join(parts, " · "))
 		setText(p.canary, canaryText(st.Canary))
+		p.apps = nil
+		if st.Canary != nil {
+			p.apps = st.Canary.Apps
+		}
 	}
 	a.update(p.list, func() int { p.rows = rows; return len(rows) })
 }
@@ -231,6 +273,9 @@ func canaryText(c *svcproto.CanaryStatus) string {
 	if c.Disabled > 0 {
 		parts = append(parts, fmt.Sprintf(T("svc.c.disabled"), c.Disabled))
 	}
+	for _, ap := range c.Apps {
+		parts = append(parts, fmt.Sprintf(T("svc.a.line"), filepath.Base(ap.Path), ap.Present, ap.Expected))
+	}
 	if c.PathExists {
 		parts = append(parts, T("svc.c.exists"))
 	}
@@ -242,7 +287,7 @@ func canaryText(c *svcproto.CanaryStatus) string {
 		parts = append(parts, T("svc.c.scope.bad")+" "+strings.Join(c.Scope, "; "))
 	}
 	if c.Lost != "" {
-		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.c.lost"), c.LostAt.Local().Format("15:04:05")))
+		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.c.lost"), c.LostAt.Local().Format("15:04:05"), c.Lost))
 	}
 	if c.Error != "" {
 		parts = append(parts, T("err")+": "+c.Error)
@@ -250,4 +295,93 @@ func canaryText(c *svcproto.CanaryStatus) string {
 		parts = append(parts, T("svc.c.last")+" "+c.LastEvent)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// --- watchdog ---------------------------------------------------------------
+
+// svcWatch keeps an eye on program blocks while CLUCKIFY runs: if the
+// service disappears while programs are blocked, or the service reports a
+// Safe Recovery loss, the user is told at once (one notice per event) and a
+// line stays on the dashboard. Called from tick; the query runs in the
+// background so the window never waits for it.
+type svcWatch struct {
+	next  time.Time
+	busy  bool
+	done  chan svcResult
+	apps  []string // programs blocked at the last good answer
+	lost  string   // unacknowledged loss reported by the service
+	gone  bool     // service stopped while programs were blocked
+	shown string   // last announced event
+}
+
+func (a *App) watchService() {
+	w := &a.svw
+	if w.done == nil {
+		w.done = make(chan svcResult, 1)
+	}
+	select {
+	case r := <-w.done:
+		w.busy = false
+		a.watchResult(r)
+	default:
+	}
+	if w.busy || time.Now().Before(w.next) {
+		return
+	}
+	w.busy, w.next = true, time.Now().Add(15*time.Second)
+	go func() {
+		st, _ := svcclient.ServiceState()
+		r := svcResult{state: st}
+		if st == svcclient.Running {
+			r.resp, r.err = svcclient.Query(svcproto.OpStatus)
+		}
+		w.done <- r
+	}()
+}
+
+func (a *App) watchResult(r svcResult) {
+	T := i18n.T
+	w := &a.svw
+	switch {
+	case r.state == svcclient.NotInstalled:
+		w.apps, w.lost, w.gone = nil, "", false
+	case r.state != svcclient.Running:
+		if len(w.apps) > 0 {
+			w.gone = true
+		}
+	case r.err == nil && r.resp != nil && r.resp.Status != nil && r.resp.Status.Canary != nil:
+		c := r.resp.Status.Canary
+		w.apps = w.apps[:0]
+		for _, ap := range c.Apps {
+			w.apps = append(w.apps, filepath.Base(ap.Path))
+		}
+		w.lost, w.gone = c.Lost, false
+	}
+	ev := ""
+	switch {
+	case w.gone:
+		ev = "gone:" + strings.Join(w.apps, ",")
+	case w.lost != "":
+		ev = "lost:" + w.lost
+	}
+	if ev != "" && ev != w.shown && a.cfg.UI.Notify() != config.NotifyOff {
+		if w.gone {
+			a.balloon(T("svc.w.gone.title"), fmt.Sprintf(T("svc.w.gone"), strings.Join(w.apps, ", ")), true)
+		} else {
+			a.balloon(T("svc.w.lost.title"), w.lost, true)
+		}
+	}
+	w.shown = ev
+}
+
+// watchLines returns the dashboard lines for the watchdog.
+func (a *App) watchLines() []string {
+	w := &a.svw
+	switch {
+	case w.gone:
+		return []string{fmt.Sprintf(i18n.T("svc.w.gone"), strings.Join(w.apps, ", "))}
+	case w.lost != "":
+		return []string{w.lost}
+	}
+	return nil
 }

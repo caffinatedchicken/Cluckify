@@ -2,6 +2,12 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.8 – WFP stage C (block one program, Safe Recovery)
+- Block up to 4 chosen programs (connect + accept, IPv4 + IPv6) in the service's dynamic session; `cluckify-svc app block|unblock|list`, GUI buttons with a file picker and a confirmation that names the Safe Recovery consequence.
+- Path validation, elevated-only, journal with rollback, start-up loss report, mode rules (no Strict canary next to program blocks), scope check extended to chosen programs, GUI watchdog, audit checks (*verified* rules / *assumed* traffic).
+- Tests: path validation, deterministic keys, scope with apps, journal hash compatibility and tampering, start-up loss report, transition rules, audit honesty.
+- **Not verified on Windows yet.** Checklist: docs/WFP_STAGE_C_TEST.md – key questions: established connections, UDP, loopback/proxy, and ProtonVPN hard permits.
+
 ## 0.3.0-alpha.7 – stage B Windows results + service-link fix
 **Windows test (user, 2026-12-17, alpha.6):** passed – Safe Recovery (2/2 filters, crash → 0 objects + "ended uncleanly … NOT re-applied", clean stop → "service was stopped"), Strict Lockdown (4/4 incl. 2 boot-time filters, enumerable while BFE runs; crash, clean stop and reboot → intact), no real traffic affected (ProtonVPN, Proxifier/Chrome), no direct Safe↔Strict switching, emergency recovery with the service STOPPED (dry run and refusals leave the journal byte-identical by SHA-256; REMOVE → 6 objects removed, exit 0, 393→389 filters, every other provider unchanged; service start afterwards → no re-creation), non-admin writes refused (pipe and journal ACL), uninstall refused while objects exist. App-ID method matched Windows' own form.
 **Finding:** with the provider linked to the service, `sc config … start= disabled` immediately disabled the provider and both persistent filters (boot-time stayed enabled); the flag survived `auto` + reboot; the start check wrongly called it "intact". Replacing the objects (`canary strict`) cleared it.

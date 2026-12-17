@@ -60,6 +60,9 @@
 | T40 | A local non-admin process asks the service to change WFP rules | Write ops need an elevated client token; requests carry no paths/rules; remote clients rejected |
 | T41 | A test rule accidentally affects real traffic | Canary path cannot exist (admin-only folder, checked); scope self-check of every CLUCKIFY filter; audit *failed* on any deviation |
 | T42 | Emergency unlock silently undone at next service start (incl. interrupted recovery, journal write failure, concurrent service write) | Unlock recorded before deletion (journal moved aside if unwritable, nothing removed if neither works); shared admin-only lock; service re-reads the journal; partial results never reported as success |
+| T47 | A program block silently ends (service crash/stop) | Safe Recovery by design for stage C: GUI watchdog notification within ~15 s, persistent dashboard line, start-up report naming the programs, audit *not protected* until acknowledged; never re-applied silently |
+| T48 | Blocking a critical program breaks Windows or CLUCKIFY | Path validation: never CLUCKIFY's programs/folder, never critical Windows programs under the Windows directory; elevated only; max 4 |
+| T49 | VPN hard permits override CLUCKIFY blocks | CLUCKIFY never weakens other policies; measured in the stage C test and reported – not assumed |
 | T46 | Strict Lockdown silently switched off by changing the service's start type (tuning tools) | Verified risk with a service-linked provider → provider has no service name (alpha.7); disabled filters are repaired at service start and reported *not protected* by the audit |
 | T45 | Policy switch leaves a gap (Safe dropped, Strict fails) | Direct Safe ↔ Strict switching refused until a safe transition exists |
 | T43 | Tampered journal makes the service re-create or drop rules | Journal ACL (users read-only) + SHA-256 integrity; on failure no automatic action, error reported |

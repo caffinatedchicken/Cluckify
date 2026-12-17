@@ -134,10 +134,12 @@ func key(g windows.GUID) string { return strings.ToLower(strings.Trim(g.String()
 // ---------------------------------------------------------------- writing
 
 func ruleFor(spec canary.FilterSpec, appID string) *wf.Rule {
-	layer := wf.LayerALEAuthConnectV4
-	if spec.Layer == canary.LayerConnectV6 {
-		layer = wf.LayerALEAuthConnectV6
-	}
+	layer := map[string]wf.LayerID{
+		canary.LayerConnectV4: wf.LayerALEAuthConnectV4,
+		canary.LayerConnectV6: wf.LayerALEAuthConnectV6,
+		canary.LayerRecvV4:    wf.LayerALEAuthRecvAcceptV4,
+		canary.LayerRecvV6:    wf.LayerALEAuthRecvAcceptV6,
+	}[spec.Layer]
 	return &wf.Rule{
 		ID:          wf.RuleID(guid(spec.Key)),
 		Name:        "CLUCKIFY canary (stage B)",
@@ -201,13 +203,16 @@ func inTx(s *wf.Session, f func() error) error {
 	return nil
 }
 
-// SafeSession holds the dynamic session for Safe Recovery. Its objects are
-// deleted by WFP when the session closes – including when the process dies.
-type SafeSession struct{ s *wf.Session }
+// SafeSession is the service's dynamic WFP session for Safe Recovery. The
+// Safe canary and the stage-C program blocks live in it; WFP deletes all of
+// it when the session closes – including when the service process dies.
+type SafeSession struct {
+	s    *wf.Session
+	base bool // provider and sublayer added
+}
 
-// ApplySafe adds provider, sublayer and the two canary filters in a new
-// dynamic session, in one transaction.
-func ApplySafe(appID string) (*SafeSession, error) {
+// OpenSafe opens an empty dynamic session.
+func OpenSafe() (*SafeSession, error) {
 	s, err := wf.New(&wf.Options{
 		Name:        "CLUCKIFY Safe Recovery",
 		Description: "Dynamic session: everything in it disappears when cluckify-svc stops",
@@ -218,28 +223,74 @@ func ApplySafe(appID string) (*SafeSession, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open dynamic WFP session: %w", err)
 	}
-	err = inTx(s, func() error {
-		if err := s.AddProvider(provider(false)); err != nil {
-			return fmt.Errorf("add provider: %w", err)
+	return &SafeSession{s: s}, nil
+}
+
+// change runs f in one transaction, adding provider and sublayer first when
+// they are not there yet. Nothing changes if any step fails.
+func (ss *SafeSession) change(f func() error) error {
+	if ss == nil || ss.s == nil {
+		return errors.New("Safe Recovery session is closed")
+	}
+	added := false
+	err := inTx(ss.s, func() error {
+		if !ss.base {
+			if err := ss.s.AddProvider(provider(false)); err != nil {
+				return fmt.Errorf("add provider: %w", err)
+			}
+			if err := ss.s.AddSublayer(sublayer(false)); err != nil {
+				return fmt.Errorf("add sublayer: %w", err)
+			}
+			added = true
 		}
-		if err := s.AddSublayer(sublayer(false)); err != nil {
-			return fmt.Errorf("add sublayer: %w", err)
-		}
+		return f()
+	})
+	if err == nil && added {
+		ss.base = true
+	}
+	return err
+}
+
+// AddCanary adds the two Safe canary filters.
+func (ss *SafeSession) AddCanary(appID string) error {
+	return ss.change(func() error {
 		for _, sp := range canary.Expected(canary.ModeSafe) {
-			if err := s.AddRule(ruleFor(sp, appID)); err != nil {
+			if err := ss.s.AddRule(ruleFor(sp, appID)); err != nil {
 				return fmt.Errorf("add filter %s: %w", sp.Key, err)
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		s.Close()
-		return nil, err
-	}
-	return &SafeSession{s}, nil
 }
 
-// Close ends the dynamic session, which removes its objects.
+// AddApp blocks one program: connect and accept, IPv4 and IPv6.
+func (ss *SafeSession) AddApp(appID string) error {
+	return ss.change(func() error {
+		for _, sp := range canary.AppKeys(appID) {
+			r := ruleFor(sp, appID)
+			r.Name = "CLUCKIFY program block (stage C)"
+			r.Description = "Blocks the program chosen by the user (Safe Recovery)"
+			if err := ss.s.AddRule(r); err != nil {
+				return fmt.Errorf("add filter %s (%s): %w", sp.Key, sp.Layer, err)
+			}
+		}
+		return nil
+	})
+}
+
+// RemoveApp lifts the block for one program.
+func (ss *SafeSession) RemoveApp(appID string) error {
+	return ss.change(func() error {
+		for _, sp := range canary.AppKeys(appID) {
+			if err := ss.s.DeleteRule(wf.RuleID(guid(sp.Key))); err != nil {
+				return fmt.Errorf("delete filter %s: %w", sp.Key, err)
+			}
+		}
+		return nil
+	})
+}
+
+// Close ends the dynamic session, which removes everything in it.
 func (ss *SafeSession) Close() error {
 	if ss == nil || ss.s == nil {
 		return nil
@@ -247,6 +298,22 @@ func (ss *SafeSession) Close() error {
 	err := ss.s.Close()
 	ss.s = nil
 	return err
+}
+
+// AppIDOf returns Windows' own app ID for an existing program file.
+func AppIDOf(path string) (string, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	if !st.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", path)
+	}
+	id, err := wf.AppID(path)
+	if err != nil {
+		return "", fmt.Errorf("FwpmGetAppIdFromFileName0(%s): %w", path, err)
+	}
+	return strings.ToLower(id), nil
 }
 
 // ApplyStrict replaces CLUCKIFY's objects with the persistent and boot-time

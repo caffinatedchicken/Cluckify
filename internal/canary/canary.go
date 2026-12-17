@@ -46,6 +46,8 @@ const (
 	JournalName    = "wfp-journal.json"
 	LayerConnectV4 = "ALE_AUTH_CONNECT_V4"
 	LayerConnectV6 = "ALE_AUTH_CONNECT_V6"
+	LayerRecvV4    = "ALE_AUTH_RECV_ACCEPT_V4"
+	LayerRecvV6    = "ALE_AUTH_RECV_ACCEPT_V6"
 	FieldAppID     = "ALE_APP_ID"
 )
 
@@ -98,9 +100,14 @@ type Filter struct {
 // ScopeProblems checks that every CLUCKIFY filter is a non-hard block that
 // matches exactly the canary app ID and nothing else. An empty result means
 // no real application or system-wide traffic can be affected.
-func ScopeProblems(fs []Filter, canaryAppID string) []string {
+func ScopeProblems(fs []Filter, allowedAppIDs ...string) []string {
 	var out []string
-	want := strings.ToLower(canaryAppID)
+	allowed := map[string]bool{}
+	for _, id := range allowedAppIDs {
+		if id != "" {
+			allowed[strings.ToLower(id)] = true
+		}
+	}
 	for _, f := range fs {
 		id := f.Key
 		if f.Action != "block" {
@@ -109,16 +116,18 @@ func ScopeProblems(fs []Filter, canaryAppID string) []string {
 		if f.Hard {
 			out = append(out, fmt.Sprintf("filter %s: hard action (never allowed)", id))
 		}
-		if f.Layer != LayerConnectV4 && f.Layer != LayerConnectV6 {
-			out = append(out, fmt.Sprintf("filter %s: layer %s (only ALE connect layers allowed)", id, f.Layer))
+		switch f.Layer {
+		case LayerConnectV4, LayerConnectV6, LayerRecvV4, LayerRecvV6:
+		default:
+			out = append(out, fmt.Sprintf("filter %s: layer %s (only ALE connect/accept layers allowed)", id, f.Layer))
 		}
 		if len(f.Conds) != 1 {
 			out = append(out, fmt.Sprintf("filter %s: %d conditions (exactly one app-ID condition required – without it the filter would be system-wide)", id, len(f.Conds)))
 			continue
 		}
 		c := f.Conds[0]
-		if c.Field != FieldAppID || c.Op != "==" || strings.ToLower(c.Value) != want || want == "" {
-			out = append(out, fmt.Sprintf("filter %s: condition %s %s %q is not the canary", id, c.Field, c.Op, c.Value))
+		if c.Field != FieldAppID || c.Op != "==" || !allowed[strings.ToLower(c.Value)] {
+			out = append(out, fmt.Sprintf("filter %s: condition %s %s %q is not the canary or a chosen program", id, c.Field, c.Op, c.Value))
 		}
 	}
 	return out
@@ -133,13 +142,16 @@ type Presence struct {
 	Disabled int      // expected filters present but disabled by BFE
 }
 
-// Compare returns the presence of mode m's filters among fs.
-func Compare(m Mode, fs []Filter) Presence {
+// Compare returns the presence of mode m's canary filters among fs (app
+// filters count as unexpected; use CompareSpecs with ExpectedFor).
+func Compare(m Mode, fs []Filter) Presence { return CompareSpecs(Expected(m), fs) }
+
+// CompareSpecs returns the presence of the expected filters among fs.
+func CompareSpecs(exp []FilterSpec, fs []Filter) Presence {
 	have := map[string]Filter{}
 	for _, f := range fs {
 		have[f.Key] = f
 	}
-	exp := Expected(m)
 	p := Presence{Expected: len(exp)}
 	want := map[string]bool{}
 	for _, e := range exp {
@@ -174,16 +186,97 @@ type Journal struct {
 	Lost      string    `json:"lost,omitempty"` // unacknowledged Safe-Recovery loss
 	LostAt    time.Time `json:"lostAt,omitempty"`
 	LastEvent string    `json:"lastEvent,omitempty"`
+	// Apps blocked under Safe Recovery (stage C). Never persistent.
+	Apps []AppRule `json:"apps,omitempty"`
+}
+
+// AppRule is one program blocked by CLUCKIFY.
+type AppRule struct {
+	Path    string    `json:"path"`
+	AppID   string    `json:"appId"`
+	Applied time.Time `json:"applied"`
 }
 
 // HashFor returns the integrity hash of a journal's rule set.
-func HashFor(m Mode, appID string) string {
+func HashFor(m Mode, appID string, apps ...AppRule) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n%s\n", m, strings.ToLower(appID))
 	for _, f := range Expected(m) {
 		fmt.Fprintf(h, "%s %s %v %v\n", f.Key, f.Layer, f.Persistent, f.BootTime)
 	}
+	// Apps are appended only when present, so journals written before
+	// stage C keep their hash.
+	for _, a := range apps {
+		fmt.Fprintf(h, "app %s %s\n", strings.ToLower(a.AppID), a.Path)
+	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (j *Journal) hash() string { return HashFor(j.Mode, j.AppID, j.Apps...) }
+
+func (j *Journal) needsHash() bool { return j.Mode != ModeNone || len(j.Apps) > 0 }
+
+// MaxApps bounds how many programs stage C may block at once.
+const MaxApps = 4
+
+// AppKeys returns the four deterministic filter keys for a program
+// (connect and accept, IPv4 and IPv6). Deterministic keys make adding
+// idempotent and removal exact.
+func AppKeys(appID string) [4]FilterSpec {
+	key := func(layer string) string {
+		sum := sha256.Sum256([]byte("cluckify-app|" + strings.ToLower(appID) + "|" + layer))
+		b := sum[:16]
+		b[6] = (b[6] & 0x0f) | 0x50 // name-based (version 5 layout)
+		b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
+		x := hex.EncodeToString(b)
+		return x[0:8] + "-" + x[8:12] + "-" + x[12:16] + "-" + x[16:20] + "-" + x[20:32]
+	}
+	return [4]FilterSpec{
+		{key(LayerConnectV4), LayerConnectV4, false, false},
+		{key(LayerConnectV6), LayerConnectV6, false, false},
+		{key(LayerRecvV4), LayerRecvV4, false, false},
+		{key(LayerRecvV6), LayerRecvV6, false, false},
+	}
+}
+
+// ExpectedFor returns every filter the journal says should be active.
+func ExpectedFor(j *Journal) []FilterSpec {
+	exp := Expected(j.Mode)
+	for _, a := range j.Apps {
+		k := AppKeys(a.AppID)
+		exp = append(exp, k[:]...)
+	}
+	return exp
+}
+
+// AllowedIDs returns the app IDs CLUCKIFY filters may target.
+func AllowedIDs(j *Journal, canaryAppID string) []string {
+	ids := []string{canaryAppID}
+	for _, a := range j.Apps {
+		ids = append(ids, a.AppID)
+	}
+	return ids
+}
+
+// HasApp reports whether appID is in the journal.
+func (j *Journal) HasApp(appID string) bool {
+	for _, a := range j.Apps {
+		if strings.EqualFold(a.AppID, appID) {
+			return true
+		}
+	}
+	return false
+}
+
+// RemoveApp drops appID from the journal; reports whether it was there.
+func (j *Journal) RemoveApp(appID string) bool {
+	for i, a := range j.Apps {
+		if strings.EqualFold(a.AppID, appID) {
+			j.Apps = append(j.Apps[:i], j.Apps[i+1:]...)
+			return true
+		}
+	}
+	return false
 }
 
 // LoadJournal reads the journal; a missing file is an empty journal.
@@ -199,7 +292,7 @@ func LoadJournal(path string) (*Journal, error) {
 	if err := json.Unmarshal(b, &j); err != nil {
 		return nil, fmt.Errorf("journal %s is corrupt: %w", path, err)
 	}
-	if j.Mode != ModeNone && j.Hash != HashFor(j.Mode, j.AppID) {
+	if j.needsHash() && j.Hash != j.hash() {
 		return nil, fmt.Errorf("journal %s failed its integrity check", path)
 	}
 	return &j, nil
@@ -207,8 +300,8 @@ func LoadJournal(path string) (*Journal, error) {
 
 // Save writes the journal atomically (temp file + rename).
 func (j *Journal) Save(path string) error {
-	if j.Mode != ModeNone {
-		j.Hash = HashFor(j.Mode, j.AppID)
+	if j.needsHash() {
+		j.Hash = j.hash()
 	} else {
 		j.Hash = ""
 	}
@@ -235,6 +328,38 @@ const (
 func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 	unclean := j.Running
 	j.Running = true
+	// Program blocks are Safe Recovery only: they died with the previous
+	// service process. Report loudly – the programs had unrestricted network
+	// access from then on – and never re-apply them silently.
+	var appsLost string
+	if len(j.Apps) > 0 {
+		var names []string
+		for _, a := range j.Apps {
+			names = append(names, a.Path)
+		}
+		how := "the service was stopped"
+		if unclean {
+			how = "the service process ended uncleanly (crash or kill)"
+		}
+		appsLost = "program block(s) removed because " + how + " – these programs had unrestricted network access from then on and are NOT blocked again automatically: " + strings.Join(names, ", ")
+		j.Apps = nil
+		j.Lost, j.LostAt, j.LastEvent = appsLost, now, appsLost
+	}
+	act, msg := onStartCanary(j, live, now, unclean)
+	if appsLost != "" {
+		if act == StartNothing || act == StartVerifyOK {
+			act = StartReportLost
+		}
+		if j.Lost != appsLost { // canary lost too: keep both
+			j.Lost = appsLost + "; " + j.Lost
+		}
+		j.LastEvent = j.Lost
+		msg = j.Lost
+	}
+	return act, msg
+}
+
+func onStartCanary(j *Journal, live []Filter, now time.Time, unclean bool) (StartAction, string) {
 	switch j.Mode {
 	case ModeStrict:
 		p := Compare(ModeStrict, live)

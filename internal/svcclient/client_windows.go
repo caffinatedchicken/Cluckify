@@ -91,7 +91,10 @@ func ServiceState() (State, uint32) {
 }
 
 // Query sends one request and returns the verified response.
-func Query(op string) (*svcproto.Response, error) {
+func Query(op string) (*svcproto.Response, error) { return QueryPath(op, "") }
+
+// QueryPath sends a request that carries a program path (stage C app ops).
+func QueryPath(op, path string) (*svcproto.Response, error) {
 	st, pid := ServiceState()
 	switch st {
 	case NotInstalled:
@@ -123,7 +126,7 @@ func Query(op string) (*svcproto.Response, error) {
 		return nil, ErrImposter
 	}
 	var n uint32
-	req := svcproto.EncodeRequest(op)
+	req := svcproto.EncodeRequestPath(op, path)
 	if err := syscall.WriteFile(h, req, &n, nil); err != nil {
 		return nil, fmt.Errorf("write: %w", err)
 	}

@@ -873,8 +873,21 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 		add("WFP scope", Failed, "CLUCKIFY filter outside the canary scope: %s", strings.Join(c.Scope, "; "))
 	case objects == 0:
 		add("WFP scope", Verified, "CLUCKIFY owns no WFP objects (enumerated)")
-	default:
+	case len(c.Apps) == 0:
 		add("WFP scope", Verified, "all CLUCKIFY filters are non-hard blocks for the non-existent canary only – no real application or system-wide traffic is filtered")
+	default:
+		add("WFP scope", Verified, "all CLUCKIFY filters are non-hard blocks for the canary or the %d program(s) you chose – nothing system-wide is filtered", len(c.Apps))
+	}
+	for _, ap := range c.Apps {
+		switch {
+		case ap.Present < ap.Expected:
+			add("WFP program block", Failed, "%s: %d of %d filters missing – the program may have network access", ap.Path, ap.Expected-ap.Present, ap.Expected)
+		case ap.Disabled > 0:
+			add("WFP program block", NotProtected, "%s: %d filter(s) disabled by Windows", ap.Path, ap.Disabled)
+		default:
+			add("WFP program block", Verified, "%s: blocked in and out, IPv4 and IPv6 (%d filters, enumerated; Safe Recovery – ends if the service stops)", ap.Path, ap.Present)
+			add("WFP program block", Assumed, "%s: that traffic is really stopped is not tested by the self-test (CLUCKIFY never starts the program) – test it, also with the VPN connected", ap.Path)
+		}
 	}
 	switch c.Mode {
 	case "safe", "strict":
