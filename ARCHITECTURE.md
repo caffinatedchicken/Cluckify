@@ -15,6 +15,7 @@ UI: **native Win32 through `syscall`** – no Electron/WebView, no Qt, no third-
 
 ```
 cmd/cluckify/          entry points: main_windows.go (GUI) and main_other.go (headless dev mode)
+internal/gateway/      one independent proxy instance per endpoint, reconciled with the config
 internal/proxy/        CLUCKPROXY: listener, protocol sniffing, HTTP/CONNECT, SOCKS5, upstream dialers, kill switch
 internal/rules/        CLUCKBLOCKER rule engine (pure Go, OS-independent)
 internal/monitor/      CLUCKMONITOR registry, statistics, events, JSONL logs with retention

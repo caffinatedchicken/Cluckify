@@ -15,10 +15,10 @@ import (
 	"unsafe"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
-	"github.com/caffinatedchicken/Cluckify/internal/proxy"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"github.com/caffinatedchicken/Cluckify/internal/winapi"
@@ -27,9 +27,8 @@ import (
 // Deps are the backend components the UI drives.
 type Deps struct {
 	Store   *config.Store
-	Proxy   *proxy.Server
+	Gateway *gateway.Gateway
 	Mon     *monitor.Monitor
-	Engine  *rules.Engine
 	LogDir  string
 	LoadErr error
 }
@@ -42,6 +41,7 @@ const (
 
 const (
 	pgDash = iota
+	pgEndpoints
 	pgConn
 	pgSys
 	pgRules
@@ -92,11 +92,12 @@ type colDef struct {
 }
 
 type vlist struct {
-	h     HWND
-	n     int
-	cell  func(r, c int) string
-	color func(r int) (COLORREF, bool)
-	key   func(r int) string
+	h        HWND
+	n        int
+	cell     func(r, c int) string
+	color    func(r int) (COLORREF, bool)
+	key      func(r int) string
+	onSelect func(r int)
 }
 
 // App is the main window and all its state. All methods run on the UI thread.
@@ -156,13 +157,13 @@ type App struct {
 	ruleBtns                                                              []HWND
 
 	// proxy & profiles
-	pxLbls                                                                 []HWND
-	pxProfile, pxName, pxNew, pxDel                                        HWND
-	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter          HWND
-	pxDNS, pxListen, pxLAN, pxLog, pxRet, pxOmit, pxNotify, pxTray, pxAuto HWND
-	pxTheme, pxLang, pxApply, pxSaved                                      HWND
-	pxImport, pxExport                                                     HWND
-	bindNames, ksNames                                                     []string
+	pxLbls                                                        []HWND
+	pxProfile, pxName, pxNew, pxDel                               HWND
+	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter HWND
+	pxDNS, pxLAN, pxLog, pxRet, pxOmit, pxNotify, pxTray, pxAuto  HWND
+	pxTheme, pxLang, pxApply, pxSaved                             HWND
+	pxImport, pxExport                                            HWND
+	bindNames, ksNames                                            []string
 
 	// network
 	netNote, netRefresh HWND
@@ -174,6 +175,11 @@ type App struct {
 
 	// about
 	aboutText, aboutVer, aboutLink, aboutCfg HWND
+
+	ep                                       endpointPage
+	statuses                                 []gateway.Status
+	rulesProfLbl, rulesProf                  HWND
+	pxDup, pxDirect, pxLogModeLbl, pxLogMode HWND
 
 	tray         NOTIFYICONDATAW
 	taskbarMsg   uint32
@@ -266,11 +272,7 @@ func Run(d Deps) error {
 	if d.LoadErr != nil {
 		msgBox(h, d.LoadErr.Error(), version.Name, MB_ICONWARNING)
 	}
-	if a.cfg.UI.StartProxy && !d.Proxy.Running() {
-		if err := d.Proxy.Start(a.cfg.Listen); err != nil {
-			msgBox(h, err.Error(), version.Name, MB_ICONERROR)
-		}
-	}
+	d.Gateway.Apply(a.cfg, a.cfg.UI.StartProxy)
 	a.tick()
 	pSetTimer.Call(h, timerID, 1000, 0)
 
@@ -448,7 +450,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.connections", "nav.system", "nav.rules", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.rules", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -461,7 +463,7 @@ func (a *App) build() {
 	// Dashboard
 	a.building = pgDash
 	a.dashTitle = a.label(T("dash.title"), roleTitle)
-	for _, k := range []string{"dash.address", "dash.route", "dash.policy", "dash.active", "dash.total", "dash.traffic", "dash.vpn", "dash.bypass", "Last event"} {
+	for _, k := range []string{"dash.endpoints", "dash.epstatus", "dash.profiles", "dash.active", "dash.total", "dash.traffic", "dash.vpn", "dash.bypass", "Last event"} {
 		key := T(k)
 		if k == "Last event" {
 			key = map[string]string{"da": "Seneste hændelse", "en": "Last event"}[i18n.Lang()]
@@ -472,17 +474,21 @@ func (a *App) build() {
 	a.dashNote = a.label(T("dash.honesty"), roleMuted)
 	a.dashStart = a.button(T("btn.start"), rolePrimary, a.toggleProxy)
 	a.dashCopy = a.button(T("btn.copy"), roleButton, func() {
-		if addrs := a.d.Proxy.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, addrs[0]) {
+		if addrs := a.d.Gateway.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, strings.Join(addrs, ", ")) {
 			a.balloon(T("copied"), addrs[0], false)
 		}
 	})
+
+	// Endpoints
+	a.building = pgEndpoints
+	a.buildEndpoints()
 
 	// Connections
 	a.building = pgConn
 	a.connSearchLbl = a.label(T("conn.search"), roleMuted)
 	a.connSearch = a.editCB("", 0, func() { a.refreshConns() })
 	a.connFilter = a.combo([]string{T("conn.filter.all"), T("conn.filter.active"), T("conn.filter.blocked"), T("conn.filter.failed")}, 0, func() { a.refreshConns() })
-	a.connList = a.list([]colDef{{"col.time", 70}, {"col.app", 130}, {"col.pid", 55}, {"col.proto", 70}, {"col.dest", 210}, {"col.port", 50},
+	a.connList = a.list([]colDef{{"col.time", 70}, {"col.app", 130}, {"col.endpoint", 110}, {"col.pid", 55}, {"col.proto", 70}, {"col.dest", 210}, {"col.port", 50},
 		{"col.route", 120}, {"col.status", 75}, {"col.up", 70}, {"col.down", 75}, {"col.duration", 65}, {"col.reason", 220}},
 		a.connCell, a.connColor, func(r int) string {
 			if r < len(a.conns) {
@@ -517,6 +523,8 @@ func (a *App) build() {
 	// Rules
 	a.building = pgRules
 	a.rulesNote = a.label(T("rules.note"), roleMuted)
+	a.rulesProfLbl = a.label(T("rules.profile"), roleText)
+	a.rulesProf = a.combo(nil, -1, a.selectRulesProfile)
 	a.rulesDefLbl = a.label(T("rules.default"), roleText)
 	a.rulesDef = a.combo([]string{T("rules.allowall"), T("rules.denyall")}, 0, a.setDefaultPolicy)
 	a.rulesList = a.list([]colDef{{"col.on", 40}, {"col.action", 70}, {"col.host", 220}, {"col.ports", 90}, {"col.app", 140}, {"col.expires", 120}, {"col.hits", 55}, {"col.note", 200}},
@@ -554,6 +562,7 @@ func (a *App) build() {
 	setText(a.pxLbls[len(a.pxLbls)-1], map[string]string{"da": "Navn:", "en": "Name:"}[i18n.Lang()])
 	a.pxName = a.edit("", 0)
 	a.pxNew = a.button(T("btn.newprofile"), roleButton, a.newProfile)
+	a.pxDup = a.button(T("btn.dupprofile"), roleButton, a.duplicateProfile)
 	a.pxDel = a.button(T("btn.delprofile"), roleDanger, a.deleteProfile)
 	lbl("proxy.upstream")
 	a.pxUpType = a.combo([]string{T("proxy.uptype.none"), "HTTP", "SOCKS5"}, 0, a.syncProxyEnable)
@@ -567,9 +576,10 @@ func (a *App) build() {
 	a.pxBind = a.combo(nil, 0, nil)
 	a.pxKS = a.check(T("proxy.ks"), a.syncProxyEnable)
 	a.pxKSAdapter = a.combo(nil, 0, nil)
+	a.pxDirect = a.check(T("proxy.direct"), nil)
+	a.pxLogModeLbl = a.label(T("proxy.logmode"), roleMuted)
+	a.pxLogMode = a.combo([]string{T("log.all"), T("log.blocked"), T("log.off")}, 0, nil)
 	a.pxDNS = a.label(T("proxy.dnsnote"), roleMuted)
-	lbl("proxy.listen")
-	a.pxListen = a.edit("", 0)
 	a.pxLAN = a.check(T("proxy.allowlan"), nil)
 	a.pxLog = a.check(T("proxy.logging"), nil)
 	lbl("proxy.retention")
@@ -692,8 +702,10 @@ func (a *App) layout() {
 		move(a.sysList.h, x0, y+S(82), cw, ch-S(82))
 	case pgRules:
 		move(a.rulesNote, x0, y, cw, S(40))
-		move(a.rulesDefLbl, x0, y+S(48), S(140), rowH)
-		move(a.rulesDef, x0+S(145), y+S(44), S(260), S(300))
+		move(a.rulesProfLbl, x0, y+S(48), S(140), rowH)
+		move(a.rulesProf, x0+S(145), y+S(44), S(260), S(300))
+		move(a.rulesDefLbl, x0+S(420), y+S(48), S(140), rowH)
+		move(a.rulesDef, x0+S(565), y+S(44), S(260), S(300))
 		formH := S(130)
 		lh := ch - S(82) - formH
 		move(a.rulesList.h, x0, y+S(82), cw, lh)
@@ -731,8 +743,9 @@ func (a *App) layout() {
 		}
 		row(0, a.pxProfile, colW, true)
 		row(1, a.pxName, colW, false)
-		move(a.pxNew, fx2, yy, S(145), S(30))
-		move(a.pxDel, fx2+S(155), yy, S(145), S(30))
+		move(a.pxNew, fx2, yy, S(96), S(30))
+		move(a.pxDup, fx2+S(102), yy, S(96), S(30))
+		move(a.pxDel, fx2+S(204), yy, S(96), S(30))
 		yy += S(44)
 		row(2, a.pxUpType, colW, true)
 		row(3, a.pxUpAddr, colW, false)
@@ -742,20 +755,23 @@ func (a *App) layout() {
 		move(a.pxKS, lx, yy, S(490), rowH)
 		yy += S(30)
 		move(a.pxKSAdapter, fx2, yy, colW, S(260))
-		yy += S(40)
+		yy += S(36)
+		move(a.pxDirect, lx, yy, S(490), rowH)
+		yy += S(32)
+		move(a.pxLogModeLbl, lx, yy+S(4), S(185), rowH)
+		move(a.pxLogMode, fx2, yy, colW, S(200))
+		yy += S(38)
 		move(a.pxDNS, lx, yy, S(490), S(64))
 
 		yy = y
 		rlx, rfx := rx, rx+S(200)
 		rw := max(cw-(rfx-x0), S(200))
-		move(a.pxLbls[7], rlx, yy+S(4), S(195), rowH)
-		move(a.pxListen, rfx, yy, rw, rowH)
-		yy += S(34)
+		_ = rw
 		for _, c := range []HWND{a.pxLAN, a.pxLog} {
 			move(c, rlx, yy, cw-(rlx-x0), rowH)
 			yy += S(30)
 		}
-		move(a.pxLbls[8], rlx, yy+S(4), S(195), rowH)
+		move(a.pxLbls[7], rlx, yy+S(4), S(195), rowH)
 		move(a.pxRet, rfx, yy, S(80), rowH)
 		yy += S(34)
 		for _, c := range []HWND{a.pxOmit, a.pxNotify, a.pxTray, a.pxAuto} {
@@ -763,10 +779,10 @@ func (a *App) layout() {
 			yy += S(30)
 		}
 		yy += S(6)
-		move(a.pxLbls[9], rlx, yy+S(4), S(195), rowH)
+		move(a.pxLbls[8], rlx, yy+S(4), S(195), rowH)
 		move(a.pxTheme, rfx, yy, S(200), S(200))
 		yy += S(34)
-		move(a.pxLbls[10], rlx, yy+S(4), S(195), rowH)
+		move(a.pxLbls[9], rlx, yy+S(4), S(195), rowH)
 		move(a.pxLang, rfx, yy, S(200), S(200))
 		yy += S(50)
 		move(a.pxApply, rlx, yy, S(180), S(38))
@@ -774,6 +790,8 @@ func (a *App) layout() {
 		yy += S(50)
 		move(a.pxImport, rlx, yy, S(180), S(32))
 		move(a.pxExport, rlx+S(190), yy, S(180), S(32))
+	case pgEndpoints:
+		a.layoutEndpoints(x0, y, cw, ch)
 	case pgNet:
 		move(a.netNote, x0, y, cw-S(140), S(40))
 		move(a.netRefresh, x0+cw-S(120), y, S(120), S(30))
@@ -821,6 +839,8 @@ func (a *App) showPage(p int) {
 		a.loadProxyPage()
 	case pgRules:
 		a.refreshRules()
+	case pgEndpoints:
+		a.refreshEndpoints(true)
 	case pgConn:
 		a.refreshConns()
 	}
@@ -916,7 +936,7 @@ func (a *App) drawButton(di *DRAWITEMSTRUCT) {
 	case rolePrimary:
 		bg, fg = a.pal.accent, rgb(0x1a, 0x1a, 0x1a)
 		if di.HwndItem == a.btnToggle || di.HwndItem == a.dashStart {
-			if a.d.Proxy.Running() {
+			if a.d.Gateway.Wanted() {
 				bg, fg = a.pal.button, a.pal.text
 			}
 		}
@@ -1100,6 +1120,11 @@ func (a *App) onNotify(lp uintptr) uintptr {
 			}
 		}
 		return CDRF_DODEFAULT
+	case LVN_ITEMCHANGED:
+		nl := (*NMLISTVIEW)(unsafe.Pointer(lp))
+		if v.onSelect != nil && nl.UNewState&LVIS_SELECTED != 0 && nl.UOldState&LVIS_SELECTED == 0 {
+			v.onSelect(int(nl.IItem))
+		}
 	}
 	return 0
 }
@@ -1177,7 +1202,7 @@ func (a *App) restore() {
 
 func (a *App) exit() {
 	a.quitting = true
-	a.d.Proxy.Stop()
+	a.d.Gateway.StopAll()
 	a.d.Mon.SetLogging(monitor.LogOptions{}) // flush/close log file
 	pDestroyWindow.Call(a.hwnd)
 }
@@ -1185,10 +1210,19 @@ func (a *App) exit() {
 // ---------------------------------------------------------------- actions
 
 func (a *App) toggleProxy() {
-	if a.d.Proxy.Running() {
-		a.d.Proxy.Stop()
-	} else if err := a.d.Proxy.Start(a.cfg.Listen); err != nil {
-		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+	if a.d.Gateway.Wanted() {
+		a.d.Gateway.StopAll()
+	} else {
+		a.d.Gateway.Apply(a.cfg, true)
+		var errs []string
+		for _, st := range a.d.Gateway.Statuses() {
+			if st.Err != "" {
+				errs = append(errs, st.Name+": "+st.Err)
+			}
+		}
+		if len(errs) > 0 {
+			msgBox(a.hwnd, strings.Join(errs, "\n"), i18n.T("err"), MB_ICONWARNING)
+		}
 	}
 	a.tick()
 }
@@ -1204,24 +1238,24 @@ func (a *App) save() bool {
 	return true
 }
 
-// applyRuntime pushes the saved config into the running backend.
+// applyRuntime pushes the saved config into the running backend. Endpoints
+// keep their running/stopped state; changed ones are restarted individually.
 func (a *App) applyRuntime() {
-	p := a.cfg.Active()
-	a.d.Engine.Set(p.DefaultPolicy, p.Rules)
-	a.d.Proxy.SetSettings(proxy.Settings{Upstream: p.Upstream, BindAdapter: p.BindAdapter, KillSwitch: p.KillSwitch})
+	a.d.Gateway.Apply(a.cfg, a.d.Gateway.Wanted())
 	a.d.Mon.SetLogging(monitor.LogOptions{Enabled: a.cfg.Logging.Enabled, Dir: a.d.LogDir, RetentionDays: a.cfg.Logging.RetentionDays, OmitHosts: a.cfg.Logging.OmitHosts})
-	if a.d.Proxy.Running() && strings.Join(a.listening(), ",") != strings.Join(a.cfg.Listen, ",") {
-		a.d.Proxy.Stop()
-		if err := a.d.Proxy.Start(a.cfg.Listen); err != nil {
-			msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
-		}
-	}
 }
-
-func (a *App) listening() []string { return a.d.Proxy.Addrs() }
 
 func (a *App) refreshRules() {
 	p := a.cfg.Active()
+	var names []string
+	psel := 0
+	for i, pr := range a.cfg.Profiles {
+		names = append(names, pr.Name)
+		if pr.Name == p.Name {
+			psel = i
+		}
+	}
+	comboSet(a.rulesProf, names, psel)
 	sel := 0
 	if p.DefaultPolicy == rules.Block {
 		sel = 1
@@ -1241,12 +1275,19 @@ func (a *App) setDefaultPolicy() {
 	a.refreshRules()
 }
 
-func (a *App) addRule(r rules.Rule) {
+func (a *App) addRule(r rules.Rule) { a.addRuleTo(a.cfg.ActiveProfile, r) }
+
+// addRuleTo adds a rule to a specific profile (e.g. the profile of the
+// endpoint a connection arrived on) and selects that profile for editing.
+func (a *App) addRuleTo(profile string, r rules.Rule) {
 	r.ID = config.NewID()
 	r.Enabled = true
 	if err := r.Validate(); err != nil {
 		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
 		return
+	}
+	if a.cfg.Profile(profile) != nil {
+		a.cfg.ActiveProfile = profile
 	}
 	p := a.cfg.Active()
 	// New rules go first so they take effect over older, broader ones.
@@ -1343,7 +1384,8 @@ func (a *App) ruleFromConn(act rules.Action, byApp bool, dur time.Duration) {
 		t := time.Now().Add(dur)
 		r.Expires = &t
 	}
-	a.addRule(r)
+	a.addRuleTo(c.Profile, r)
+	a.balloon(i18n.T("rule.added"), fmt.Sprintf(i18n.T("rule.addedto"), c.Profile), false)
 }
 
 func (a *App) importProfile() {
@@ -1385,6 +1427,16 @@ func safeName(s string) string {
 		}
 		return '-'
 	}, s)
+}
+
+func (a *App) selectRulesProfile() {
+	i := comboSel(a.rulesProf)
+	if i < 0 || i >= len(a.cfg.Profiles) {
+		return
+	}
+	a.cfg.ActiveProfile = a.cfg.Profiles[i].Name
+	a.save()
+	a.refreshRules()
 }
 
 // ---------------------------------------------------------------- proxy page
@@ -1451,8 +1503,15 @@ func (a *App) loadProxyPage() {
 	a.ksNames = ks
 	comboSet(a.pxKSAdapter, ks, ki)
 	setChecked(a.pxKS, p.KillSwitch.Enabled)
-
-	setText(a.pxListen, strings.Join(c.Listen, ", "))
+	setChecked(a.pxDirect, !p.DenyDirect)
+	lm := 0
+	switch p.LogMode {
+	case "blocked":
+		lm = 1
+	case "off":
+		lm = 2
+	}
+	send(a.pxLogMode, CB_SETCURSEL, uintptr(lm), 0)
 	setChecked(a.pxLAN, c.AllowLAN)
 	setChecked(a.pxLog, c.Logging.Enabled)
 	setText(a.pxRet, fmt.Sprint(c.Logging.RetentionDays))
@@ -1487,14 +1546,12 @@ func (a *App) syncProxyEnable() {
 func (a *App) applyProxyPage() {
 	c := a.d.Store.Get()
 	p := c.Active()
-	name := strings.TrimSpace(getText(a.pxName))
-	if name != "" && name != p.Name {
-		if c.Profile(name) != nil {
-			msgBox(a.hwnd, "Profile name already exists", i18n.T("err"), MB_ICONERROR)
+	if name := strings.TrimSpace(getText(a.pxName)); name != p.Name {
+		if err := c.RenameProfile(p.Name, name); err != nil {
+			msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
 			return
 		}
-		p.Name = name
-		c.ActiveProfile = name
+		p = c.Active()
 	}
 	switch comboSel(a.pxUpType) {
 	case 1:
@@ -1516,13 +1573,8 @@ func (a *App) applyProxyPage() {
 	if i := comboSel(a.pxKSAdapter); i >= 0 && i < len(a.ksNames) {
 		p.KillSwitch.Adapter = a.ksNames[i]
 	}
-	var ls []string
-	for _, s := range strings.Split(getText(a.pxListen), ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			ls = append(ls, s)
-		}
-	}
-	c.Listen = ls
+	p.DenyDirect = !checked(a.pxDirect)
+	p.LogMode = []string{"", "blocked", "off"}[max(comboSel(a.pxLogMode), 0)]
 	c.AllowLAN = checked(a.pxLAN)
 	c.Logging.Enabled = checked(a.pxLog)
 	fmt.Sscan(getText(a.pxRet), &c.Logging.RetentionDays)
@@ -1568,16 +1620,27 @@ func (a *App) switchProfile() {
 }
 
 func (a *App) newProfile() {
-	cur := *a.cfg.Active()
-	cur.Rules = append([]rules.Rule{}, cur.Rules...)
-	n := len(a.cfg.Profiles) + 1
-	cur.Name = fmt.Sprintf("%s %d", i18n.T("newprofile.name"), n)
-	for a.cfg.Profile(cur.Name) != nil {
+	name := a.cfg.Active().Name
+	n := 1
+	for a.cfg.Profile(name) != nil {
 		n++
-		cur.Name = fmt.Sprintf("%s %d", i18n.T("newprofile.name"), n)
+		name = fmt.Sprintf("%s %d", i18n.T("newprofile.name"), n)
 	}
-	a.cfg.Profiles = append(a.cfg.Profiles, cur)
-	a.cfg.ActiveProfile = cur.Name
+	a.cfg.Profiles = append(a.cfg.Profiles, config.Profile{Name: name, DefaultPolicy: rules.Allow, Rules: []rules.Rule{}})
+	a.cfg.ActiveProfile = name
+	if a.save() {
+		a.loadProxyPage()
+		a.refreshRules()
+	}
+}
+
+func (a *App) duplicateProfile() {
+	name, err := a.cfg.CloneProfile(a.cfg.ActiveProfile)
+	if err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		return
+	}
+	a.cfg.ActiveProfile = name
 	if a.save() {
 		a.loadProxyPage()
 		a.refreshRules()
@@ -1585,20 +1648,18 @@ func (a *App) newProfile() {
 }
 
 func (a *App) deleteProfile() {
-	if len(a.cfg.Profiles) <= 1 {
+	name := a.cfg.ActiveProfile
+	if users := a.cfg.ProfileInUse(name); len(users) > 0 {
+		msgBox(a.hwnd, fmt.Sprintf(i18n.T("profile.inuse"), name, strings.Join(users, ", ")), version.Name, MB_ICONINFO)
 		return
 	}
-	if msgBox(a.hwnd, i18n.T("confirm.delprofile")+"\n\n"+a.cfg.ActiveProfile, version.Name, MB_YESNO|MB_ICONWARNING) != IDYES {
+	if msgBox(a.hwnd, i18n.T("confirm.delprofile")+"\n\n"+name, version.Name, MB_YESNO|MB_ICONWARNING) != IDYES {
 		return
 	}
-	var out []config.Profile
-	for _, p := range a.cfg.Profiles {
-		if p.Name != a.cfg.ActiveProfile {
-			out = append(out, p)
-		}
+	if err := a.cfg.DeleteProfile(name); err != nil {
+		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
+		return
 	}
-	a.cfg.Profiles = out
-	a.cfg.ActiveProfile = out[0].Name
 	if a.save() {
 		a.loadProxyPage()
 		a.refreshRules()
@@ -1626,36 +1687,62 @@ func (a *App) searchLogs() {
 
 func (a *App) tick() {
 	a.ticks++
-	running := a.d.Proxy.Running()
 	T := i18n.T
 	st := a.d.Mon.Stats()
-	addrs := a.d.Proxy.Addrs()
+	a.statuses = a.d.Gateway.Statuses()
+	addrs := a.d.Gateway.Addrs()
 
-	if running {
-		setText(a.hdrProxy, "● "+T("status.running"))
-		a.roles[a.hdrProxy] = roleGood
-		setText(a.btnToggle, T("btn.stop"))
-		setText(a.dashStart, T("btn.stop"))
-	} else {
+	enabled, running, failed := 0, 0, 0
+	var tripped, armed []string
+	for _, e := range a.statuses {
+		if e.Enabled {
+			enabled++
+		}
+		if e.Running {
+			running++
+		}
+		if e.Err != "" {
+			failed++
+		}
+		if e.KillSwitch {
+			if e.Tripped {
+				tripped = append(tripped, e.Name)
+			} else {
+				armed = append(armed, e.Name)
+			}
+		}
+	}
+	wanted := a.d.Gateway.Wanted()
+	switch {
+	case running == 0:
 		setText(a.hdrProxy, "● "+T("status.stopped"))
 		a.roles[a.hdrProxy] = roleBad
-		setText(a.btnToggle, T("btn.start"))
-		setText(a.dashStart, T("btn.start"))
+	case running < enabled:
+		setText(a.hdrProxy, fmt.Sprintf("● "+T("status.partial"), running, enabled))
+		a.roles[a.hdrProxy] = roleAccent
+	default:
+		setText(a.hdrProxy, fmt.Sprintf("● "+T("status.runningN"), running))
+		a.roles[a.hdrProxy] = roleGood
 	}
-	en, tripped := a.d.Proxy.KillSwitchState()
+	if wanted {
+		setText(a.btnToggle, T("btn.stopall"))
+		setText(a.dashStart, T("btn.stopall"))
+	} else {
+		setText(a.btnToggle, T("btn.startall"))
+		setText(a.dashStart, T("btn.startall"))
+	}
 	switch {
-	case !en:
+	case len(tripped) > 0:
+		setText(a.hdrKS, T("status.ks.tripped")+": "+strings.Join(tripped, ", "))
+		a.roles[a.hdrKS] = roleBad
+	case len(armed) > 0:
+		setText(a.hdrKS, T("status.ks.armed")+": "+strings.Join(armed, ", "))
+		a.roles[a.hdrKS] = roleGood
+	default:
 		setText(a.hdrKS, T("status.ks.off"))
 		a.roles[a.hdrKS] = roleMuted
-	case tripped:
-		setText(a.hdrKS, T("status.ks.tripped"))
-		a.roles[a.hdrKS] = roleBad
-	default:
-		setText(a.hdrKS, T("status.ks.armed")+" ("+a.d.Proxy.Settings().KillSwitch.Adapter+")")
-		a.roles[a.hdrKS] = roleGood
 	}
-	route := a.routeText()
-	setText(a.hdrRoute, route+"  ·  "+a.cfg.ActiveProfile)
+	setText(a.hdrRoute, T("hdr.editing")+" "+a.cfg.ActiveProfile)
 	for _, h := range []HWND{a.hdrProxy, a.hdrKS, a.btnToggle, a.dashStart} {
 		pInvalidateRect.Call(h, 0, 1)
 	}
@@ -1665,13 +1752,19 @@ func (a *App) tick() {
 	}
 
 	if a.page == pgDash {
-		addr := "—"
-		if len(addrs) > 0 {
-			addr = strings.Join(addrs, ", ") + "   (HTTP · HTTPS · SOCKS5)"
+		var eps []string
+		for _, e := range a.statuses {
+			if e.Running {
+				eps = append(eps, e.Listen+" ("+e.Name+")")
+			}
 		}
-		pol := T("rules.allowall")
-		if a.d.Engine.Default() == rules.Block {
-			pol = T("rules.denyall")
+		epText := "—"
+		if len(eps) > 0 {
+			epText = strings.Join(eps, ", ")
+		}
+		epStatus := fmt.Sprintf(T("dash.epstatus.v"), running, len(a.statuses))
+		if failed > 0 {
+			epStatus += fmt.Sprintf(" · "+T("dash.epstatus.err"), failed)
 		}
 		var vpns []string
 		ads, _ := netinfo.List()
@@ -1684,18 +1777,27 @@ func (a *App) tick() {
 		if len(vpns) > 0 {
 			vpn = strings.Join(vpns, ", ")
 		}
-		vals := []string{addr, route, pol, fmt.Sprint(st.Active),
+		vals := []string{epText, epStatus, fmt.Sprint(len(a.cfg.Profiles)), fmt.Sprint(st.Active),
 			fmt.Sprintf("%d / %d / %d / %d", st.Total, st.Allowed, st.Blocked, st.Failed),
 			humanBytes(st.Up) + " / " + humanBytes(st.Down), vpn, fmt.Sprint(a.bypassCount), a.lastEvent}
 		for i, v := range vals {
 			setText(a.dashVals[i], v)
+		}
+		if failed > 0 {
+			a.roles[a.dashVals[1]] = roleBad
+		} else {
+			a.roles[a.dashVals[1]] = roleText
 		}
 		if a.bypassCount > 0 {
 			a.roles[a.dashVals[7]] = roleBad
 		} else {
 			a.roles[a.dashVals[7]] = roleGood
 		}
+		pInvalidateRect.Call(a.dashVals[1], 0, 1)
 		pInvalidateRect.Call(a.dashVals[7], 0, 1)
+	}
+	if a.page == pgEndpoints {
+		a.refreshEndpoints(false)
 	}
 	if a.page == pgConn {
 		a.refreshConns()
@@ -1704,8 +1806,15 @@ func (a *App) tick() {
 		pInvalidateRect.Call(a.rulesList.h, 0, 0) // hit counters
 	}
 	if a.ticks%60 == 0 {
-		before := len(a.cfg.Active().Rules)
-		if len(rules.PruneExpired(a.cfg.Active().Rules, time.Now())) != before {
+		changed := false
+		for i := range a.cfg.Profiles {
+			p := &a.cfg.Profiles[i]
+			if n := rules.PruneExpired(p.Rules, time.Now()); len(n) != len(p.Rules) {
+				p.Rules = n
+				changed = true
+			}
+		}
+		if changed {
 			a.save()
 			a.refreshRules()
 		}
@@ -1717,6 +1826,8 @@ func (a *App) tick() {
 		switch e.Kind {
 		case monitor.EventKillSwitch:
 			a.balloon(T("notify.ks"), e.Message, true)
+		case monitor.EventError:
+			a.balloon(version.Name, e.Message, true)
 		case monitor.EventBlocked:
 			if a.cfg.UI.Notifications {
 				if time.Since(a.lastNotify) > 5*time.Second {
@@ -1735,22 +1846,10 @@ func (a *App) tick() {
 	}
 
 	tip := version.Name + " – " + T("status.stopped")
-	if running {
+	if running > 0 {
 		tip = fmt.Sprintf("%s – %s\n%d active · %d blocked", version.Name, strings.Join(addrs, ", "), st.Active, st.Blocked)
 	}
 	a.setTrayTip(tip)
-}
-
-func (a *App) routeText() string {
-	s := a.d.Proxy.Settings()
-	r := i18n.T("status.upstream.none")
-	if s.Upstream.Type != "" {
-		r = strings.ToUpper(s.Upstream.Type) + " → " + s.Upstream.Address
-	}
-	if s.BindAdapter != "" {
-		r += "  [" + s.BindAdapter + "]"
-	}
-	return r
 }
 
 func humanBytes(n int64) string {

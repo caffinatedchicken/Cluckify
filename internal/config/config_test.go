@@ -40,7 +40,7 @@ func TestRoundTripAndProtection(t *testing.T) {
 
 func TestValidateRejectsLANWithoutOptIn(t *testing.T) {
 	c := Default()
-	c.Listen = []string{"0.0.0.0:3686"}
+	c.Endpoints[0].Listen = "0.0.0.0:3686"
 	if err := c.Validate(); err == nil {
 		t.Fatal("expected error for non-loopback listen without AllowLAN")
 	}
@@ -82,5 +82,68 @@ func TestBrokenConfigIsBackedUp(t *testing.T) {
 	m, _ := filepath.Glob(p + ".broken-*")
 	if len(m) != 1 {
 		t.Fatal("no backup")
+	}
+}
+
+func TestMigrateLegacyListen(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(p, []byte(`{"version":1,"listen":["127.0.0.1:3686","127.0.0.1:4000"],"activeProfile":"Default","profiles":[{"name":"Default","defaultPolicy":"allow"}]}`), 0o600)
+	s, err := Open(p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Get()
+	if len(c.Endpoints) != 2 || c.Endpoints[1].Listen != "127.0.0.1:4000" || c.Endpoints[0].Profile != "Default" || len(c.Listen) != 0 {
+		t.Fatalf("migration failed: %+v", c.Endpoints)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEndpointLifecycle(t *testing.T) {
+	c := Default()
+	c.Active().Rules = []rules.Rule{{ID: "r", Enabled: true, Action: rules.Block, Host: "ads.example"}}
+	e := c.AddEndpoint("VPN only")
+	if e.Listen != "127.0.0.1:3687" || e.Profile == "Default" {
+		t.Fatalf("add: %+v", e)
+	}
+	clone, err := c.CloneEndpoint(c.Endpoints[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clone.Listen != "127.0.0.1:3688" || clone.Profile == "Default" {
+		t.Fatalf("clone must get own port and own profile: %+v", clone)
+	}
+	// Independence: changing the clone's profile must not touch the original.
+	c.Profile(clone.Profile).Rules[0].Host = "changed.example"
+	if c.Profile("Default").Rules[0].Host != "ads.example" {
+		t.Fatal("clone shares rules with original")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// Duplicate address is rejected.
+	c.Endpoints[1].Listen = "127.0.0.1:3686"
+	if err := c.Validate(); err == nil {
+		t.Fatal("duplicate listen address accepted")
+	}
+	c.Endpoints[1].Listen = "[::1]:3687"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// Rename profile follows endpoints; deleting a used profile is refused.
+	if err := c.RenameProfile("Default", "Maximum"); err != nil || c.Endpoints[0].Profile != "Maximum" {
+		t.Fatalf("rename: %v %+v", err, c.Endpoints[0])
+	}
+	if err := c.DeleteProfile("Maximum"); err == nil {
+		t.Fatal("deleted a profile in use")
+	}
+	c.DeleteEndpoint(c.Endpoints[0].ID)
+	if err := c.DeleteProfile("Maximum"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -28,40 +28,49 @@ const (
 
 // Conn is one proxied connection.
 type Conn struct {
-	ID       uint64
-	Start    time.Time
-	End      time.Time
-	App      string // executable name of the client, if known
-	PID      int
-	Client   string // client address (local)
-	Host     string // requested destination host
-	Port     int
-	Protocol string // "HTTP", "HTTPS", "SOCKS5"
-	Route    string // "direct", "upstream http", "upstream socks5", "direct via <adapter>"
-	Status   Status
-	Reason   string
-	Up       atomic.Int64 // bytes client -> destination
-	Down     atomic.Int64 // bytes destination -> client
+	ID         uint64
+	Start      time.Time
+	End        time.Time
+	App        string // executable name of the client, if known
+	PID        int
+	Client     string // client address (local)
+	Host       string // requested destination host
+	Port       int
+	Protocol   string // "HTTP", "HTTPS", "SOCKS5"
+	EndpointID string // stable endpoint id (per-endpoint statistics)
+	Endpoint   string // endpoint display name
+	Profile    string // profile bound to that endpoint
+	LogMode    string // "", "blocked" or "off" (per-profile logging)
+	Owner      any    // the proxy instance that handles the connection
+	Route      string // "direct", "upstream http", "upstream socks5", "direct via <adapter>"
+	Status     Status
+	Reason     string
+	Up         atomic.Int64 // bytes client -> destination
+	Down       atomic.Int64 // bytes destination -> client
 
 	closer func()
 }
 
 // Snapshot is an immutable copy of a Conn for display.
 type Snapshot struct {
-	ID       uint64
-	Start    time.Time
-	End      time.Time
-	App      string
-	PID      int
-	Client   string
-	Host     string
-	Port     int
-	Protocol string
-	Route    string
-	Status   Status
-	Reason   string
-	Up       int64
-	Down     int64
+	ID         uint64
+	Start      time.Time
+	End        time.Time
+	App        string
+	PID        int
+	Client     string
+	Host       string
+	Port       int
+	Protocol   string
+	EndpointID string
+	Endpoint   string
+	Profile    string
+	LogMode    string
+	Route      string
+	Status     Status
+	Reason     string
+	Up         int64
+	Down       int64
 }
 
 // Duration of the connection so far.
@@ -115,6 +124,7 @@ type Monitor struct {
 	events           []Event
 	stats            Stats
 	upDone, downDone int64
+	per              map[string]*Stats // finished-connection counters per endpoint id
 
 	logMu  sync.Mutex
 	logOpt LogOptions
@@ -127,7 +137,7 @@ func New(maxHistory int) *Monitor {
 	if maxHistory <= 0 {
 		maxHistory = 2000
 	}
-	return &Monitor{active: map[uint64]*Conn{}, maxHist: maxHistory}
+	return &Monitor{active: map[uint64]*Conn{}, maxHist: maxHistory, per: map[string]*Stats{}}
 }
 
 // Begin registers a new connection attempt.
@@ -141,6 +151,7 @@ func (m *Monitor) Begin(c *Conn) *Conn {
 	c.Status = StatusActive
 	m.active[c.ID] = c
 	m.stats.Total++
+	m.perLocked(c.EndpointID).Total++
 	m.mu.Unlock()
 	return c
 }
@@ -163,6 +174,7 @@ func (m *Monitor) Update(c *Conn, f func(*Conn)) {
 func (m *Monitor) Allowed(c *Conn) {
 	m.mu.Lock()
 	m.stats.Allowed++
+	m.perLocked(c.EndpointID).Allowed++
 	m.mu.Unlock()
 }
 
@@ -179,14 +191,19 @@ func (m *Monitor) Finish(c *Conn, st Status, reason string) {
 	if reason != "" {
 		c.Reason = reason
 	}
+	ps := m.perLocked(c.EndpointID)
 	switch st {
 	case StatusBlocked:
 		m.stats.Blocked++
+		ps.Blocked++
 	case StatusFailed:
 		m.stats.Failed++
+		ps.Failed++
 	}
 	m.upDone += c.Up.Load()
 	m.downDone += c.Down.Load()
+	ps.Up += c.Up.Load()
+	ps.Down += c.Down.Load()
 	snap := snapshot(c)
 	m.history = append(m.history, snap)
 	if over := len(m.history) - m.maxHist; over > 0 {
@@ -207,11 +224,20 @@ func blockedMsg(s Snapshot) string {
 	return who + " → " + s.Host + ":" + itoa(s.Port) + " blocked (" + s.Reason + ")"
 }
 
-// CloseAll forcibly closes every active connection (used by the kill switch).
-func (m *Monitor) CloseAll(reason string) int {
+// CloseAll forcibly closes every active connection.
+func (m *Monitor) CloseAll(reason string) int { return m.closeWhere(nil, reason) }
+
+// CloseOwned closes the active connections handled by owner (one proxy
+// endpoint), leaving other endpoints untouched. Used by the kill switch.
+func (m *Monitor) CloseOwned(owner any, reason string) int { return m.closeWhere(owner, reason) }
+
+func (m *Monitor) closeWhere(owner any, reason string) int {
 	m.mu.Lock()
 	var fs []func()
 	for _, c := range m.active {
+		if owner != nil && c.Owner != owner {
+			continue
+		}
 		if c.closer != nil {
 			fs = append(fs, c.closer)
 		}
@@ -245,6 +271,33 @@ func (m *Monitor) DrainEvents() []Event {
 	ev := m.events
 	m.events = nil
 	return ev
+}
+
+func (m *Monitor) perLocked(id string) *Stats {
+	s := m.per[id]
+	if s == nil {
+		s = &Stats{}
+		m.per[id] = s
+	}
+	return s
+}
+
+// EndpointStats returns statistics for one endpoint since start.
+func (m *Monitor) EndpointStats(id string) Stats {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var s Stats
+	if p := m.per[id]; p != nil {
+		s = *p
+	}
+	for _, c := range m.active {
+		if c.EndpointID == id {
+			s.Active++
+			s.Up += c.Up.Load()
+			s.Down += c.Down.Load()
+		}
+	}
+	return s
 }
 
 // Stats returns current aggregate statistics.
@@ -288,7 +341,7 @@ func (m *Monitor) ClearHistory() {
 func snapshot(c *Conn) Snapshot {
 	return Snapshot{
 		ID: c.ID, Start: c.Start, End: c.End, App: c.App, PID: c.PID, Client: c.Client,
-		Host: c.Host, Port: c.Port, Protocol: c.Protocol, Route: c.Route,
+		Host: c.Host, Port: c.Port, Protocol: c.Protocol, Route: c.Route, EndpointID: c.EndpointID, Endpoint: c.Endpoint, Profile: c.Profile, LogMode: c.LogMode,
 		Status: c.Status, Reason: c.Reason, Up: c.Up.Load(), Down: c.Down.Load(),
 	}
 }
@@ -310,6 +363,8 @@ func (m *Monitor) SetLogging(o LogOptions) {
 
 type logLine struct {
 	Time     string `json:"time"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Profile  string `json:"profile,omitempty"`
 	End      string `json:"end"`
 	App      string `json:"app,omitempty"`
 	PID      int    `json:"pid,omitempty"`
@@ -327,7 +382,7 @@ func (m *Monitor) writeLog(s Snapshot) {
 	m.logMu.Lock()
 	defer m.logMu.Unlock()
 	o := m.logOpt
-	if !o.Enabled || o.Dir == "" {
+	if !o.Enabled || o.Dir == "" || s.LogMode == "off" || (s.LogMode == "blocked" && s.Status != StatusBlocked) {
 		return
 	}
 	day := time.Now().Format("2006-01-02")
@@ -346,7 +401,7 @@ func (m *Monitor) writeLog(s Snapshot) {
 		pruneLogs(o.Dir, o.RetentionDays)
 	}
 	l := logLine{
-		Time: s.Start.Format(time.RFC3339), End: s.End.Format(time.RFC3339), App: s.App, PID: s.PID,
+		Time: s.Start.Format(time.RFC3339), End: s.End.Format(time.RFC3339), App: s.App, PID: s.PID, Endpoint: s.Endpoint, Profile: s.Profile,
 		Host: s.Host, Port: s.Port, Protocol: s.Protocol, Route: s.Route, Status: string(s.Status),
 		Reason: s.Reason, Up: s.Up, Down: s.Down,
 	}

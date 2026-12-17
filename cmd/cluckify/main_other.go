@@ -1,7 +1,8 @@
 //go:build !windows
 
-// On non-Windows systems CLUCKIFY runs headless (proxy + rules only). This is
-// used for development and automated testing; the desktop UI is Windows-only.
+// On non-Windows systems CLUCKIFY runs headless (all enabled endpoints, no
+// UI). This is used for development and automated testing; the desktop UI is
+// Windows-only.
 package main
 
 import (
@@ -10,13 +11,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
-	"github.com/caffinatedchicken/Cluckify/internal/proxy"
-	"github.com/caffinatedchicken/Cluckify/internal/rules"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 )
 
@@ -32,23 +31,26 @@ func main() {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
 	cfg := store.Get()
-	p := cfg.Active()
 	mon := monitor.New(2000)
-	eng := rules.NewEngine(p.DefaultPolicy, rules.PruneExpired(p.Rules, timeNow()))
-	srv := proxy.New(mon, eng)
-	srv.SetSettings(proxy.Settings{Upstream: p.Upstream, BindAdapter: p.BindAdapter, KillSwitch: p.KillSwitch})
-	if err := srv.Start(cfg.Listen); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	gw := gateway.New(mon, nil)
+	gw.Apply(cfg, true)
+	fmt.Printf("%s %s (headless)\n", version.Name, version.Version)
+	for _, st := range gw.Statuses() {
+		state := "running"
+		if st.Err != "" {
+			state = "ERROR: " + st.Err
+		} else if !st.Running {
+			state = "disabled"
+		}
+		fmt.Printf("  %-20s %-22s profile=%-16s %s\n", st.Name, st.Listen, st.Profile, state)
 	}
-	fmt.Printf("%s %s (headless) listening on %s\n", version.Name, version.Version, strings.Join(srv.Addrs(), ", "))
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	t := time.NewTicker(time.Second)
 	for {
 		select {
 		case <-sig:
-			srv.Stop()
+			gw.StopAll()
 			return
 		case <-t.C:
 			for _, e := range mon.DrainEvents() {

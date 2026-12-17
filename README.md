@@ -12,7 +12,8 @@ One small portable `.exe`, no installer, no drivers, no administrator rights, no
 
 | Module | Status | What it does |
 |---|---|---|
-| **CLUCKPROXY** | ✅ working | Local proxy on `127.0.0.1:3686`: HTTP, HTTPS (CONNECT) and SOCKS5 on one port, IPv4 + IPv6, upstream chaining (HTTP or SOCKS5 with auth), bind to a network adapter, fail-closed. No TLS interception, ever. |
+| **CLUCKPROXY** | ✅ working | Local proxy endpoints (default `127.0.0.1:3686`): HTTP, HTTPS (CONNECT) and SOCKS5 on each port, IPv4 + IPv6, upstream chaining (HTTP or SOCKS5 with auth), bind to a network adapter, fail-closed. No TLS interception, ever. |
+| **Endpoints** | ✅ new in 0.2 | **Multiple independent endpoints**, each with its own profile (e.g. `3686` Maximum · `3687` Balanced · `3688` VPN only): create, clone, rename, enable/disable, delete; per-endpoint statistics and protection status. A failing endpoint never affects the others; no fallback between profiles. |
 | **CLUCKBLOCKER** | ✅ proxy-level | Per-application, host, domain (incl. subdomains), IP, CIDR and port rules. Blocklist or allowlist (default-deny) mode. Temporary permissions (1 h / 24 h). Network profiles with import/export. VPN kill switch. |
 | **CLUCKMONITOR** | ✅ working | Live list of proxied connections (app, PID, destination, route, bytes, duration, status), one-click block/allow, plus a read-only **system-wide** view that clearly marks connections that bypass the proxy as *not protected*. Optional on-disk logs with retention and a privacy mode. |
 | **CLUCKDNS** | 🗺️ next (0.2) | Encrypted DNS (DoH first) for the proxy, fail-closed, with verified presets (Quad9, Cloudflare, AdGuard, Control D). |
@@ -34,6 +35,7 @@ UI: native Win32 (no web framework, no runtime), dark and light theme, system tr
    - **Proxifier:** add proxy `127.0.0.1:3686`, type SOCKS5 (or HTTPS).
    - **curl:** `curl -x socks5h://127.0.0.1:3686 https://example.com`
 4. Watch connections appear under **Connections**; select one and press *Block host*.
+5. Want different protection for different apps? Open **Endpoints → New endpoint** (gets the next free port, e.g. `127.0.0.1:3687`, with its own profile), adjust that profile under **Profiles**, and point the other app at the new port.
 
 Settings live in `%APPDATA%\Cluckify\config.json`. Upstream passwords are encrypted with Windows DPAPI for your user account. Delete the folder to reset everything.
 

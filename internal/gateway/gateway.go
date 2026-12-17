@@ -1,0 +1,255 @@
+// Package gateway runs one independent CLUCKPROXY instance per configured
+// endpoint and keeps them in sync with the configuration.
+//
+// Isolation guarantees:
+//   - every endpoint has its own proxy.Server, listener, kill-switch watcher
+//     and settings; a failing endpoint (e.g. port in use) is reported on that
+//     endpoint only and never stops or alters the others;
+//   - a connection is always handled with the settings of the endpoint it
+//     arrived on. There is no code path that hands a connection to another
+//     endpoint or profile, so there is no cross-profile fallback.
+package gateway
+
+import (
+	"sort"
+	"sync"
+
+	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/proxy"
+	"github.com/caffinatedchicken/Cluckify/internal/rules"
+)
+
+// Status describes one endpoint for display.
+type Status struct {
+	ID, Name, Listen, Profile string
+	Enabled                   bool
+	Running                   bool
+	Err                       string // last start error, if any
+	KillSwitch                bool
+	Tripped                   bool
+	KSAdapter                 string
+	Route                     string // "direct", "HTTP → host:port", …
+	DenyDirect                bool
+	DefaultDeny               bool
+	Stats                     monitor.Stats
+}
+
+type instance struct {
+	ep     config.Endpoint
+	srv    *proxy.Server
+	err    error
+	listen string // address the server was started with
+}
+
+// Gateway owns all endpoint instances. Safe for concurrent use.
+type Gateway struct {
+	Mon     *monitor.Monitor
+	Lookup  proxy.ProcessLookup
+	Adapter proxy.AdapterCheck // optional override (tests)
+
+	mu      sync.Mutex
+	inst    map[string]*instance
+	order   []string
+	engines map[string]*rules.Engine // one engine per profile (shared hit counters)
+	wanted  bool                     // whether endpoints should be running
+}
+
+// New creates an empty gateway.
+func New(mon *monitor.Monitor, lookup proxy.ProcessLookup) *Gateway {
+	return &Gateway{Mon: mon, Lookup: lookup, inst: map[string]*instance{}, engines: map[string]*rules.Engine{}}
+}
+
+func settingsFor(e config.Endpoint, p *config.Profile) proxy.Settings {
+	return proxy.Settings{
+		EndpointID:  e.ID,
+		Endpoint:    e.Name,
+		Profile:     p.Name,
+		LogMode:     p.LogMode,
+		Upstream:    p.Upstream,
+		BindAdapter: p.BindAdapter,
+		KillSwitch:  p.KillSwitch,
+		DenyDirect:  p.DenyDirect,
+	}
+}
+
+// Apply reconciles running endpoints with cfg. If run is true, enabled
+// endpoints are started (errors are recorded per endpoint); if false, all
+// endpoints are stopped. Settings and rules are always updated in place.
+func (g *Gateway) Apply(cfg *config.Config, run bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.wanted = run
+
+	// Rule engines per profile: reuse to keep hit counters.
+	seen := map[string]bool{}
+	for _, p := range cfg.Profiles {
+		seen[p.Name] = true
+		pr := rules.PruneExpired(p.Rules, timeNow())
+		if e := g.engines[p.Name]; e != nil {
+			e.Set(p.DefaultPolicy, pr)
+		} else {
+			g.engines[p.Name] = rules.NewEngine(p.DefaultPolicy, pr)
+		}
+	}
+	for n := range g.engines {
+		if !seen[n] {
+			delete(g.engines, n)
+		}
+	}
+
+	// Remove endpoints that no longer exist.
+	keep := map[string]bool{}
+	for _, e := range cfg.Endpoints {
+		keep[e.ID] = true
+	}
+	for id, in := range g.inst {
+		if !keep[id] {
+			in.srv.Stop()
+			delete(g.inst, id)
+		}
+	}
+
+	g.order = g.order[:0]
+	for _, e := range cfg.Endpoints {
+		g.order = append(g.order, e.ID)
+		p := cfg.Profile(e.Profile)
+		in := g.inst[e.ID]
+		if in == nil {
+			srv := proxy.New(g.Mon, nil)
+			srv.Lookup = g.Lookup
+			if g.Adapter != nil {
+				srv.Adapter = g.Adapter
+			}
+			in = &instance{srv: srv}
+			g.inst[e.ID] = in
+		}
+		in.ep = e
+		if p == nil {
+			// Unknown profile: never run with someone else's settings.
+			in.srv.Stop()
+			in.err = errUnknownProfile(e.Profile)
+			continue
+		}
+		in.srv.SetSettings(settingsFor(e, p))
+		in.srv.SetRules(g.engines[p.Name])
+
+		shouldRun := run && e.Enabled
+		if in.srv.Running() && (!shouldRun || in.listen != e.Listen) {
+			in.srv.Stop()
+		}
+		if shouldRun && !in.srv.Running() {
+			if err := in.srv.Start([]string{e.Listen}); err != nil {
+				in.err = err
+				g.Mon.Event(monitor.EventError, "Endpoint "+e.Name+" could not start: "+err.Error())
+			} else {
+				in.err = nil
+				in.listen = e.Listen
+			}
+		} else if !shouldRun {
+			in.err = nil
+		}
+	}
+}
+
+// StopAll stops every endpoint but keeps them configured.
+func (g *Gateway) StopAll() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.wanted = false
+	for _, in := range g.inst {
+		in.srv.Stop()
+	}
+}
+
+// Wanted reports whether the user asked the endpoints to run.
+func (g *Gateway) Wanted() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.wanted
+}
+
+// RunningCount returns how many endpoints are listening.
+func (g *Gateway) RunningCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, in := range g.inst {
+		if in.srv.Running() {
+			n++
+		}
+	}
+	return n
+}
+
+// Addrs returns all addresses currently listening.
+func (g *Gateway) Addrs() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []string
+	for _, id := range g.order {
+		if in := g.inst[id]; in != nil {
+			out = append(out, in.srv.Addrs()...)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Engine returns the rule engine of a profile (for hit counters).
+func (g *Gateway) Engine(profile string) *rules.Engine {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.engines[profile]
+}
+
+// Statuses returns one status per endpoint, in configuration order.
+func (g *Gateway) Statuses() []Status {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]Status, 0, len(g.order))
+	for _, id := range g.order {
+		in := g.inst[id]
+		if in == nil {
+			continue
+		}
+		st := in.srv.Settings()
+		ks, tripped := in.srv.KillSwitchState()
+		s := Status{
+			ID: in.ep.ID, Name: in.ep.Name, Listen: in.ep.Listen, Profile: in.ep.Profile,
+			Enabled: in.ep.Enabled, Running: in.srv.Running(), KillSwitch: ks, Tripped: tripped,
+			KSAdapter: st.KillSwitch.Adapter, DenyDirect: st.DenyDirect,
+			Route: Route(st), Stats: g.Mon.EndpointStats(in.ep.ID),
+		}
+		if in.err != nil {
+			s.Err = in.err.Error()
+		}
+		if e := in.srv.Rules(); e != nil {
+			s.DefaultDeny = e.Default() == rules.Block
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// Route describes how an endpoint's traffic leaves the PC.
+func Route(st proxy.Settings) string {
+	r := "direct"
+	switch st.Upstream.Type {
+	case "http":
+		r = "HTTP → " + st.Upstream.Address
+	case "socks5":
+		r = "SOCKS5 → " + st.Upstream.Address
+	}
+	if st.BindAdapter != "" {
+		r += " [" + st.BindAdapter + "]"
+	}
+	if st.DenyDirect && st.Upstream.Type == "" && st.BindAdapter == "" {
+		r = "blocked (direct not allowed)"
+	}
+	return r
+}
+
+type errUnknownProfile string
+
+func (e errUnknownProfile) Error() string { return "unknown profile " + string(e) }

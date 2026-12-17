@@ -41,7 +41,7 @@ func (a *App) refreshConns() {
 					continue
 				}
 			}
-			if q != "" && !strings.Contains(strings.ToLower(c.App+" "+c.Host+" "+c.Route+" "+c.Reason+" "+strconv.Itoa(c.Port)+" "+c.Protocol), q) {
+			if q != "" && !strings.Contains(strings.ToLower(c.App+" "+c.Host+" "+c.Route+" "+c.Reason+" "+strconv.Itoa(c.Port)+" "+c.Protocol+" "+c.Endpoint+" "+c.Profile), q) {
 				continue
 			}
 			out = append(out, c)
@@ -67,27 +67,29 @@ func (a *App) connCell(r, c int) string {
 		}
 		return x.App
 	case 2:
+		return x.Endpoint
+	case 3:
 		if x.PID == 0 {
 			return ""
 		}
 		return strconv.Itoa(x.PID)
-	case 3:
-		return x.Protocol
 	case 4:
-		return x.Host
+		return x.Protocol
 	case 5:
-		return strconv.Itoa(x.Port)
+		return x.Host
 	case 6:
-		return x.Route
+		return strconv.Itoa(x.Port)
 	case 7:
-		return statusText(x.Status)
+		return x.Route
 	case 8:
-		return humanBytes(x.Up)
+		return statusText(x.Status)
 	case 9:
-		return humanBytes(x.Down)
+		return humanBytes(x.Up)
 	case 10:
-		return fmtDur(x.Duration())
+		return humanBytes(x.Down)
 	case 11:
+		return fmtDur(x.Duration())
+	case 12:
 		return x.Reason
 	}
 	return ""
@@ -131,7 +133,7 @@ func (a *App) refreshSys(reload bool) {
 		return
 	}
 	proxyPorts := map[int]bool{}
-	for _, ad := range a.d.Proxy.Addrs() {
+	for _, ad := range a.d.Gateway.Addrs() {
 		if _, p, err := net.SplitHostPort(ad); err == nil {
 			n, _ := strconv.Atoi(p)
 			proxyPorts[n] = true
@@ -254,7 +256,10 @@ func (a *App) ruleCell(r, c int) string {
 		}
 		return x.Expires.Format("2006-01-02 15:04")
 	case 6:
-		return strconv.FormatUint(a.d.Engine.Hits(x.ID), 10)
+		if e := a.d.Gateway.Engine(a.cfg.ActiveProfile); e != nil {
+			return strconv.FormatUint(e.Hits(x.ID), 10)
+		}
+		return "0"
 	case 7:
 		return x.Note
 	}

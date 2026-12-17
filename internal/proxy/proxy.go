@@ -25,11 +25,18 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 )
 
-// Settings are the routing parameters taken from the active profile.
+// Settings are the routing parameters of the profile bound to this endpoint.
 type Settings struct {
+	EndpointID  string // stable endpoint identifier (statistics, ownership)
+	Endpoint    string // endpoint display name
+	Profile     string // profile name, for display and logs
+	LogMode     string // "" = log all (if logging is on), "blocked", "off"
 	Upstream    config.Upstream
 	BindAdapter string
 	KillSwitch  config.KillSwitch
+	// DenyDirect refuses connections that would leave without an upstream
+	// proxy or a bound adapter ("VPN only" style profiles).
+	DenyDirect bool
 }
 
 // ProcessLookup identifies the local process that owns a client connection.
@@ -43,6 +50,9 @@ type AdapterCheck func(name string) (exists, usable bool)
 var (
 	ErrKillSwitch = errors.New("kill switch active: VPN adapter is down")
 	ErrBind       = errors.New("bound adapter is unavailable")
+	// ErrDirectDenied is returned when the profile forbids direct connections
+	// and neither an upstream proxy nor a bound adapter is configured.
+	ErrDirectDenied = errors.New("profile does not allow direct internet connections")
 )
 
 const (
@@ -54,11 +64,11 @@ const (
 // Server is a CLUCKPROXY instance.
 type Server struct {
 	Mon     *monitor.Monitor
-	Rules   *rules.Engine
 	Lookup  ProcessLookup
 	Adapter AdapterCheck
 
 	settings atomic.Pointer[Settings]
+	rules    atomic.Pointer[rules.Engine]
 	tripped  atomic.Bool
 
 	mu        sync.Mutex
@@ -70,10 +80,22 @@ type Server struct {
 
 // New creates a server. Call Start to begin listening.
 func New(mon *monitor.Monitor, eng *rules.Engine) *Server {
-	s := &Server{Mon: mon, Rules: eng, Adapter: netinfo.Status, sem: make(chan struct{}, maxConns)}
+	s := &Server{Mon: mon, Adapter: netinfo.Status, sem: make(chan struct{}, maxConns)}
 	s.settings.Store(&Settings{})
+	s.SetRules(eng)
 	return s
 }
+
+// SetRules atomically replaces the rule engine used for new connections.
+func (s *Server) SetRules(eng *rules.Engine) {
+	if eng == nil {
+		eng = rules.NewEngine(rules.Allow, nil)
+	}
+	s.rules.Store(eng)
+}
+
+// Rules returns the current rule engine.
+func (s *Server) Rules() *rules.Engine { return s.rules.Load() }
 
 // SetSettings atomically replaces routing settings. Existing connections keep
 // their route; the kill switch watcher re-evaluates immediately.
@@ -111,7 +133,7 @@ func (s *Server) Start(addrs []string) error {
 		go s.serve(l)
 	}
 	go s.watch(s.stopWatch)
-	s.Mon.Event(monitor.EventInfo, "CLUCKPROXY started on "+strings.Join(s.addrsLocked(), ", "))
+	s.Mon.Event(monitor.EventInfo, "CLUCKPROXY started on "+strings.Join(s.addrsLocked(), ", ")+s.profileSuffix())
 	return nil
 }
 
@@ -132,8 +154,8 @@ func (s *Server) Stop() {
 		l.Close()
 	}
 	s.wg.Wait()
-	s.Mon.CloseAll("proxy stopped")
-	s.Mon.Event(monitor.EventInfo, "CLUCKPROXY stopped")
+	s.Mon.CloseOwned(s, "proxy stopped")
+	s.Mon.Event(monitor.EventInfo, "CLUCKPROXY stopped on "+addrList(ls))
 }
 
 // Running reports whether the proxy is listening.
@@ -148,6 +170,21 @@ func (s *Server) Addrs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.addrsLocked()
+}
+
+func addrList(ls []net.Listener) string {
+	var out []string
+	for _, l := range ls {
+		out = append(out, l.Addr().String())
+	}
+	return strings.Join(out, ", ")
+}
+
+func (s *Server) profileSuffix() string {
+	if p := s.settings.Load().Profile; p != "" {
+		return " (profile " + p + ")"
+	}
+	return ""
 }
 
 func (s *Server) addrsLocked() []string {
@@ -188,11 +225,11 @@ func (s *Server) checkKillSwitch() {
 	_, ok := s.Adapter(st.KillSwitch.Adapter)
 	if !ok {
 		if !s.tripped.Swap(true) {
-			n := s.Mon.CloseAll("kill switch")
-			s.Mon.Event(monitor.EventKillSwitch, fmt.Sprintf("Kill switch TRIPPED: %s is down. %d connection(s) closed, new connections are refused.", st.KillSwitch.Adapter, n))
+			n := s.Mon.CloseOwned(s, "kill switch")
+			s.Mon.Event(monitor.EventKillSwitch, fmt.Sprintf("Kill switch TRIPPED%s: %s is down. %d connection(s) closed, new connections are refused.", s.profileSuffix(), st.KillSwitch.Adapter, n))
 		}
 	} else if s.tripped.Swap(false) {
-		s.Mon.Event(monitor.EventKillSwitch, "Kill switch: "+st.KillSwitch.Adapter+" is back up, connections allowed again")
+		s.Mon.Event(monitor.EventKillSwitch, "Kill switch"+s.profileSuffix()+": "+st.KillSwitch.Adapter+" is back up, connections allowed again")
 	}
 }
 
@@ -241,7 +278,13 @@ func (s *Server) handle(c net.Conn) {
 
 // begin registers a connection and identifies the client process.
 func (s *Server) begin(c net.Conn, proto, host string, port int) *monitor.Conn {
-	mc := &monitor.Conn{Client: c.RemoteAddr().String(), Protocol: proto, Host: host, Port: port}
+	mc := &monitor.Conn{Client: c.RemoteAddr().String(), Protocol: proto, Host: host, Port: port,
+		Owner: s}
+	st := s.settings.Load()
+	mc.EndpointID, mc.Endpoint, mc.Profile, mc.LogMode = st.EndpointID, st.Endpoint, st.Profile, st.LogMode
+	if mc.Endpoint == "" {
+		mc.Endpoint = c.LocalAddr().String()
+	}
 	if s.Lookup != nil {
 		mc.PID, mc.App = s.Lookup(c.RemoteAddr(), c.LocalAddr())
 	}
@@ -256,7 +299,7 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 			return true, "kill switch"
 		}
 	}
-	d := s.Rules.Evaluate(rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App})
+	d := s.rules.Load().Evaluate(rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App})
 	if d.Action == rules.Block {
 		return true, d.Reason
 	}
@@ -318,11 +361,20 @@ func (s *Server) Dial(ctx context.Context, host string, port int) (net.Conn, str
 		}
 		return c, "upstream socks5 " + st.Upstream.Address, nil
 	}
+	if st.DenyDirect && st.BindAdapter == "" {
+		return nil, "", ErrDirectDenied
+	}
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, "", err
 	}
 	return c, route, nil
+}
+
+// blockedDialErr reports whether a dial error is a policy decision (shown as
+// "blocked") rather than a network failure.
+func blockedDialErr(err error) bool {
+	return errors.Is(err, ErrKillSwitch) || errors.Is(err, ErrDirectDenied)
 }
 
 // relay connects, then copies bytes both ways until either side closes.

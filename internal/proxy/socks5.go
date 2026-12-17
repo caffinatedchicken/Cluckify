@@ -96,7 +96,7 @@ func (s *Server) handleSOCKS5(c net.Conn, br *bufio.Reader) {
 		st := monitor.StatusFailed
 		var ne net.Error
 		switch {
-		case errors.Is(err, ErrKillSwitch):
+		case blockedDialErr(err):
 			rep, st = repNotAllowed, monitor.StatusBlocked
 		case errors.Is(err, ErrBind):
 			rep = repNetworkUnreachable

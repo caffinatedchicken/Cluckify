@@ -45,7 +45,7 @@ func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {
 		if err != nil {
 			writeHTTPError(c, http.StatusBadGateway, "CLUCKPROXY: "+err.Error())
 			st := monitor.StatusFailed
-			if err == ErrKillSwitch {
+			if blockedDialErr(err) {
 				st = monitor.StatusBlocked
 			}
 			s.Mon.Finish(mc, st, err.Error())
@@ -89,7 +89,7 @@ func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {
 	if err != nil {
 		writeHTTPError(c, http.StatusBadGateway, "CLUCKPROXY: "+err.Error())
 		st := monitor.StatusFailed
-		if err == ErrKillSwitch {
+		if blockedDialErr(err) {
 			st = monitor.StatusBlocked
 		}
 		s.Mon.Finish(mc, st, err.Error())

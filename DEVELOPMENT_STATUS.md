@@ -1,6 +1,16 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.1.0_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.1_
+
+## 0.2.0-alpha.1 – multiple endpoints (checkpoint 1 of the Privacy Gateway MVP)
+
+- [x] Config: endpoints are first-class (`id`, `name`, `listen`, `enabled`, `profile`); automatic migration of the 0.1 `listen` list; validation (unique ids/names/addresses, loopback unless Allow LAN, existing profile); helpers to add/clone/delete endpoints and rename/clone/delete profiles. Cloning an endpoint clones its profile, so settings are independent.
+- [x] Profiles: `denyDirect` (fail closed unless upstream or bound adapter) and `logMode` (all / blocked / off).
+- [x] `internal/gateway`: one `proxy.Server` per endpoint, reconciled on every config change (start/stop/restart/remove individually), one rule engine per profile, per-endpoint statuses.
+- [x] Isolation: start errors are recorded per endpoint; kill switch and stop close only that endpoint's connections; connections are always handled by the endpoint they arrived on.
+- [x] Monitor: per-endpoint statistics; connections carry endpoint + profile; per-profile log mode.
+- [x] UI: new *Endpoints* page, *Profiles* page (duplicate, direct-connections switch, log mode), profile selector on *Rules*, endpoint column in *Connections*, aggregated header status.
+- [x] Tests: 28 tests; new gateway tests prove independence, failure isolation, no direct fallback, and live reconfiguration. Headless smoke test with three endpoints confirmed block / allow / deny-direct per profile.
 
 ## Completed
 
@@ -37,5 +47,5 @@ _Last updated: 2026-12-17 · version 0.1.0_
 
 1. Run `dist/Cluckify.exe` on Windows 11, configure Firefox with SOCKS5 `127.0.0.1:3686` + "Proxy DNS", browse, block a host from *Connections*, and confirm the block, the notification and the System monitor marking.
 2. Fix any UI issues found, then add a GitHub Actions workflow (`go test ./...` + `./build.sh` + checksum) and tag `v0.1.1`.
-3. Begin 0.2 with the smallest independent slice: **multiple endpoints with per-endpoint profiles** (refactor `proxy.Server` settings into per-instance profiles + tests), then CLUCKDNS DoH with fail-closed, then CLUCKFILTER v1, then CLUCKAUDIT v1. One checkpoint (tests green + release) after each.
+3. Continue 0.2: ~~multiple endpoints~~ (done, alpha.1) → **CLUCKDNS DoH with fail-closed, per profile** (next) → CLUCKFILTER v1 → CLUCKAUDIT v1. One checkpoint (tests green + release) after each.
 4. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.
