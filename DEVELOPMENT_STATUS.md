@@ -1,6 +1,14 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.5_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.6_
+
+## 0.2.0-alpha.6 – self-test made reliable next to Proxifier
+
+- Second Windows self-test (alpha.5, two runs): failures **varied between runs** (HTTP probe reset with `wsarecv: An existing connection was forcibly closed`, relay passed once and failed once; kill-switch and DNS *simulations* reported "allowed"). Diagnosis: Proxifier intercepts CLUCKIFY's own connections to 127.0.0.1, and the audit wrongly treated a reset connection as "allowed".
+- **Simulations now run over in-memory pipes** (`proxy.Server.ServeConn` + `net.Pipe`) – no socket another program can intercept – and an error is reported as *inconclusive*, never as "allowed".
+- **Interception detection**: every live probe checks that its exact socket was accepted by CLUCKIFY (recent-accept registry, race-free); if not, probes are *inconclusive* and a new **interception** check fails with the Proxifier fix.
+- **Second loop guard independent of the PID**: clients may not ask an endpoint to connect to any CLUCKIFY listener (127.0.0.1/localhost/unspecified + own port) – catches loops even when a redirector hides the original process.
+- Tests: 54 passing, stable over 5 `-race` runs; new tests for an in-between forwarder (interception), connect-to-own-endpoint loop, and pipe serving.
 
 ## 0.2.0-alpha.5 – fix from the first self-test on Windows
 

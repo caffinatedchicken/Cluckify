@@ -142,6 +142,9 @@ func (s *Server) Start(addrs []string) error {
 		ls = append(ls, l)
 	}
 	s.listeners = ls
+	for _, l := range ls {
+		ownListeners.Store(l.Addr().String(), struct{}{})
+	}
 	s.stopWatch = make(chan struct{})
 	for _, l := range ls {
 		s.wg.Add(1)
@@ -156,6 +159,9 @@ func (s *Server) Start(addrs []string) error {
 func (s *Server) Stop() {
 	s.mu.Lock()
 	ls := s.listeners
+	for _, l := range s.listeners {
+		ownListeners.Delete(l.Addr().String())
+	}
 	s.listeners = nil
 	if s.stopWatch != nil {
 		close(s.stopWatch)
@@ -274,6 +280,9 @@ func (s *Server) serve(l net.Listener) {
 
 func (s *Server) handle(c net.Conn) {
 	defer c.Close()
+	if ra, ok := c.RemoteAddr().(*net.TCPAddr); ok && ra.IP.IsLoopback() {
+		noteAccepted(ra.String())
+	}
 	_ = c.SetDeadline(time.Now().Add(handshakeTimeout))
 	br := bufio.NewReader(c)
 	first, err := br.Peek(1)
@@ -315,22 +324,102 @@ const ReasonLoop = "proxy loop: CLUCKIFY's own connection came back into CLUCKIF
 // CLUCKIFY's own process. Exempting a *destination* instead would let a
 // connection that another tool (e.g. Proxifier) redirected back into
 // CLUCKIFY slip through and loop – the exemption must name the socket.
+// The value records whether the connection actually reached CLUCKIFY, so
+// the audit can detect interception by another program.
 var auditClients sync.Map
 
-// AllowAuditClient exempts one self-test client socket from loop
-// detection; the returned func removes the exemption.
-func AllowAuditClient(clientAddr string) func() {
+// RegisterAuditClient exempts one self-test client socket from loop
+// detection. seen reports whether CLUCKIFY received that exact socket;
+// done removes the exemption.
+func RegisterAuditClient(clientAddr string) (seen func() bool, done func()) {
 	auditClients.Store(clientAddr, true)
-	return func() { auditClients.Delete(clientAddr) }
+	return func() bool { return acceptedRecently(clientAddr) }, func() { auditClients.Delete(clientAddr) }
 }
 
+// recentAccepts remembers client addresses accepted in the last minute, so
+// a self-test can verify that its socket reached CLUCKIFY (the accept may
+// happen before the test registers its socket).
+var (
+	recentMu      sync.Mutex
+	recentAccepts = map[string]time.Time{}
+)
+
+func noteAccepted(addr string) {
+	now := time.Now()
+	recentMu.Lock()
+	recentAccepts[addr] = now
+	if len(recentAccepts) > 4096 {
+		for k, t := range recentAccepts {
+			if now.Sub(t) > time.Minute {
+				delete(recentAccepts, k)
+			}
+		}
+	}
+	recentMu.Unlock()
+}
+
+func acceptedRecently(addr string) bool {
+	recentMu.Lock()
+	defer recentMu.Unlock()
+	t, ok := recentAccepts[addr]
+	return ok && time.Since(t) < time.Minute
+}
+
+// ownListeners holds every address any CLUCKPROXY instance listens on, so a
+// client asking to connect to CLUCKIFY itself is recognised as a loop even
+// when the redirecting tool hides the original process.
+var ownListeners sync.Map // "ip:port" → struct{}
+
+func isOwnListener(host string, port int) bool {
+	h := strings.Trim(host, "[]")
+	ip := net.ParseIP(h)
+	if ip == nil {
+		if !strings.EqualFold(h, "localhost") {
+			return false
+		}
+		ip = net.IPv4(127, 0, 0, 1)
+	}
+	if _, ok := ownListeners.Load(net.JoinHostPort(ip.String(), strconv.Itoa(port))); ok {
+		return true
+	}
+	if !ip.IsLoopback() && !ip.IsUnspecified() {
+		return false
+	}
+	found := false
+	ownListeners.Range(func(k, _ any) bool {
+		lh, lp, err := net.SplitHostPort(k.(string))
+		if err != nil || lp != strconv.Itoa(port) {
+			return true
+		}
+		if lip := net.ParseIP(lh); lip != nil && (lip.IsLoopback() || lip.IsUnspecified()) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func (s *Server) loopEvent() {
+	now := time.Now().Unix()
+	if last := s.lastLoopEvent.Load(); now-last >= 30 && s.lastLoopEvent.CompareAndSwap(last, now) {
+		s.Mon.Event(monitor.EventError, ReasonLoop)
+	}
+}
+
+// ServeConn handles one already-accepted client connection (used by
+// CLUCKAUDIT simulations over in-memory pipes, which no other program can
+// intercept).
+func (s *Server) ServeConn(c net.Conn) { s.handle(c) }
+
 func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
+	if isOwnListener(mc.Host, mc.Port) {
+		s.loopEvent()
+		return true, ReasonLoop
+	}
 	if mc.PID != 0 && mc.PID == s.SelfPID {
 		if _, ok := auditClients.Load(mc.Client); !ok {
-			now := time.Now().Unix()
-			if last := s.lastLoopEvent.Load(); now-last >= 30 && s.lastLoopEvent.CompareAndSwap(last, now) {
-				s.Mon.Event(monitor.EventError, ReasonLoop)
-			}
+			s.loopEvent()
 			return true, ReasonLoop
 		}
 	}

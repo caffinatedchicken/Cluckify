@@ -3,7 +3,7 @@ package version
 
 // Version is the application version. Overridden at build time with
 // -ldflags "-X github.com/caffinatedchicken/Cluckify/internal/version.Version=..."
-var Version = "0.2.0-alpha.5"
+var Version = "0.2.0-alpha.6"
 
 // Name is the product name.
 const Name = "CLUCKIFY"

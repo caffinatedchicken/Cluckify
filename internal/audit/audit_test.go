@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -155,5 +156,58 @@ func TestAuditEncryptedDNSFailClosed(t *testing.T) {
 	rs = Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
 	if r := find(rs, "Default", "DNS"); r == nil || r.Level != NotProtected {
 		t.Fatalf("fallback must be 'not protected': %+v", r)
+	}
+}
+
+// forwarder imitates a tool like Proxifier sitting between CLUCKIFY's own
+// test connection and the endpoint (it opens a new connection per client).
+func forwarder(t *testing.T, to string) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				u, err := net.Dial("tcp", to)
+				if err != nil {
+					return
+				}
+				defer u.Close()
+				go io.Copy(u, c)
+				io.Copy(c, u)
+			}()
+		}
+	}()
+	return l.Addr().String()
+}
+
+func TestAuditDetectsInterception(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	g := gateway.New(monitor.New(10), nil)
+	g.Apply(c, true)
+	defer g.StopAll()
+	snaps := g.Snapshots()
+	snaps[0].Addr = forwarder(t, snaps[0].Addr)
+	rs := Run(context.Background(), snaps, g.Mon, Options{Bypass: -1})
+	if r := find(rs, "Default", "interception"); r == nil || r.Level != Failed {
+		t.Fatalf("interception not detected: %+v", r)
+	}
+	for _, chk := range []string{"SOCKS5", "HTTP", "relay"} {
+		if r := find(rs, "Default", chk); r == nil || r.Level != Info {
+			t.Fatalf("%s must be inconclusive when intercepted: %+v", chk, r)
+		}
+	}
+	// Without the forwarder everything is direct.
+	rs = Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1})
+	if r := find(rs, "Default", "interception"); r == nil || r.Level != Verified {
+		t.Fatalf("direct run: %+v", r)
 	}
 }

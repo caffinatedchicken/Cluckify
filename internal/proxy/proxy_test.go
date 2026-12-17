@@ -386,7 +386,7 @@ func TestProxyLoopIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undo := AllowAuditClient(c.LocalAddr().String())
+	seen, undo := RegisterAuditClient(c.LocalAddr().String())
 	defer undo()
 	c.Write([]byte{5, 1, 0})
 	io.ReadFull(c, make([]byte, 2))
@@ -399,7 +399,44 @@ func TestProxyLoopIsRefused(t *testing.T) {
 	if rep[1] != 0 {
 		t.Fatalf("registered audit client refused, rep=%d", rep[1])
 	}
+	if !seen() {
+		t.Fatal("audit client not marked as seen")
+	}
 	if _, rep, _ := socksGet(addr, "localhost", port, "/"); rep != repNotAllowed {
 		t.Fatalf("unregistered own-process connection allowed, rep=%d", rep)
+	}
+}
+
+func TestConnectToOwnEndpointIsLoop(t *testing.T) {
+	a, addrA := startProxy(t, rules.Allow, nil)
+	_, addrB := startProxy(t, rules.Allow, nil)
+	_, pb, _ := net.SplitHostPort(addrB)
+	port, _ := strconv.Atoi(pb)
+	// A client (any PID) asks endpoint A to connect to endpoint B: a loop.
+	for _, host := range []string{"127.0.0.1", "localhost"} {
+		if _, rep, _ := socksGet(addrA, host, port, "/"); rep != repNotAllowed {
+			t.Fatalf("%s: connect to own endpoint allowed, rep=%d", host, rep)
+		}
+	}
+	waitFor(t, func() bool { return a.Mon.Stats().Blocked == 2 })
+	if r := a.Mon.List()[0].Reason; r != ReasonLoop {
+		t.Fatalf("reason %q", r)
+	}
+}
+
+func TestServeConnOverPipe(t *testing.T) {
+	s := New(monitor.New(10), rules.NewEngine(rules.Block, nil)) // deny all
+	cl, sv := net.Pipe()
+	go s.ServeConn(sv)
+	defer cl.Close()
+	cl.SetDeadline(time.Now().Add(3 * time.Second))
+	cl.Write([]byte{5, 1, 0})
+	io.ReadFull(cl, make([]byte, 2))
+	req := append([]byte{5, 1, 0, 3, 6}, "a.test"...)
+	req = binary.BigEndian.AppendUint16(req, 443)
+	cl.Write(req)
+	rep := make([]byte, 10)
+	if _, err := io.ReadFull(cl, rep); err != nil || rep[1] != repNotAllowed {
+		t.Fatalf("rep=%v err=%v", rep, err)
 	}
 }

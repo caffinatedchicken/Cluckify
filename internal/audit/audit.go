@@ -105,23 +105,38 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		}
 	}
 
-	// Protocols answer.
-	if err := socksGreeting(s.Addr, opt.Timeout); err == nil {
-		add("SOCKS5", Verified, "answers SOCKS5 handshakes")
-	} else {
-		add("SOCKS5", Failed, "no valid SOCKS5 answer: %v", err)
+	// Protocols answer. Each probe checks that its own socket really reached
+	// CLUCKIFY; otherwise another program intercepted it (e.g. Proxifier).
+	intercepted := false
+	probe := func(check, okText string, f func(net.Conn) error) {
+		err, reached := auditDial(s.Addr, opt.Timeout, f)
+		switch {
+		case !reached:
+			intercepted = true
+			add(check, Info, "inconclusive – the test connection never reached CLUCKIFY (intercepted, see 'interception')")
+		case err == nil:
+			add(check, Verified, okText)
+		default:
+			add(check, Failed, "%v", err)
+		}
 	}
-	if err := httpProbe(s.Addr, opt.Timeout); err == nil {
-		add("HTTP", Verified, "answers HTTP proxy requests")
-	} else {
-		add("HTTP", Failed, "no valid HTTP answer: %v", err)
-	}
+	probe("SOCKS5", "answers SOCKS5 handshakes", socksGreetingConn)
+	probe("HTTP", "answers HTTP proxy requests", httpProbeConn)
 
 	// Live relay / direct-connection policy (only meaningful without
 	// upstream or adapter binding, which cannot reach the local test target).
 	if st.Upstream.Type == "" && st.BindAdapter == "" {
-		rep, body, err := socksConnectAudit(s.Addr, tl.Addr(), opt.Timeout)
+		var rep byte
+		var body string
+		err, reached := auditDial(s.Addr, opt.Timeout, func(c net.Conn) error {
+			var e error
+			rep, body, e = socksOverConn(c, tl.Addr(), opt.Timeout)
+			return e
+		})
 		switch {
+		case !reached:
+			intercepted = true
+			add("relay", Info, "inconclusive – the test connection never reached CLUCKIFY (intercepted, see 'interception')")
 		case err != nil:
 			add("relay", Failed, "test connection failed: %v", err)
 		case st.DenyDirect && rep == 0x02:
@@ -133,12 +148,17 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		case rep == 0x02:
 			add("relay", Info, "test connection to 127.0.0.1 was blocked by this profile's rules")
 		case rep == 0:
-			add("relay", Failed, "the proxy accepted the test connection but the test data never arrived – most likely another tool (e.g. Proxifier) redirects CLUCKIFY's own connections back into CLUCKIFY. Add the rule 'Cluckify.exe → Direct' first in Proxifier")
+			add("relay", Failed, "CLUCKIFY accepted the test connection but its outbound connection to the local test server was diverted – another tool (e.g. Proxifier) redirects CLUCKIFY's own outbound traffic. Add the rule 'Cluckify.exe → Direct' first in Proxifier")
 		default:
 			add("relay", Failed, "unexpected SOCKS5 reply %d", rep)
 		}
 	} else {
 		add("relay", Assumed, "routed via upstream/adapter – local relay test not applicable")
+	}
+	if intercepted {
+		add("interception", Failed, "another program intercepted CLUCKIFY's own connections to 127.0.0.1 (typically Proxifier without a 'Cluckify.exe → Direct' rule). This can create loops and slow or freeze the PC. Add the rule first in Proxifier and run the self-test again")
+	} else {
+		add("interception", Verified, "test connections reached CLUCKIFY directly – nothing in between")
 	}
 
 	// Upstream.
@@ -150,11 +170,9 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		}
 		sim := st
 		sim.Upstream.Address = deadAddr()
-		if ok := simulateRefusal(sim, nil, tl, opt.Timeout); ok {
-			add("fail-closed (upstream)", Verified, "with a dead upstream the connection is refused – no direct fallback")
-		} else {
-			add("fail-closed (upstream)", Failed, "with a dead upstream the connection was NOT refused")
-		}
+		verdict(add, "fail-closed (upstream)", simulate(sim, nil, tl.Addr(), opt.Timeout),
+			"with a dead upstream the connection is refused – no direct fallback",
+			"with a dead upstream the connection was NOT refused")
 	}
 
 	// Adapter binding.
@@ -178,11 +196,9 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		sim.Upstream = config.Upstream{}
 		sim.BindAdapter = ""
 		down := func(string) (bool, bool) { return true, false }
-		if simulateRefusal(sim, down, tl, opt.Timeout) {
-			add("kill switch (simulated drop)", Verified, "when the adapter is down, connections are refused")
-		} else {
-			add("kill switch (simulated drop)", Failed, "a connection was allowed while the adapter was down")
-		}
+		verdict(add, "kill switch (simulated drop)", simulate(sim, down, tl.Addr(), opt.Timeout),
+			"when the adapter is down, connections are refused",
+			"a connection was allowed while the adapter was down")
 	} else {
 		add("kill switch", NotProtected, "off – if your VPN drops, traffic on this endpoint continues")
 	}
@@ -218,11 +234,11 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			sim.BindAdapter = ""
 			sim.KillSwitch = config.KillSwitch{}
 			sim.Resolver = failingResolver{}
-			if simulateRefusalHost(sim, "audit-dns-test.invalid", tl, opt.Timeout) {
-				add("fail-closed (DNS)", Verified, "when encrypted DNS fails, the connection is refused – no plaintext fallback")
-			} else {
-				add("fail-closed (DNS)", Failed, "a connection was made although DNS failed")
-			}
+			sim.DenyDirect = false
+			_, tport, _ := net.SplitHostPort(tl.Addr())
+			verdict(add, "fail-closed (DNS)", simulate(sim, nil, net.JoinHostPort("audit-dns-test.invalid", tport), opt.Timeout),
+				"when encrypted DNS fails, the connection is refused – no plaintext fallback",
+				"a connection was made although DNS failed")
 		}
 	}
 
@@ -240,7 +256,7 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 		dec := s.Rules.Peek(rules.Request{Host: "audit." + d, Port: 443})
 		switch {
 		case dec.Action == rules.Block:
-			add("blocklist", Verified, "%s blocks e.g. audit.%s (%s)", l.Name, d, dec.Reason)
+			add("blocklist", Verified, "%s: sample audit.%s is blocked (first match: %s)", l.Name, d, strings.TrimPrefix(dec.Reason, "blocklist: "))
 		default:
 			add("blocklist", Info, "%s: sample audit.%s is allowed by your own rule (%s)", l.Name, d, dec.Reason)
 		}
@@ -329,18 +345,28 @@ func (failingResolver) Resolve(context.Context, string) ([]net.IP, error) {
 	return nil, errors.New("simulated resolver failure")
 }
 
-// simulateRefusal starts a throw-away proxy with settings st and reports
-// whether a connection to the local test target is refused.
-func simulateRefusal(st proxy.Settings, adapter proxy.AdapterCheck, tl *testListener, to time.Duration) bool {
-	return simulate(st, adapter, tl.Addr(), to)
+type simResult struct {
+	refused bool
+	err     error
 }
 
-func simulateRefusalHost(st proxy.Settings, host string, tl *testListener, to time.Duration) bool {
-	_, port, _ := net.SplitHostPort(tl.Addr())
-	return simulate(st, nil, net.JoinHostPort(host, port), to)
+// verdict records a simulation outcome; an inconclusive run is never
+// reported as "allowed".
+func verdict(add func(string, Level, string, ...any), check string, r simResult, okText, badText string) {
+	switch {
+	case r.err != nil:
+		add(check, Info, "inconclusive: %v", r.err)
+	case r.refused:
+		add(check, Verified, "%s", okText)
+	default:
+		add(check, Failed, "%s", badText)
+	}
 }
 
-func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to time.Duration) bool {
+// simulate runs a throw-away proxy instance with settings st and talks to it
+// over an in-memory pipe (no socket another program could intercept), asking
+// it to connect to target. It reports whether the request was refused.
+func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to time.Duration) simResult {
 	srv := proxy.New(monitor.New(10), rules.NewEngine(rules.Allow, nil))
 	srv.SelfPID = -1
 	if adapter != nil {
@@ -348,21 +374,39 @@ func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to t
 	}
 	st.EndpointID, st.LogMode = "audit-sim", "off"
 	srv.SetSettings(st)
-	if err := srv.Start([]string{"127.0.0.1:0"}); err != nil {
-		return false
+	cl, sv := net.Pipe()
+	go srv.ServeConn(sv)
+	defer cl.Close()
+	rep, body, err := socksOverConn(cl, target, to)
+	if err != nil {
+		return simResult{err: err}
 	}
-	defer srv.Stop()
-	rep, body, err := socksConnect(srv.Addrs()[0], target, to)
-	return err == nil && (rep != 0 || body != auditBanner)
+	return simResult{refused: rep != 0 || body != auditBanner}
 }
 
-func socksGreeting(addr string, to time.Duration) error {
+// auditDial opens a registered self-test connection to an endpoint, runs f
+// on it and reports whether CLUCKIFY actually received this socket.
+func auditDial(addr string, to time.Duration, f func(net.Conn) error) (error, bool) {
 	c, err := net.DialTimeout("tcp", addr, to)
 	if err != nil {
-		return err
+		return err, true // nothing intercepted a refused dial
 	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(to))
+	seen, done := proxy.RegisterAuditClient(c.LocalAddr().String())
+	defer done()
+	c.SetDeadline(time.Now().Add(to + 15*time.Second))
+	err = f(c)
+	c.Close()
+	if seen() {
+		return err, true
+	}
+	// Give the accept goroutine a moment to record the socket.
+	for i := 0; i < 20 && !seen(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err, seen()
+}
+
+func socksGreetingConn(c net.Conn) error {
 	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
 		return err
 	}
@@ -376,13 +420,7 @@ func socksGreeting(addr string, to time.Duration) error {
 	return nil
 }
 
-func httpProbe(addr string, to time.Duration) error {
-	c, err := net.DialTimeout("tcp", addr, to)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(to))
+func httpProbeConn(c net.Conn) error {
 	io.WriteString(c, "GET / HTTP/1.1\r\nHost: cluckify-audit\r\n\r\n")
 	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
@@ -395,34 +433,18 @@ func httpProbe(addr string, to time.Duration) error {
 	return nil
 }
 
-// socksConnectAudit is socksConnect from a client socket that is registered
-// as a legitimate self-test (exempt from loop detection for this socket only).
-func socksConnectAudit(proxyAddr, target string, to time.Duration) (byte, string, error) {
-	return socksConnectOpt(proxyAddr, target, to, true)
-}
-
-func socksConnect(proxyAddr, target string, to time.Duration) (byte, string, error) {
-	return socksConnectOpt(proxyAddr, target, to, false)
-}
-
-// socksConnectOpt performs SOCKS5 CONNECT to target via proxyAddr and, on
-// success, reads the first line from the target.
-func socksConnectOpt(proxyAddr, target string, to time.Duration, audit bool) (byte, string, error) {
+// socksOverConn performs SOCKS5 CONNECT to target over an open connection
+// to a proxy and, on success, reads the first line from the target.
+func socksOverConn(c net.Conn, target string, to time.Duration) (byte, string, error) {
 	host, ps, err := net.SplitHostPort(target)
 	if err != nil {
 		return 0, "", err
 	}
 	port, _ := strconv.Atoi(ps)
-	c, err := net.DialTimeout("tcp", proxyAddr, to)
-	if err != nil {
+	c.SetDeadline(time.Now().Add(to + 15*time.Second))
+	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
 		return 0, "", err
 	}
-	defer c.Close()
-	if audit {
-		defer proxy.AllowAuditClient(c.LocalAddr().String())()
-	}
-	c.SetDeadline(time.Now().Add(to + 15*time.Second))
-	c.Write([]byte{5, 1, 0})
 	if _, err := io.ReadFull(c, make([]byte, 2)); err != nil {
 		return 0, "", err
 	}
@@ -435,7 +457,9 @@ func socksConnectOpt(proxyAddr, target string, to time.Duration, audit bool) (by
 		req = append(req, host...)
 	}
 	req = binary.BigEndian.AppendUint16(req, uint16(port))
-	c.Write(req)
+	if _, err := c.Write(req); err != nil {
+		return 0, "", err
+	}
 	rep := make([]byte, 10)
 	if _, err := io.ReadFull(c, rep); err != nil {
 		return 0, "", err
