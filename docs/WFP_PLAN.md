@@ -84,7 +84,7 @@ Consequences:
 | Step | Content | System effect |
 |---|---|---|
 | **A** ✅ 0.3.0-alpha.1 – confirmed on Windows 2026-12-17 | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
-| **B** 🧪 0.3.0-alpha.7 – recovery tests **passed on Windows 2026-12-17** (alpha.6); service-link fix verified in alpha.7; only the blocklist check (item 1) remains ([checklist](WFP_STAGE_B_TEST.md)) | **Canary only**: rules for a non-existent test executable under Safe and Strict; crash (`taskkill /f`), service stop/restart, reboot; emergency procedures 1–3 verified. BFE restart is not tested (it would also drop ProtonVPN's and Windows Firewall's runtime state). | none for real apps |
+| **B** 🧪 0.3.0-alpha.7 – recovery tests **passed on Windows 2026-12-17** (alpha.6); service-link fix verified in alpha.7; ✅ **stage B complete on Windows 2026-12-17** ([checklist](WFP_STAGE_B_TEST.md)) | **Canary only**: rules for a non-existent test executable under Safe and Strict; crash (`taskkill /f`), service stop/restart, reboot; emergency procedures 1–3 verified. BFE restart is not tested (it would also drop ProtonVPN's and Windows Firewall's runtime state). | none for real apps |
 | **C** | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app |
 | **D** | **Strict Lockdown** for that app (persistent + boot-time), Unlock/Restore flows | one app, survives reboot |
 | **E** | **Lock app to proxy** (permit only to CLUCKIFY endpoints) + anti-bypass per app: DNS 53/853, QUIC (UDP 443), IPv6 policy; inbound default-deny per app | selected apps |
