@@ -278,3 +278,36 @@ func socksRepHost(t *testing.T, proxyAddr, host string, port int) byte {
 	}
 	return rep[1]
 }
+
+func TestSessionRulesAndLearning(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	tpl, _ := config.TemplateFor(config.TemplateLockdown)
+	p := c.Active()
+	p.Guard, p.DefaultPolicy, p.Learning = tpl.Guard, tpl.Policy, tpl.Learning
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	g := New(monitor.New(10), nil)
+	g.Apply(c, false)
+	e := g.Engine(p.Name)
+	req := rules.Request{Host: "new.example", Port: 443}
+	if d := e.Evaluate(req); d.Action != rules.Block || d.RuleID != "" {
+		t.Fatalf("lockdown default: %+v", d)
+	}
+	if err := g.AddSessionRule(p.Name, rules.Rule{Action: rules.Allow, Host: "new.example", Ports: "443"}); err != nil {
+		t.Fatal(err)
+	}
+	if d := e.Evaluate(req); d.Action != rules.Allow {
+		t.Fatalf("session rule not used: %+v", d)
+	}
+	// Session rules survive a config re-apply but are not saved in the config.
+	g.Apply(c, false)
+	if d := g.Engine(p.Name).Evaluate(req); d.Action != rules.Allow || len(c.Active().Rules) != 0 {
+		t.Fatal("session rule lost on apply or leaked into config")
+	}
+	g.ClearSessionRules("")
+	if d := g.Engine(p.Name).Evaluate(req); d.Action != rules.Block {
+		t.Fatal("clear failed")
+	}
+}

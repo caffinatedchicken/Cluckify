@@ -132,4 +132,7 @@ var da = map[string]string{
 	"browsers and Proxifier are also quarantined – a web page can trigger this and cut off all browsing (or everything routed through Proxifier)": "browsere og Proxifier sættes også i karantæne – en hjemmeside kan udløse det og afbryde al browsing (eller alt, der går gennem Proxifier)",
 	"a relay (Proxifier) was blocked after repeated violations – a web page could cut off your internet":                                          "en videresender (Proxifier) blev blokeret efter gentagne overtrædelser – en hjemmeside kunne afbryde dit internet",
 	"browsers and relays such as Proxifier are only warned, never blocked – a web page cannot cut off your internet":                              "browsere og videresendere som Proxifier advares kun, blokeres aldrig – en hjemmeside kan ikke afbryde dit internet",
+	"LEARNING": "LEARNING",
+	"connections that no rule decides are listed for your approval; nothing is approved automatically": "forbindelser, som ingen regel afgør, vises til din godkendelse; intet godkendes automatisk",
+	"unknown connections were not listed as expected (%d item(s))":                                     "ukendte forbindelser blev ikke vist som forventet (%d element(er))",
 }

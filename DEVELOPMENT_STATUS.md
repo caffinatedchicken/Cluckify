@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.2.5 – LEARNING, LOCKDOWN, notification levels
+
+- **LEARNING (per profile):** connections that no rule or blocklist decided (only the default policy) are listed on the new *Learning* page with program, host, port, count and time. Nothing is approved automatically. Decisions: *Allow 5 min* (expiring rule), *Allow this session* (in-memory rule until CLUCKIFY exits), *Allow always* / *Block always* (profile rule), *Ignore*. Behind Proxifier, rules omit the program (it would only say Proxifier.exe). The list is bounded (1000 entries); self-test connections are never recorded.
+- **Templates:** NORMAL, STRICT, **LEARNING** (allow + list) and **LOCKDOWN** (deny by default + STRICT limits + list, with a confirmation dialog). Templates only change protection settings, never upstream, DNS, lists or rules.
+- **Notifications:** *All*, *Important only* (kill switch, quarantine, errors, blocked connections waiting in LOCKDOWN) or *Off*. Older configs keep their behaviour.
+- CLUCKAUDIT: "LEARNING" simulation (an undecided connection is listed and blocked under deny-by-default; a rule-decided one is not).
+- Tests: 81 passing, `-race` clean. GUI not run in the sandbox.
+
 ## 0.2.4 – stricter simulations (second Windows test)
 
 - Windows test of 0.2.3 confirmed: Proxifier.exe is listed as "Warning only" and traffic keeps flowing.

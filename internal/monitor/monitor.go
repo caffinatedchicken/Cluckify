@@ -92,6 +92,7 @@ const (
 	EventError      EventKind = "error"
 	EventBan        EventKind = "ban"     // CLUCKBAN quarantine started
 	EventBanWarn    EventKind = "banwarn" // CLUCKBAN warning (shared client, not blocked)
+	EventLearn      EventKind = "learn"   // LEARNING: new connection blocked, waiting for approval
 )
 
 // Event is something the UI may want to notify the user about.

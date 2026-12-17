@@ -50,6 +50,7 @@ const (
 	pgAudit
 	pgRules
 	pgProtect
+	pgLearn
 	pgLists
 	pgProxy
 	pgNet
@@ -167,6 +168,7 @@ type App struct {
 	pxProfile, pxName, pxNew, pxDel                               HWND
 	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter HWND
 	pxDNS, pxLAN, pxLog, pxRet, pxOmit, pxNotify, pxTray, pxAuto  HWND
+	pxNotifyLbl                                                   HWND
 	pxTheme, pxLang, pxApply, pxSaved                             HWND
 	pxImport, pxExport                                            HWND
 	bindNames, ksNames                                            []string
@@ -186,22 +188,26 @@ type App struct {
 	lp                                                        listsPage
 	au                                                        auditPage
 	pp                                                        protectPage
+	lp2                                                       learnPage
 	statuses                                                  []gateway.Status
 	rulesProfLbl, rulesProf                                   HWND
 	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
 	pxDnsLbl, pxDnsMode, pxDnsURLLbl, pxDnsURL, pxDnsFallback HWND
 	pxGuardHdr, pxPortsLbl, pxPorts, pxBlockLAN, pxGuardNote  HWND
 	pxTplNormal, pxTplStrict                                  HWND
+	pxLearn, pxTplLearning, pxTplLockdown                     HWND
+	tplPolicy                                                 rules.Action // set by a template, saved on Apply
 
-	tray         NOTIFYICONDATAW
-	taskbarMsg   uint32
-	trayHintDone bool
-	ticks        int
-	lastNotify   time.Time
-	pendingBlock int
-	lastEvent    string
-	quitting     bool
-	ready        bool
+	tray            NOTIFYICONDATAW
+	taskbarMsg      uint32
+	trayHintDone    bool
+	ticks           int
+	lastNotify      time.Time
+	lastLearnNotify time.Time
+	pendingBlock    int
+	lastEvent       string
+	quitting        bool
+	ready           bool
 }
 
 var theApp *App
@@ -462,7 +468,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.learn", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -574,6 +580,9 @@ func (a *App) build() {
 	a.building = pgProtect
 	a.buildProtect()
 
+	a.building = pgLearn
+	a.buildLearn()
+
 	a.building = pgLists
 	a.buildLists()
 
@@ -619,7 +628,8 @@ func (a *App) build() {
 	lbl("proxy.retention")
 	a.pxRet = a.edit("", ES_NUMBER)
 	a.pxOmit = a.check(T("proxy.omithosts"), nil)
-	a.pxNotify = a.check(T("proxy.notify"), nil)
+	a.pxNotifyLbl = a.label(T("notify.level"), roleMuted)
+	a.pxNotify = a.combo([]string{T("notify.all"), T("notify.important"), T("notify.off")}, 0, nil)
 	a.pxTray = a.check(T("proxy.tray"), nil)
 	a.pxAuto = a.check(T("proxy.autostart"), nil)
 	lbl("proxy.theme")
@@ -636,6 +646,9 @@ func (a *App) build() {
 	a.pxBlockLAN = a.check(T("guard.lan"), nil)
 	a.pxTplNormal = a.button(T("guard.tpl.normal"), roleButton, func() { a.applyGuardTemplate(config.TemplateNormal) })
 	a.pxTplStrict = a.button(T("guard.tpl.strict"), roleButton, func() { a.applyGuardTemplate(config.TemplateStrict) })
+	a.pxLearn = a.check(T("guard.learn"), nil)
+	a.pxTplLearning = a.button(T("guard.tpl.learning"), roleButton, func() { a.applyGuardTemplate(config.TemplateLearning) })
+	a.pxTplLockdown = a.button(T("guard.tpl.lockdown"), roleButton, func() { a.applyGuardTemplate(config.TemplateLockdown) })
 	a.pxGuardNote = a.label(T("guard.note"), roleMuted)
 
 	// Network
@@ -823,10 +836,14 @@ func (a *App) layout() {
 		move(a.pxLbls[7], rlx, yy+S(4), S(195), rowH)
 		move(a.pxRet, rfx, yy, S(80), rowH)
 		yy += S(34)
-		for _, c := range []HWND{a.pxOmit, a.pxNotify, a.pxTray, a.pxAuto} {
+		for _, c := range []HWND{a.pxOmit, a.pxTray, a.pxAuto} {
 			move(c, rlx, yy, cw-(rlx-x0), rowH)
 			yy += S(30)
 		}
+		yy += S(4)
+		move(a.pxNotifyLbl, rlx, yy+S(4), S(195), rowH)
+		move(a.pxNotify, rfx, yy, S(260), S(200))
+		yy += S(34)
 		yy += S(6)
 		move(a.pxLbls[8], rlx, yy+S(4), S(195), rowH)
 		move(a.pxTheme, rfx, yy, S(200), S(200))
@@ -847,9 +864,14 @@ func (a *App) layout() {
 		move(a.pxPorts, rfx, yy, S(200), rowH)
 		yy += S(34)
 		move(a.pxBlockLAN, rlx, yy, gw, rowH)
+		yy += S(30)
+		move(a.pxLearn, rlx, yy, gw, rowH)
 		yy += S(32)
 		move(a.pxTplNormal, rlx, yy, S(180), S(30))
 		move(a.pxTplStrict, rlx+S(190), yy, S(180), S(30))
+		yy += S(36)
+		move(a.pxTplLearning, rlx, yy, S(180), S(30))
+		move(a.pxTplLockdown, rlx+S(190), yy, S(180), S(30))
 		yy += S(38)
 		move(a.pxGuardNote, rlx, yy, gw, S(80))
 	case pgEndpoints:
@@ -858,6 +880,8 @@ func (a *App) layout() {
 		a.layoutLists(x0, y, cw, ch)
 	case pgProtect:
 		a.layoutProtect(x0, y, cw, ch)
+	case pgLearn:
+		a.layoutLearn(x0, y, cw, ch)
 	case pgAudit:
 		a.layoutAudit(x0, y, cw, ch)
 	case pgNet:
@@ -913,6 +937,8 @@ func (a *App) showPage(p int) {
 		a.refreshLists()
 	case pgProtect:
 		a.refreshProtect()
+	case pgLearn:
+		a.refreshLearn(true)
 	case pgConn:
 		a.refreshConns()
 	}
@@ -1589,6 +1615,8 @@ func (a *App) loadProxyPage() {
 	setChecked(a.pxDirect, !p.DenyDirect)
 	setText(a.pxPorts, p.Guard.AllowedPorts)
 	setChecked(a.pxBlockLAN, p.Guard.BlockLAN)
+	setChecked(a.pxLearn, p.Learning)
+	a.tplPolicy = ""
 	lm := 0
 	switch p.LogMode {
 	case "blocked":
@@ -1613,7 +1641,7 @@ func (a *App) loadProxyPage() {
 	setChecked(a.pxLog, c.Logging.Enabled)
 	setText(a.pxRet, fmt.Sprint(c.Logging.RetentionDays))
 	setChecked(a.pxOmit, c.Logging.OmitHosts)
-	setChecked(a.pxNotify, c.UI.Notifications)
+	send(a.pxNotify, CB_SETCURSEL, uintptr(map[string]int{config.NotifyAll: 0, config.NotifyImportant: 1, config.NotifyOff: 2}[c.UI.Notify()]), 0)
 	setChecked(a.pxTray, c.UI.MinimizeToTray)
 	setChecked(a.pxAuto, c.UI.StartProxy)
 	th := 0
@@ -1675,6 +1703,11 @@ func (a *App) applyProxyPage() {
 	}
 	p.DenyDirect = !checked(a.pxDirect)
 	p.Guard = config.Guard{AllowedPorts: strings.TrimSpace(getText(a.pxPorts)), BlockLAN: checked(a.pxBlockLAN)}
+	p.Learning = checked(a.pxLearn)
+	if a.tplPolicy != "" {
+		p.DefaultPolicy = a.tplPolicy
+		a.tplPolicy = ""
+	}
 	if err := p.Guard.Validate(); err != nil {
 		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
 		return
@@ -1695,7 +1728,8 @@ func (a *App) applyProxyPage() {
 		c.Logging.RetentionDays = 7
 	}
 	c.Logging.OmitHosts = checked(a.pxOmit)
-	c.UI.Notifications = checked(a.pxNotify)
+	c.UI.NotifyLevel = []string{config.NotifyAll, config.NotifyImportant, config.NotifyOff}[max(comboSel(a.pxNotify), 0)]
+	c.UI.Notifications = c.UI.NotifyLevel == config.NotifyAll
 	c.UI.MinimizeToTray = checked(a.pxTray)
 	c.UI.StartProxy = checked(a.pxAuto)
 	oldTheme, oldLang := c.UI.Theme, c.UI.Language
@@ -1722,12 +1756,18 @@ func (a *App) applyProxyPage() {
 // applyGuardTemplate fills the guard controls from a template; the user
 // still confirms with "Apply".
 func (a *App) applyGuardTemplate(name string) {
-	g, ok := config.TemplateGuard(name)
+	t, ok := config.TemplateFor(name)
 	if !ok {
 		return
 	}
-	setText(a.pxPorts, g.AllowedPorts)
-	setChecked(a.pxBlockLAN, g.BlockLAN)
+	if name == config.TemplateLockdown &&
+		msgBox(a.hwnd, i18n.T("guard.tpl.lockdown.confirm"), version.Name, MB_YESNO|MB_ICONWARNING) != IDYES {
+		return
+	}
+	setText(a.pxPorts, t.Guard.AllowedPorts)
+	setChecked(a.pxBlockLAN, t.Guard.BlockLAN)
+	setChecked(a.pxLearn, t.Learning)
+	a.tplPolicy = t.Policy
 	setText(a.pxSaved, i18n.T("guard.tpl.filled"))
 }
 
@@ -1947,6 +1987,9 @@ func (a *App) tick() {
 
 	a.pollLists()
 	a.pollAudit()
+	if a.page == pgLearn {
+		a.refreshLearn(false)
+	}
 	if a.page == pgProtect && a.ticks%2 == 0 {
 		a.refreshQuarantine()
 		pInvalidateRect.Call(a.pp.hdList.h, 0, 0)
@@ -1955,20 +1998,36 @@ func (a *App) tick() {
 		pInvalidateRect.Call(a.lp.list.h, 0, 0)
 	}
 
-	// Events → notifications.
+	// Events → notifications (level: all / important / off).
+	lvl := a.cfg.UI.Notify()
+	important := lvl != config.NotifyOff
+	all := lvl == config.NotifyAll
 	for _, e := range a.d.Mon.DrainEvents() {
 		a.lastEvent = e.Time.Format("15:04:05") + "  " + e.Message
 		switch e.Kind {
 		case monitor.EventKillSwitch:
-			a.balloon(T("notify.ks"), e.Message, true)
+			if important {
+				a.balloon(T("notify.ks"), e.Message, true)
+			}
 		case monitor.EventBan:
-			a.balloon(T("ban.notify"), a.banEventText(e.Message), true)
+			if important {
+				a.balloon(T("ban.notify"), a.banEventText(e.Message), true)
+			}
+		case monitor.EventLearn:
+			if important && time.Since(a.lastLearnNotify) > 10*time.Second {
+				a.balloon(T("learn.notify"), e.Message, false)
+				a.lastLearnNotify = time.Now()
+			}
 		case monitor.EventBanWarn:
-			a.balloon(T("ban.warn.notify"), a.banEventText(e.Message), true)
+			if all {
+				a.balloon(T("ban.warn.notify"), a.banEventText(e.Message), true)
+			}
 		case monitor.EventError:
-			a.balloon(version.Name, e.Message, true)
+			if important {
+				a.balloon(version.Name, e.Message, true)
+			}
 		case monitor.EventBlocked:
-			if a.cfg.UI.Notifications {
+			if all {
 				if time.Since(a.lastNotify) > 5*time.Second {
 					msg := e.Message
 					if a.pendingBlock > 0 {

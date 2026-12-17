@@ -59,6 +59,9 @@ type Profile struct {
 	// Guard holds profile-wide restrictions (CLUCKGUARD) that are checked
 	// before any rule; allow rules and lists cannot override them.
 	Guard Guard `json:"guard,omitempty"`
+	// Learning records connections that only the default policy decided,
+	// so the user can approve them (LEARNING / LOCKDOWN templates).
+	Learning bool `json:"learning,omitempty"`
 }
 
 // Guard is the user-mode part of CLUCKGUARD for traffic through an endpoint.
@@ -82,19 +85,46 @@ func (g Guard) Validate() error {
 // Profile templates. They only set the guard; everything else in a profile
 // (upstream, DNS, lists, rules) is kept.
 const (
-	TemplateNormal = "normal"
-	TemplateStrict = "strict"
+	TemplateNormal   = "normal"
+	TemplateStrict   = "strict"
+	TemplateLearning = "learning"
+	TemplateLockdown = "lockdown"
 )
+
+// Template is the protection part of a profile set by a template.
+type Template struct {
+	Guard    Guard
+	Policy   rules.Action
+	Learning bool
+}
+
+// TemplateFor returns a template. Upstream, DNS, lists and rules of a
+// profile are never touched by templates.
+//
+//	NORMAL   – allow by default, no guard, no learning
+//	STRICT   – ports 80,443 only, no local network
+//	LEARNING – allow by default, record unknown connections for review
+//	LOCKDOWN – deny by default + STRICT guard; unknown connections are
+//	           blocked and listed for approval
+func TemplateFor(name string) (Template, bool) {
+	strict := Guard{AllowedPorts: "80,443", BlockLAN: true}
+	switch name {
+	case TemplateNormal:
+		return Template{Policy: rules.Allow}, true
+	case TemplateStrict:
+		return Template{Guard: strict, Policy: rules.Allow}, true
+	case TemplateLearning:
+		return Template{Policy: rules.Allow, Learning: true}, true
+	case TemplateLockdown:
+		return Template{Guard: strict, Policy: rules.Block, Learning: true}, true
+	}
+	return Template{}, false
+}
 
 // TemplateGuard returns the guard settings of a template.
 func TemplateGuard(name string) (Guard, bool) {
-	switch name {
-	case TemplateNormal:
-		return Guard{}, true
-	case TemplateStrict:
-		return Guard{AllowedPorts: "80,443", BlockLAN: true}, true
-	}
-	return Guard{}, false
+	t, ok := TemplateFor(name)
+	return t.Guard, ok
 }
 
 // BlockList is a registered blocklist. Its data lives in the list store
@@ -256,8 +286,30 @@ type UI struct {
 	Theme          string `json:"theme"`    // "dark" or "light"
 	Language       string `json:"language"` // "", "en" or "da" ("" = Windows language)
 	MinimizeToTray bool   `json:"minimizeToTray"`
-	Notifications  bool   `json:"notifications"`
-	StartProxy     bool   `json:"startProxy"`
+	Notifications  bool   `json:"notifications"` // legacy: notifications for blocked connections
+	// NotifyLevel: "all", "important" (kill switch, quarantine, errors) or
+	// "off". Empty = derived from Notifications (older configs).
+	NotifyLevel string `json:"notifyLevel,omitempty"`
+	StartProxy  bool   `json:"startProxy"`
+}
+
+// Notification levels.
+const (
+	NotifyAll       = "all"
+	NotifyImportant = "important"
+	NotifyOff       = "off"
+)
+
+// Notify returns the effective notification level.
+func (u UI) Notify() string {
+	switch u.NotifyLevel {
+	case NotifyAll, NotifyImportant, NotifyOff:
+		return u.NotifyLevel
+	}
+	if u.Notifications {
+		return NotifyAll
+	}
+	return NotifyImportant
 }
 
 // Config is the whole settings file.

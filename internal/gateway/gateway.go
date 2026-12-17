@@ -23,6 +23,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
+	"github.com/caffinatedchicken/Cluckify/internal/learn"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
@@ -77,6 +78,11 @@ type Gateway struct {
 	wanted   bool                     // whether endpoints should be running
 
 	hard *rules.Engine // HARD DENY tier shared by all endpoints
+	// Learn records connections for LEARNING-mode profiles.
+	Learn *learn.Recorder
+	// session rules live in memory only (approved "for this session").
+	session map[string][]rules.Rule
+	base    map[string]baseRules
 	// Ban is CLUCKBAN, shared by all endpoints (one app = one quarantine).
 	Ban *ban.Manager
 }
@@ -89,7 +95,13 @@ type ListSource interface {
 // New creates an empty gateway.
 func New(mon *monitor.Monitor, lookup proxy.ProcessLookup) *Gateway {
 	g := &Gateway{Mon: mon, Lookup: lookup, inst: map[string]*instance{}, engines: map[string]*rules.Engine{},
-		hard: rules.NewEngine(rules.Allow, nil), Ban: ban.New()}
+		hard: rules.NewEngine(rules.Allow, nil), Ban: ban.New(), Learn: learn.New(),
+		session: map[string][]rules.Rule{}, base: map[string]baseRules{}}
+	g.Learn.OnNew = func(it learn.Item) {
+		if mon != nil {
+			mon.Event(monitor.EventLearn, fmt.Sprintf("%s → %s:%d", orUnknown(it.App), it.Host, it.Port))
+		}
+	}
 	g.Ban.OnQuarantine = func(e ban.Entry) {
 		if mon != nil {
 			k := monitor.EventBan
@@ -100,6 +112,63 @@ func New(mon *monitor.Monitor, lookup proxy.ProcessLookup) *Gateway {
 		}
 	}
 	return g
+}
+
+type baseRules struct {
+	def   rules.Action
+	rules []rules.Rule
+}
+
+func orUnknown(app string) string {
+	if app == "" {
+		return "?"
+	}
+	return app
+}
+
+// AddSessionRule adds a rule to a profile that lasts until CLUCKIFY exits.
+// It is evaluated after the profile's own rules.
+func (g *Gateway) AddSessionRule(profile string, r rules.Rule) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r.ID = "session-" + config.NewID()
+	r.Enabled = true
+	if r.Note == "" {
+		r.Note = "session (until CLUCKIFY exits)"
+	}
+	g.session[profile] = append(g.session[profile], r)
+	g.rebuildLocked(profile)
+	return nil
+}
+
+// SessionRules returns a profile's session rules.
+func (g *Gateway) SessionRules(profile string) []rules.Rule {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]rules.Rule(nil), g.session[profile]...)
+}
+
+// ClearSessionRules removes all session rules of a profile ("" = all).
+func (g *Gateway) ClearSessionRules(profile string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for p := range g.session {
+		if profile == "" || p == profile {
+			delete(g.session, p)
+			g.rebuildLocked(p)
+		}
+	}
+}
+
+func (g *Gateway) rebuildLocked(profile string) {
+	e, b := g.engines[profile], g.base[profile]
+	if e == nil {
+		return
+	}
+	e.Set(b.def, append(append([]rules.Rule(nil), b.rules...), g.session[profile]...))
 }
 
 // HardDeny returns the shared HARD DENY engine.
@@ -120,6 +189,7 @@ func settingsFor(e config.Endpoint, p *config.Profile) proxy.Settings {
 	ports, _ := rules.ParsePortSet(p.Guard.AllowedPorts) // validated with the config
 	return proxy.Settings{
 		Guard:       proxy.Guard{Ports: ports, PortSpec: p.Guard.AllowedPorts, BlockLAN: p.Guard.BlockLAN},
+		Learning:    p.Learning,
 		EndpointID:  e.ID,
 		Endpoint:    e.Name,
 		Profile:     p.Name,
@@ -155,6 +225,8 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 	for _, p := range cfg.Profiles {
 		seen[p.Name] = true
 		pr := rules.PruneExpired(p.Rules, timeNow())
+		g.base[p.Name] = baseRules{p.DefaultPolicy, pr}
+		pr = append(append([]rules.Rule(nil), pr...), g.session[p.Name]...)
 		e := g.engines[p.Name]
 		if e != nil {
 			e.Set(p.DefaultPolicy, pr)
@@ -234,6 +306,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 		in.srv.SetRules(g.engines[p.Name])
 		in.srv.SetHardDeny(g.hard)
 		in.srv.SetQuarantine(g.Ban)
+		in.srv.SetObserver(g.Learn)
 
 		shouldRun := run && e.Enabled
 		if in.srv.Running() && (!shouldRun || in.listen != e.Listen) {

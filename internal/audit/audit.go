@@ -26,6 +26,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
+	"github.com/caffinatedchicken/Cluckify/internal/learn"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
@@ -296,6 +297,9 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 
 	// Program protection (CLUCKGUARD, user mode).
 	guardChecks(add, st, tl, opt)
+	if st.Learning {
+		learningCheck(add, tl, opt)
+	}
 
 	// Blocklists.
 	for _, l := range s.Lists {
@@ -585,6 +589,28 @@ func protectionChecks(tl *testListener, opt Options) []Result {
 	return r
 }
 
+// learningCheck proves that a connection no rule decided is listed for
+// review, and that a rule-decided one is not.
+func learningCheck(add func(string, Level, string, ...any), tl *testListener, opt Options) {
+	rec := learn.New()
+	eng := rules.NewEngine(rules.Block, []rules.Rule{{ID: "r", Enabled: true, Action: rules.Block, Host: "ruled.audit-canary.invalid"}})
+	st := proxy.Settings{Profile: "audit", Learning: true}
+	env := simEnv{rules: eng, app: "cluckify-audit-canary.exe"}
+	o := simulateWith(st, envWith(env, rec), net.JoinHostPort("unknown.audit-canary.invalid", "443"), opt.Timeout)
+	simulateWith(st, envWith(env, rec), net.JoinHostPort("ruled.audit-canary.invalid", "443"), opt.Timeout)
+	items := rec.List()
+	switch {
+	case o.err != nil:
+		add("LEARNING", Info, "inconclusive: %v", o.err)
+	case len(items) == 1 && items[0].Host == "unknown.audit-canary.invalid" && items[0].Blocked && o.refused:
+		add("LEARNING", Simulated, "connections that no rule decides are listed for your approval; nothing is approved automatically")
+	default:
+		add("LEARNING", Failed, "unknown connections were not listed as expected (%d item(s))", len(items))
+	}
+}
+
+func envWith(e simEnv, o proxy.Observer) simEnv { e.observer = o; return e }
+
 type hostMatcher string
 
 func (h hostMatcher) Match(host string) bool { return host == string(h) }
@@ -605,11 +631,12 @@ func simulate(st proxy.Settings, adapter proxy.AdapterCheck, target string, to t
 
 // simEnv holds optional extras of a simulated proxy instance.
 type simEnv struct {
-	adapter proxy.AdapterCheck
-	rules   *rules.Engine
-	hard    *rules.Engine
-	ban     proxy.Quarantine
-	app     string // simulated client executable
+	adapter  proxy.AdapterCheck
+	rules    *rules.Engine
+	hard     *rules.Engine
+	ban      proxy.Quarantine
+	observer proxy.Observer
+	app      string // simulated client executable
 }
 
 func simulateWith(st proxy.Settings, env simEnv, target string, to time.Duration) simResult {
@@ -625,6 +652,7 @@ func simulateWith(st proxy.Settings, env simEnv, target string, to time.Duration
 	}
 	srv.SetHardDeny(env.hard)
 	srv.SetQuarantine(env.ban)
+	srv.SetObserver(env.observer)
 	st.EndpointID, st.LogMode = "audit-sim", "off"
 	srv.SetSettings(st)
 	cl, sv := net.Pipe()

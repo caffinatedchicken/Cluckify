@@ -1,8 +1,13 @@
-**CLUCKIFY 0.2.4 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.2.5 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.2.5
+- **LEARNING page** – profiles with LEARNING on list every connection that no rule or blocklist decided. You decide: *Allow 5 min*, *Allow this session*, *Allow always*, *Block always* or *Ignore*. Nothing is approved automatically.
+- **New templates** on the Profiles page: **LEARNING** (allow and list) and **LOCKDOWN** (block everything not allowed, STRICT port/LAN limits, approve on the Learning page).
+- **Notifications: All / Important only / Off** (Profiles page, replaces the old checkbox).
 
 ### What's new in 0.2.4
 - **Stricter self-test:** a simulation now only counts as "refused" when CLUCKIFY itself refused. Before, a test answer lost on the way back (Windows loopback reset) was counted as a refusal – which showed up as a false "CLUCKBAN release: failed" and could in theory have let a refusal check pass.

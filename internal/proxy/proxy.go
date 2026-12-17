@@ -46,6 +46,8 @@ type Settings struct {
 	Resolver dns.Resolver
 	// Guard holds profile-wide port and local-network restrictions.
 	Guard Guard
+	// Learning reports connections decided only by the default policy.
+	Learning bool
 }
 
 // ProcessLookup identifies the local process that owns a client connection.
@@ -92,6 +94,7 @@ type Server struct {
 	rules    atomic.Pointer[rules.Engine]
 	hard     atomic.Pointer[rules.Engine] // HARD DENY tier, shared by all endpoints
 	ban      atomic.Pointer[banHolder]
+	learn    atomic.Pointer[learnHolder]
 	tripped  atomic.Bool
 
 	mu        sync.Mutex
@@ -127,6 +130,23 @@ type Quarantine interface {
 }
 
 type banHolder struct{ q Quarantine }
+
+// Observer receives connections that only the default policy decided
+// (LEARNING mode).
+type Observer interface {
+	Observe(profile, app, host string, port int, blocked bool)
+}
+
+type learnHolder struct{ o Observer }
+
+// SetObserver sets the LEARNING recorder (nil = none).
+func (s *Server) SetObserver(o Observer) {
+	if o == nil {
+		s.learn.Store(nil)
+		return
+	}
+	s.learn.Store(&learnHolder{o})
+}
 
 // SetHardDeny sets the HARD DENY engine (nil = none). It is evaluated before
 // everything else; its rules can only block.
@@ -519,7 +539,16 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 		return true, why
 	}
 	d := s.rules.Load().Evaluate(req)
+	// 4. LEARNING: only connections no rule or list decided are recorded.
+	if d.RuleID == "" && st.Learning && (mc.PID == 0 || mc.PID != s.SelfPID) && !isAuditClient(mc.Client) {
+		if h := s.learn.Load(); h != nil {
+			h.o.Observe(st.Profile, mc.App, mc.Host, mc.Port, d.Action == rules.Block)
+		}
+	}
 	if d.Action == rules.Block {
+		if d.RuleID == "" && st.Learning {
+			return true, d.Reason + " (LEARNING: approve it on the Learning page)"
+		}
 		return true, d.Reason
 	}
 	return false, ""
@@ -693,4 +722,9 @@ func closeWrite(c net.Conn) {
 
 func dialCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), dialTimeout+5*time.Second)
+}
+
+func isAuditClient(addr string) bool {
+	_, ok := auditClients.Load(addr)
+	return ok
 }

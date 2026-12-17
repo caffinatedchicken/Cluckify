@@ -313,3 +313,19 @@ func TestSimulationDataLossIsNotRefusal(t *testing.T) {
 		t.Fatalf("data loss reported as %s", got[0].Level)
 	}
 }
+
+func TestAuditLearning(t *testing.T) {
+	c := config.Default()
+	c.Endpoints[0].Listen = freePort(t)
+	c.Active().Learning = true
+	g := gateway.New(monitor.New(10), nil)
+	g.Apply(c, true)
+	defer g.StopAll()
+	rs := Run(context.Background(), g.Snapshots(), g.Mon, Options{Bypass: -1, HardDeny: -1})
+	if r := find(rs, "Default", "LEARNING"); r == nil || r.Level != Simulated {
+		t.Fatalf("%+v", r)
+	}
+	if len(g.Learn.List()) != 0 {
+		t.Fatal("audit wrote into the live learning list")
+	}
+}
