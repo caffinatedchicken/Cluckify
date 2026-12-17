@@ -1,0 +1,28 @@
+**CLUCKIFY 0.2.0 – Privacy Gateway for Windows 10/11 (x64)**
+
+Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
+Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
+Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.2
+- **Endpoints** – several independent local proxies (HTTP · HTTPS · SOCKS5), e.g. `3686` everyday · `3687` VPN only. Create, clone, rename, enable/disable and delete them; each has its own profile, statistics and protection status. A failing endpoint never affects the others, and traffic never falls back to another profile. Localhost-only by default.
+- **Profiles** – per endpoint: rules, upstream proxy, adapter binding, kill switch, "allow direct internet" (untick for VPN-only, fails closed), log level, DNS and blocklists. Duplicate, rename, import/export.
+- **CLUCKDNS** – encrypted DNS (DoH) per endpoint with verified presets (Quad9, Cloudflare, AdGuard, Control D) or your own URL. Fail-closed: no silent fallback to unencrypted DNS. Remote DNS when an upstream proxy is used.
+- **CLUCKFILTER** – blocklists per profile (HaGeZi Multi PRO, HaGeZi Threat Intelligence Feeds, StevenBlack, your own HTTPS URL or a file). Downloads only when you click; license shown first; SHA-256, last 3 versions kept, one-click rollback. Your own Allow rules always win over lists.
+- **CLUCKAUDIT** – Self-test page: live tests and safe in-memory simulations (dead upstream, VPN drop, DNS failure), reported as ✓ verified / assumed / ⚠ not protected / ✗ failed. Detects when another program intercepts CLUCKIFY's connections.
+- **Loop protection** – refuses connections that come back into CLUCKIFY (e.g. via Proxifier). With Proxifier, add the rule `Cluckify.exe → Direct` first in the list.
+
+Verified on real Windows (ProtonVPN + Proxifier): endpoints, adapter binding, kill switch incl. simulated drop, DoH via Quad9, three blocklists, interception and loop checks – **0 failed** in the final self-test, with and without Proxifier.
+
+### Included since 0.1
+- CLUCKPROXY: HTTP / HTTPS (CONNECT) / SOCKS5, IPv4 + IPv6, upstream chaining (HTTP/SOCKS5 with auth), no TLS interception ever
+- CLUCKBLOCKER: rules per app, host, IP/CIDR and port; allowlist/blocklist mode; temporary rules
+- CLUCKMONITOR: live connections, system-wide view marking non-proxied traffic as *not protected*, optional private logs
+- Native Win32 UI, dark/light theme, tray, English + Danish
+
+### Known limitations
+- Only apps that use an endpoint are filtered – system-wide enforcement (WFP) is planned for 0.3
+- Self-test check texts are English only
+- On some Windows systems CLUCKIFY's error answers on loopback are occasionally reset; the self-test retries and shows it
+
+Full details: [DEVELOPMENT_STATUS.md](https://github.com/caffinatedchicken/Cluckify/blob/main/DEVELOPMENT_STATUS.md) · [SECURITY.md](https://github.com/caffinatedchicken/Cluckify/blob/main/SECURITY.md)

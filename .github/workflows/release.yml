@@ -35,7 +35,8 @@ jobs:
           name: Cluckify-windows-x64
           path: dist/
       # Publishes a release once per version: bump internal/version/version.go
-      # on main to release the next one. Existing releases are never touched.
+      # on main to release the next one. Existing releases keep their assets;
+      # only their notes are refreshed from .github/RELEASE_NOTES.md.
       - name: Publish release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -43,7 +44,9 @@ jobs:
           TAG: v${{ steps.ver.outputs.version }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists – nothing to publish."
+            # Assets are never replaced; only the description is refreshed.
+            gh release edit "$TAG" --notes-file .github/RELEASE_NOTES.md
+            echo "Release $TAG exists – notes updated, assets untouched."
             exit 0
           fi
           PRE=""
