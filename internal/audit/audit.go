@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
@@ -116,6 +117,8 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			add(check, Info, "inconclusive – the test connection never reached CLUCKIFY (intercepted, see 'interception')")
 		case err == nil:
 			add(check, Verified, okText)
+		case strings.Contains(err.Error(), "forcibly closed") || strings.Contains(err.Error(), "reset"):
+			add(check, Failed, "the connection reached CLUCKIFY but was reset before the answer arrived – if this persists, security software filtering local connections is the likely cause (%v)", err)
 		default:
 			add(check, Failed, "%v", err)
 		}
@@ -128,6 +131,7 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 	if st.Upstream.Type == "" && st.BindAdapter == "" {
 		var rep byte
 		var body string
+		before := tl.accepts.Load()
 		err, reached := auditDial(s.Addr, opt.Timeout, func(c net.Conn) error {
 			var e error
 			rep, body, e = socksOverConn(c, tl.Addr(), opt.Timeout)
@@ -147,8 +151,10 @@ func checkEndpoint(ctx context.Context, s gateway.Snapshot, tl *testListener, op
 			add("relay", Verified, "relays traffic end to end")
 		case rep == 0x02:
 			add("relay", Info, "test connection to 127.0.0.1 was blocked by this profile's rules")
+		case rep == 0 && tl.accepts.Load() == before:
+			add("relay", Failed, "CLUCKIFY's outbound connection never reached the local test server – it was diverted by another program (typically Proxifier without a 'Cluckify.exe → Direct' rule first in the list)")
 		case rep == 0:
-			add("relay", Failed, "CLUCKIFY accepted the test connection but its outbound connection to the local test server was diverted – another tool (e.g. Proxifier) redirects CLUCKIFY's own outbound traffic. Add the rule 'Cluckify.exe → Direct' first in Proxifier")
+			add("relay", Failed, "the test server answered, but the data was lost on the way back (received %q) – typical of security software that filters local connections (antivirus web/network shield, VPN app filter)", body)
 		default:
 			add("relay", Failed, "unexpected SOCKS5 reply %d", rep)
 		}
@@ -301,7 +307,8 @@ func globalChecks(mon *monitor.Monitor, opt Options) []Result {
 // ---------------------------------------------------------------- helpers
 
 type testListener struct {
-	l net.Listener
+	l       net.Listener
+	accepts atomic.Int64
 }
 
 func newTestListener() (*testListener, error) {
@@ -309,20 +316,28 @@ func newTestListener() (*testListener, error) {
 	if err != nil {
 		return nil, err
 	}
+	t := &testListener{l: l}
 	go func() {
 		for {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
+			t.accepts.Add(1)
 			go func() {
 				c.SetDeadline(time.Now().Add(5 * time.Second))
 				io.WriteString(c, auditBanner)
+				// Graceful close (FIN, then drain) so Windows does not reset
+				// the connection before the banner is delivered.
+				if tc, ok := c.(*net.TCPConn); ok {
+					tc.CloseWrite()
+					io.Copy(io.Discard, io.LimitReader(c, 4096))
+				}
 				c.Close()
 			}()
 		}
 	}()
-	return &testListener{l: l}, nil
+	return t, nil
 }
 
 func (t *testListener) Addr() string { return t.l.Addr().String() }

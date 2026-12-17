@@ -1,6 +1,12 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.6_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.7_
+
+## 0.2.0-alpha.7 – third Windows self-test
+
+- Result with alpha.6: **interception verified on both endpoints**, all simulations verified (kill-switch drop, DNS fail-closed), **live DoH via Quad9 verified**, three blocklists verified. Remaining: HTTP probe reset (`forcibly closed`) on both endpoints; relay on the direct endpoint lost its data.
+- Fix: **lingering close** (FIN + short drain) after HTTP error responses and SOCKS refusals – avoids Windows sending RST and the client losing the answer (same technique as Go's net/http `closeWriteAndWait`). This also makes block pages/refusals reach apps reliably on Windows.
+- Relay diagnostics: the test server counts accepts, so the audit now tells apart "outbound connection diverted (Proxifier)" from "answer lost on the way back (security software filtering loopback)". The test server also closes gracefully.
 
 ## 0.2.0-alpha.6 – self-test made reliable next to Proxifier
 

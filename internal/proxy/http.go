@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
@@ -19,6 +20,20 @@ func writeHTTPError(c net.Conn, code int, msg string) {
 	body := msg + "\n"
 	fmt.Fprintf(c, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\nX-Cluckify: %s\r\n\r\n%s",
 		code, http.StatusText(code), len(body), version.Version, body)
+	lingeringClose(c)
+}
+
+// lingeringClose sends FIN and briefly drains the client before the socket
+// is closed. On Windows, closing a socket that still has (or soon receives)
+// unread data sends a TCP RST, and the peer may then lose the response we
+// just wrote ("An existing connection was forcibly closed"). Go's own HTTP
+// server does the same (closeWriteAndWait).
+func lingeringClose(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		cw.CloseWrite()
+		c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		io.Copy(io.Discard, io.LimitReader(c, 64<<10))
+	}
 }
 
 func (s *Server) handleHTTP(c net.Conn, br *bufio.Reader) {

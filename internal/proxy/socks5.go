@@ -32,6 +32,11 @@ const (
 func socksReply(w io.Writer, rep byte) {
 	// BND.ADDR 0.0.0.0:0 — we don't disclose the outbound address.
 	w.Write([]byte{0x05, rep, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+	if rep != repSucceeded {
+		if c, ok := w.(net.Conn); ok {
+			lingeringClose(c) // make sure the client reads the refusal (Windows RST)
+		}
+	}
 }
 
 func (s *Server) handleSOCKS5(c net.Conn, br *bufio.Reader) {
