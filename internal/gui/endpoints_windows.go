@@ -29,7 +29,7 @@ func (a *App) buildEndpoints() {
 	p := &a.ep
 	p.note = a.label(T("ep.note"), roleMuted)
 	p.list = a.list([]colDef{{"col.name", 130}, {"col.addr", 135}, {"col.profile", 125}, {"col.status", 150},
-		{"col.route", 170}, {"col.security", 230}, {"col.active", 55}, {"col.allowed", 65}, {"col.blockedN", 70},
+		{"col.route", 170}, {"col.dns", 170}, {"col.security", 260}, {"col.active", 55}, {"col.allowed", 65}, {"col.blockedN", 70},
 		{"col.failedN", 60}, {"col.up", 75}, {"col.down", 80}},
 		a.epCell, a.epColor, func(r int) string {
 			if r < len(a.statuses) {
@@ -159,18 +159,20 @@ func (a *App) epCell(r, c int) string {
 	case 4:
 		return x.Route
 	case 5:
-		return securityText(x)
+		return x.DNS
 	case 6:
-		return fmt.Sprint(x.Stats.Active)
+		return securityText(x)
 	case 7:
-		return fmt.Sprint(x.Stats.Allowed)
+		return fmt.Sprint(x.Stats.Active)
 	case 8:
-		return fmt.Sprint(x.Stats.Blocked)
+		return fmt.Sprint(x.Stats.Allowed)
 	case 9:
-		return fmt.Sprint(x.Stats.Failed)
+		return fmt.Sprint(x.Stats.Blocked)
 	case 10:
-		return humanBytes(x.Stats.Up)
+		return fmt.Sprint(x.Stats.Failed)
 	case 11:
+		return humanBytes(x.Stats.Up)
+	case 12:
 		return humanBytes(x.Stats.Down)
 	}
 	return ""
@@ -189,6 +191,9 @@ func securityText(x gateway.Status) string {
 	}
 	if x.DenyDirect {
 		parts = append(parts, T("sec.nodirect"))
+	}
+	if x.EncryptedDNS {
+		parts = append(parts, T("sec.encdns"))
 	}
 	if x.DefaultDeny {
 		parts = append(parts, T("sec.allowlist"))

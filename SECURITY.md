@@ -14,12 +14,14 @@ For traffic that **an application sends through CLUCKPROXY**:
 - If the kill switch is armed and its adapter goes down, all proxied connections are closed within about 1 second and new ones are refused until the adapter returns.
 - TLS is never decrypted. No certificates are generated or installed.
 - With a SOCKS5 or HTTP upstream, destination host names are forwarded unresolved, so the PC does not make a local DNS lookup (remote DNS). This holds only if the client also sends host names (e.g. `socks5h://`, Firefox "Proxy DNS").
+- With a DoH DNS setting (0.2+), host names are resolved over HTTPS to the chosen resolver, pinned to its bootstrap IPs. If that fails, the connection fails; Windows DNS is used only if the user explicitly ticks the fallback option, and the UI then no longer shows "encrypted DNS".
+- Each endpoint is an independent proxy instance: a failing endpoint never changes another endpoint's behaviour, and a connection is never handled with another endpoint's profile.
 
 ## What CLUCKIFY does NOT guarantee
 
 - **Applications that ignore the proxy are not filtered or protected.** This includes Windows services, updaters, many games and any malware. CLUCKIFY shows them in the System monitor as *Bypasses proxy – NOT protected*.
 - The kill switch is not a system-wide kill switch. Use your VPN client's own kill switch, or Windows Firewall rules, for that.
-- In direct mode, DNS goes through Windows' resolver and may leave outside a VPN tunnel.
+- With the "Windows DNS" setting, DNS goes through Windows' resolver and may leave outside a VPN tunnel.
 - Per-application rules rely on identifying the client process from the Windows TCP table. A local process can lie about nothing here, but any local process **can use the proxy**: the proxy has no authentication because it listens on loopback only.
 - VPN detection is a name-based heuristic, labelled as such.
 - The `.exe` is not code-signed yet. Verify downloads with the SHA-256 checksum published with each release.

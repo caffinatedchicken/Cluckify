@@ -100,6 +100,8 @@ func (s *Server) handleSOCKS5(c net.Conn, br *bufio.Reader) {
 			rep, st = repNotAllowed, monitor.StatusBlocked
 		case errors.Is(err, ErrBind):
 			rep = repNetworkUnreachable
+		case errors.Is(err, ErrDNS):
+			rep = repHostUnreachable
 		case errors.As(err, &ne) && ne.Timeout():
 			rep = repHostUnreachable
 		default:

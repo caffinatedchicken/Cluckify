@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
@@ -176,10 +177,11 @@ type App struct {
 	// about
 	aboutText, aboutVer, aboutLink, aboutCfg HWND
 
-	ep                                       endpointPage
-	statuses                                 []gateway.Status
-	rulesProfLbl, rulesProf                  HWND
-	pxDup, pxDirect, pxLogModeLbl, pxLogMode HWND
+	ep                                                        endpointPage
+	statuses                                                  []gateway.Status
+	rulesProfLbl, rulesProf                                   HWND
+	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
+	pxDnsLbl, pxDnsMode, pxDnsURLLbl, pxDnsURL, pxDnsFallback HWND
 
 	tray         NOTIFYICONDATAW
 	taskbarMsg   uint32
@@ -579,6 +581,16 @@ func (a *App) build() {
 	a.pxDirect = a.check(T("proxy.direct"), nil)
 	a.pxLogModeLbl = a.label(T("proxy.logmode"), roleMuted)
 	a.pxLogMode = a.combo([]string{T("log.all"), T("log.blocked"), T("log.off")}, 0, nil)
+	a.pxDnsLbl = a.label(T("proxy.dns"), roleMuted)
+	dnsItems := []string{T("dns.system")}
+	for _, p := range dns.Presets {
+		dnsItems = append(dnsItems, "DoH · "+p.Name)
+	}
+	dnsItems = append(dnsItems, T("dns.custom"))
+	a.pxDnsMode = a.combo(dnsItems, 0, a.syncProxyEnable)
+	a.pxDnsURLLbl = a.label(T("proxy.dnsurl"), roleMuted)
+	a.pxDnsURL = a.edit("", 0)
+	a.pxDnsFallback = a.check(T("proxy.dnsfallback"), nil)
 	a.pxDNS = a.label(T("proxy.dnsnote"), roleMuted)
 	a.pxLAN = a.check(T("proxy.allowlan"), nil)
 	a.pxLog = a.check(T("proxy.logging"), nil)
@@ -761,7 +773,15 @@ func (a *App) layout() {
 		move(a.pxLogModeLbl, lx, yy+S(4), S(185), rowH)
 		move(a.pxLogMode, fx2, yy, colW, S(200))
 		yy += S(38)
-		move(a.pxDNS, lx, yy, S(490), S(64))
+		move(a.pxDnsLbl, lx, yy+S(4), S(185), rowH)
+		move(a.pxDnsMode, fx2, yy, colW, S(320))
+		yy += S(34)
+		move(a.pxDnsURLLbl, lx, yy+S(4), S(185), rowH)
+		move(a.pxDnsURL, fx2, yy, colW, rowH)
+		yy += S(32)
+		move(a.pxDnsFallback, lx, yy, S(490), rowH)
+		yy += S(32)
+		move(a.pxDNS, lx, yy, S(490), S(70))
 
 		yy = y
 		rlx, rfx := rx, rx+S(200)
@@ -1512,6 +1532,18 @@ func (a *App) loadProxyPage() {
 		lm = 2
 	}
 	send(a.pxLogMode, CB_SETCURSEL, uintptr(lm), 0)
+	dsel := 0
+	if p.DNS.Mode == "doh" {
+		dsel = len(dns.Presets) + 1 // custom
+		for i, pr := range dns.Presets {
+			if pr.ID == p.DNS.Preset {
+				dsel = i + 1
+			}
+		}
+	}
+	send(a.pxDnsMode, CB_SETCURSEL, uintptr(dsel), 0)
+	setText(a.pxDnsURL, p.DNS.URL)
+	setChecked(a.pxDnsFallback, p.DNS.AllowFallback)
 	setChecked(a.pxLAN, c.AllowLAN)
 	setChecked(a.pxLog, c.Logging.Enabled)
 	setText(a.pxRet, fmt.Sprint(c.Logging.RetentionDays))
@@ -1541,6 +1573,9 @@ func (a *App) syncProxyEnable() {
 		enable(h, up)
 	}
 	enable(a.pxKSAdapter, checked(a.pxKS))
+	d := comboSel(a.pxDnsMode)
+	enable(a.pxDnsURL, d == len(dns.Presets)+1)
+	enable(a.pxDnsFallback, d > 0)
 }
 
 func (a *App) applyProxyPage() {
@@ -1575,6 +1610,14 @@ func (a *App) applyProxyPage() {
 	}
 	p.DenyDirect = !checked(a.pxDirect)
 	p.LogMode = []string{"", "blocked", "off"}[max(comboSel(a.pxLogMode), 0)]
+	switch d := comboSel(a.pxDnsMode); {
+	case d <= 0:
+		p.DNS = config.DNSConfig{}
+	case d <= len(dns.Presets):
+		p.DNS = config.DNSConfig{Mode: "doh", Preset: dns.Presets[d-1].ID, AllowFallback: checked(a.pxDnsFallback)}
+	default:
+		p.DNS = config.DNSConfig{Mode: "doh", URL: strings.TrimSpace(getText(a.pxDnsURL)), AllowFallback: checked(a.pxDnsFallback)}
+	}
 	c.AllowLAN = checked(a.pxLAN)
 	c.Logging.Enabled = checked(a.pxLog)
 	fmt.Sscan(getText(a.pxRet), &c.Logging.RetentionDays)

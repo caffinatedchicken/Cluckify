@@ -183,3 +183,31 @@ func TestReconcileAddDisableRemove(t *testing.T) {
 	}
 	_ = fmt.Sprint
 }
+
+func TestDNSStatusAndInvalidDNSFailsClosed(t *testing.T) {
+	c := twoEndpointConfig(t)
+	c.Profile(c.Endpoints[0].Profile).DNS = config.DNSConfig{Mode: "doh", Preset: "quad9"}
+	g := New(monitor.New(10), nil)
+	g.Apply(c, true)
+	defer g.StopAll()
+	st := g.Statuses()
+	if st[0].DNS != "DoH Quad9 Secure" || !st[0].EncryptedDNS {
+		t.Fatalf("dns status %+v", st[0])
+	}
+	if st[1].EncryptedDNS {
+		t.Fatal("system DNS must not be reported as encrypted")
+	}
+	// Fallback allowed → not reported as encrypted.
+	c.Profile(c.Endpoints[0].Profile).DNS.AllowFallback = true
+	g.Apply(c, true)
+	if g.Statuses()[0].EncryptedDNS {
+		t.Fatal("DoH with plaintext fallback reported as encrypted")
+	}
+	// Broken DNS settings: the endpoint must stop instead of using plaintext DNS.
+	c.Profile(c.Endpoints[0].Profile).DNS = config.DNSConfig{Mode: "doh", URL: "http://insecure.example/dns-query"}
+	g.Apply(c, true)
+	st = g.Statuses()
+	if st[0].Running || st[0].Err == "" || !st[1].Running {
+		t.Fatalf("invalid DNS must stop only that endpoint: %+v / %+v", st[0], st[1])
+	}
+}

@@ -2,6 +2,8 @@
 
 _Status: planning document · added 2026-12-17 · extends the original project vision_
 
+**Progress:** multiple endpoints ✅ (0.2.0-alpha.1) · CLUCKDNS DoH ✅ (0.2.0-alpha.2) · CLUCKFILTER v1 ⏳ next · CLUCKAUDIT v1 ⏳
+
 This document turns the "Privacy Gateway" feature brief into a staged, verifiable plan. **Nothing described here is implemented yet** unless it is marked ✅ (already shipped in 0.1). The rule from the brief applies everywhere: *never report protection as active unless the enforcement mechanism is operational.*
 
 ---
@@ -89,7 +91,7 @@ Endpoints and policies must be re-verified before each release. Presets ship **d
 |---|---|---|---|---|
 | Quad9 Secure | `https://dns.quad9.net/dns-query` | `dns.quad9.net` | Malware blocking, DNSSEC | States it never logs end-user IPs; Swiss non-profit; also DoQ/DoH3 |
 | Quad9 Unsecured | `https://dns10.quad9.net/dns-query` | `dns10.quad9.net` | None (DNSSEC only) | Same policy |
-| Cloudflare 1.1.1.1 | `https://cloudflare-dns.com/dns-query` | `one.one.one.one` | None | Commits not to write querying IPs to disk; independent privacy examination. *Endpoint taken from Cloudflare docs; re-check before shipping* |
+| Cloudflare 1.1.1.1 | `https://cloudflare-dns.com/dns-query` | `one.one.one.one` | None | Commits not to write querying IPs to disk; independent privacy examination. Endpoint confirmed in Cloudflare's DoH docs (2026-12-17) |
 | AdGuard DNS – Default | `https://dns.adguard-dns.com/dns-query` | `dns.adguard-dns.com` | Ads + trackers | Free; also offers DoQ. Server software is AGPLv3 open source |
 | AdGuard DNS – Unfiltered | `https://unfiltered.adguard-dns.com/dns-query` | `unfiltered.adguard-dns.com` | None | |
 | AdGuard DNS – Family | `https://family.adguard-dns.com/dns-query` | `family.adguard-dns.com` | Ads, trackers, adult, safe search | |

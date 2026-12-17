@@ -1,6 +1,17 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.1_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.2_
+
+## 0.2.0-alpha.2 – CLUCKDNS (checkpoint 2)
+
+- [x] `internal/dns`: dependency-free DNS-over-HTTPS client (RFC 8484 POST, ID 0, EDNS(0) padding to 128 bytes), response parser with compression and CNAME chains, A+AAAA in parallel, TTL cache (30 s–1 h, negative caching, size cap). Fuzzed (~144k inputs, no crash).
+- [x] Verified presets (Quad9 ×2, Cloudflare, AdGuard ×3, Control D ×3) with **bootstrap IPs**, so the resolver's own name is never looked up in plaintext. No preset is selected by default.
+- [x] Per-profile DNS setting (Windows DNS / preset / custom DoH URL, optional plaintext fallback). Each endpoint gets its **own** resolver instance and cache; DoH queries leave through the profile's bound adapter.
+- [x] Fail-closed: if encrypted DNS fails, the connection fails – never a silent fallback to Windows DNS (unless the user ticks fallback). Invalid DNS settings stop only that endpoint.
+- [x] Upstream profiles keep remote DNS (the local resolver is never used).
+- [x] UI: DNS selector on *Profiles*, DNS column and "encrypted DNS" indicator on *Endpoints* (shown only when DoH without fallback, or remote DNS via upstream).
+- [x] Tests: 39 passing (`-race`), incl. "resolver failure never falls back to the OS" and "upstream ignores the local resolver".
+- [ ] Not verifiable in the build sandbox: live queries to public resolvers (outbound network blocked there). Verify on Windows: profile → DNS "Quad9 Secure", browse via the endpoint, check `on.quad9.net`.
 
 ## 0.2.0-alpha.1 – multiple endpoints (checkpoint 1 of the Privacy Gateway MVP)
 
@@ -10,7 +21,7 @@ _Last updated: 2026-12-17 · version 0.2.0-alpha.1_
 - [x] Isolation: start errors are recorded per endpoint; kill switch and stop close only that endpoint's connections; connections are always handled by the endpoint they arrived on.
 - [x] Monitor: per-endpoint statistics; connections carry endpoint + profile; per-profile log mode.
 - [x] UI: new *Endpoints* page, *Profiles* page (duplicate, direct-connections switch, log mode), profile selector on *Rules*, endpoint column in *Connections*, aggregated header status.
-- [x] Tests: 28 tests; new gateway tests prove independence, failure isolation, no direct fallback, and live reconfiguration. Headless smoke test with three endpoints confirmed block / allow / deny-direct per profile.
+- [x] Tests: 27 tests; new gateway tests prove independence, failure isolation, no direct fallback, and live reconfiguration. Headless smoke test with three endpoints confirmed block / allow / deny-direct per profile.
 
 ## Completed
 
@@ -47,5 +58,5 @@ _Last updated: 2026-12-17 · version 0.2.0-alpha.1_
 
 1. Run `dist/Cluckify.exe` on Windows 11, configure Firefox with SOCKS5 `127.0.0.1:3686` + "Proxy DNS", browse, block a host from *Connections*, and confirm the block, the notification and the System monitor marking.
 2. Fix any UI issues found, then add a GitHub Actions workflow (`go test ./...` + `./build.sh` + checksum) and tag `v0.1.1`.
-3. Continue 0.2: ~~multiple endpoints~~ (done, alpha.1) → **CLUCKDNS DoH with fail-closed, per profile** (next) → CLUCKFILTER v1 → CLUCKAUDIT v1. One checkpoint (tests green + release) after each.
+3. Continue 0.2: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → **CLUCKFILTER v1** (next: local blocklists per profile, HaGeZi suggested, manual update with SHA-256 + rollback) → CLUCKAUDIT v1. One checkpoint (tests green + release) after each.
 4. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.

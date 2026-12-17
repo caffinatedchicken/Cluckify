@@ -16,7 +16,7 @@
 ## 0.2 – Privacy Gateway MVP (core)
 - ✅ (alpha.1) **Multiple proxy endpoints**, each bound to its own profile (e.g. 3686 Maximum · 3687 Balanced · 3688 VPN-only), fully user-configurable, isolated, with per-endpoint statistics
 - ✅ (alpha.1) Profiles: duplicate; per-profile rules, upstream, adapter, kill switch, fail-closed policy, log level; "direct connections allowed?" switch
-- **CLUCKDNS**: DoH resolver for the proxy with cache, fail-closed (no silent fallback to Windows DNS), DNS through upstream/bound adapter, verified presets (Quad9, Cloudflare, AdGuard, Control D) + custom
+- ✅ (alpha.2) **CLUCKDNS**: DoH resolver per endpoint with cache, fail-closed (no silent fallback to Windows DNS), DNS through the bound adapter, remote DNS via upstream, verified presets (Quad9, Cloudflare, AdGuard, Control D) + custom
 - **CLUCKFILTER v1**: local blocklists (hosts / domain / adblock-domain), wildcard + subdomain matching, de-dup, allow/deny lists per profile, manual update with validation, SHA-256 and rollback
 - **CLUCKAUDIT v1**: local tests only, reporting *Verified* / *Assumed* / *Not protected*
 - Optional SOCKS5 username/password on the listener, SOCKS5 UDP ASSOCIATE

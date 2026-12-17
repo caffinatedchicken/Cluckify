@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 )
 
@@ -49,8 +50,39 @@ type Profile struct {
 	// DenyDirect: fail closed unless an upstream proxy or a bound adapter is used.
 	DenyDirect    bool         `json:"denyDirect,omitempty"`
 	LogMode       string       `json:"logMode,omitempty"` // "" (all), "blocked", "off"
+	DNS           DNSConfig    `json:"dns,omitempty"`
 	DefaultPolicy rules.Action `json:"defaultPolicy"`
 	Rules         []rules.Rule `json:"rules"`
+}
+
+// DNSConfig selects how a profile resolves host names for direct and
+// adapter-bound connections (CLUCKDNS). With an upstream proxy, host names are
+// always passed to the upstream unresolved (remote DNS) and this is unused.
+type DNSConfig struct {
+	Mode          string   `json:"mode,omitempty"`   // "" or "system" (Windows DNS), "doh"
+	Preset        string   `json:"preset,omitempty"` // preset id (see internal/dns)
+	URL           string   `json:"url,omitempty"`    // custom DoH URL when Preset is ""
+	Bootstrap     []string `json:"bootstrap,omitempty"`
+	AllowFallback bool     `json:"allowFallback,omitempty"` // fall back to Windows DNS (weakens privacy)
+}
+
+// Validate checks the DNS settings.
+func (d DNSConfig) Validate() error {
+	switch d.Mode {
+	case "", "system":
+		return nil
+	case "doh":
+	default:
+		return fmt.Errorf("unknown DNS mode %q", d.Mode)
+	}
+	if d.Preset != "" {
+		if dns.PresetByID(d.Preset) == nil {
+			return fmt.Errorf("unknown DNS preset %q", d.Preset)
+		}
+		return nil
+	}
+	_, err := dns.NewDoH(dns.DoHOptions{URL: d.URL, Bootstrap: d.Bootstrap})
+	return err
 }
 
 // Endpoint is one local proxy listener with its own profile.
@@ -214,6 +246,9 @@ func (c *Config) Validate() error {
 		case "", "blocked", "off":
 		default:
 			return fmt.Errorf("profile %q: invalid log mode %q", p.Name, p.LogMode)
+		}
+		if err := p.DNS.Validate(); err != nil {
+			return fmt.Errorf("profile %q: %w", p.Name, err)
 		}
 		switch p.Upstream.Type {
 		case "", "none":

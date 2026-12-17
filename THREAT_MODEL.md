@@ -38,9 +38,9 @@
 | # | Adversary / event | Goal | Planned mitigation | Residual risk |
 |---|---|---|---|---|
 | T13 | Poisoned or hijacked blocklist source | Block legitimate sites, or allow-list malicious ones via a crafted list | HTTPS only, size + format validation, SHA-256 shown, diff of added/removed counts, versioned store with rollback; lists can only *block* (allow entries come from the user) | A compromised upstream maintainer |
-| T14 | Encrypted DNS resolver fails or is blocked | Force fallback to plaintext DNS | Fail-closed per profile; no automatic fallback; bootstrap IPs pinned in presets | User can choose a "compatibility" profile |
+| T14 | Encrypted DNS resolver fails or is blocked | Force fallback to plaintext DNS | ✅ 0.2: fail-closed per profile; fallback only if explicitly ticked (then not shown as encrypted); bootstrap IPs pinned in presets | User can tick fallback |
 | T15 | Malicious or dishonest DNS resolver | Log or alter answers | User chooses provider; policies documented; DNSSEC-validating presets available | Trust in the chosen resolver |
-| T16 | DoH bootstrap lookup leaks | Reveal resolver use via plaintext DNS | Presets carry bootstrap IPs; custom URLs resolved once via the profile's route | Custom URL without IP |
+| T16 | DoH bootstrap lookup leaks | Reveal resolver use via plaintext DNS | ✅ 0.2: presets carry bootstrap IPs; custom URLs (no bootstrap) resolve the resolver's own name via Windows once per connection | Custom URL without IP |
 | T17 | External diagnostic service | Learn the user's IP / usage | External tests off by default, named before running, never automatic | User-initiated tests reveal the IP to that service |
 | T18 | Another local user or app using a higher-privacy endpoint | Abuse a VPN-only route | Optional per-endpoint SOCKS5 auth and allowed-app list | Same-user malware |
 | T19 | False sense of security | User believes all traffic is protected | CLUCKAUDIT separates *Verified* / *Assumed* / *Not protected*; protection layer named on every indicator | Users ignoring warnings |

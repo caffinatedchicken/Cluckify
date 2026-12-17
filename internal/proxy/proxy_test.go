@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -293,4 +295,69 @@ func waitFor(t *testing.T, f func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("condition not met")
+}
+
+type stubResolver struct {
+	m   map[string]net.IP
+	err error
+	n   int
+}
+
+func (s *stubResolver) Name() string { return "stub DNS" }
+func (s *stubResolver) Resolve(_ context.Context, host string) ([]net.IP, error) {
+	s.n++
+	if s.err != nil {
+		return nil, s.err
+	}
+	if ip, ok := s.m[host]; ok {
+		return []net.IP{ip}, nil
+	}
+	return nil, errors.New("no such host")
+}
+
+func TestUsesProfileResolver(t *testing.T) {
+	s, addr := startProxy(t, rules.Allow, nil)
+	_, _, port := origin(t)
+	res := &stubResolver{m: map[string]net.IP{"intranet.test": net.IPv4(127, 0, 0, 1)}}
+	s.SetSettings(Settings{Resolver: res})
+	body, rep, err := socksGet(addr, "intranet.test", port, "/dns")
+	if err != nil || rep != 0 || body != "hello /dns" {
+		t.Fatalf("body=%q rep=%d err=%v", body, rep, err)
+	}
+	if res.n != 1 {
+		t.Fatalf("resolver used %d times", res.n)
+	}
+	waitFor(t, func() bool { return s.Mon.Stats().Active == 0 })
+	if r := s.Mon.List()[0].Route; !strings.Contains(r, "stub DNS") {
+		t.Fatalf("route %q", r)
+	}
+}
+
+func TestResolverFailureNeverFallsBackToSystem(t *testing.T) {
+	s, addr := startProxy(t, rules.Allow, nil)
+	_, _, port := origin(t)
+	s.SetSettings(Settings{Resolver: &stubResolver{err: errors.New("DoH server unreachable")}})
+	// "localhost" is resolvable by the OS; the proxy must still refuse.
+	_, rep, err := socksGet(addr, "localhost", port, "/")
+	if err != nil || rep != repHostUnreachable {
+		t.Fatalf("expected host unreachable, rep=%d err=%v", rep, err)
+	}
+	waitFor(t, func() bool { return s.Mon.Stats().Failed == 1 })
+	if r := s.Mon.List()[0].Reason; !strings.Contains(r, "DNS resolution failed") {
+		t.Fatalf("reason %q", r)
+	}
+}
+
+func TestUpstreamIgnoresLocalResolver(t *testing.T) {
+	_, _, port := origin(t)
+	_, upAddr := startProxy(t, rules.Allow, nil)
+	front, frontAddr := startProxy(t, rules.Allow, nil)
+	res := &stubResolver{err: errors.New("must not be called")}
+	front.SetSettings(Settings{Upstream: config.Upstream{Type: "socks5", Address: upAddr}, Resolver: res})
+	if body, rep, err := socksGet(frontAddr, "localhost", port, "/r"); err != nil || rep != 0 || body != "hello /r" {
+		t.Fatalf("body=%q rep=%d err=%v", body, rep, err)
+	}
+	if res.n != 0 {
+		t.Fatal("local resolver was used although an upstream does remote DNS")
+	}
 }

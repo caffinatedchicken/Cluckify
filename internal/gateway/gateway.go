@@ -11,11 +11,18 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 )
@@ -30,6 +37,8 @@ type Status struct {
 	Tripped                   bool
 	KSAdapter                 string
 	Route                     string // "direct", "HTTP → host:port", …
+	DNS                       string // how host names are resolved
+	EncryptedDNS              bool   // DoH without plaintext fallback, or remote DNS via upstream
 	DenyDirect                bool
 	DefaultDeny               bool
 	Stats                     monitor.Stats
@@ -40,6 +49,9 @@ type instance struct {
 	srv    *proxy.Server
 	err    error
 	listen string // address the server was started with
+
+	resolver dns.Resolver // this endpoint's own CLUCKDNS instance (own cache)
+	dnsKey   string       // settings the resolver was built from
 }
 
 // Gateway owns all endpoint instances. Safe for concurrent use.
@@ -131,7 +143,16 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 			in.err = errUnknownProfile(e.Profile)
 			continue
 		}
-		in.srv.SetSettings(settingsFor(e, p))
+		st := settingsFor(e, p)
+		res, err := in.resolverFor(p)
+		if err != nil {
+			// Invalid DNS settings: refuse to run rather than silently using plaintext DNS.
+			in.srv.Stop()
+			in.err = err
+			continue
+		}
+		st.Resolver = res
+		in.srv.SetSettings(st)
 		in.srv.SetRules(g.engines[p.Name])
 
 		shouldRun := run && e.Enabled
@@ -149,6 +170,61 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 		} else if !shouldRun {
 			in.err = nil
 		}
+	}
+}
+
+// resolverFor returns the endpoint's resolver for profile p, rebuilding it
+// only when DNS or routing settings changed (so the cache survives).
+func (in *instance) resolverFor(p *config.Profile) (dns.Resolver, error) {
+	if p.DNS.Mode != "doh" {
+		in.resolver, in.dnsKey = nil, ""
+		return nil, nil
+	}
+	b, _ := json.Marshal(struct {
+		D config.DNSConfig
+		B string
+	}{p.DNS, p.BindAdapter})
+	if key := string(b); key == in.dnsKey && in.resolver != nil {
+		return in.resolver, nil
+	}
+	opts := dns.DoHOptions{URL: p.DNS.URL, Bootstrap: p.DNS.Bootstrap, Dial: adapterDialer(p.BindAdapter)}
+	if pr := dns.PresetByID(p.DNS.Preset); pr != nil {
+		opts.Name, opts.URL, opts.Bootstrap = "DoH "+pr.Name, pr.URL, pr.Bootstrap
+	}
+	doh, err := dns.NewDoH(opts)
+	if err != nil {
+		return nil, err
+	}
+	var r dns.Resolver = doh
+	if p.DNS.AllowFallback {
+		r = dns.WithFallback{Primary: doh, Fallback: dns.System{}}
+	}
+	in.resolver = r
+	in.dnsKey = string(b)
+	return r, nil
+}
+
+// adapterDialer makes DNS queries leave through the same adapter as the
+// profile's traffic. A missing adapter is an error, never a fallback.
+func adapterDialer(adapter string) dns.DialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+		if adapter != "" {
+			v4, v6, err := netinfo.AdapterIPs(adapter)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %s", proxy.ErrBind, adapter)
+			}
+			host, _, _ := net.SplitHostPort(addr)
+			local := v4
+			if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
+				local = v6
+			}
+			if local == nil {
+				return nil, fmt.Errorf("%w: no suitable address on %s", proxy.ErrBind, adapter)
+			}
+			d.LocalAddr = &net.TCPAddr{IP: local}
+		}
+		return d.DialContext(ctx, network, addr)
 	}
 }
 
@@ -220,6 +296,16 @@ func (g *Gateway) Statuses() []Status {
 			Enabled: in.ep.Enabled, Running: in.srv.Running(), KillSwitch: ks, Tripped: tripped,
 			KSAdapter: st.KillSwitch.Adapter, DenyDirect: st.DenyDirect,
 			Route: Route(st), Stats: g.Mon.EndpointStats(in.ep.ID),
+		}
+		switch {
+		case st.Upstream.Type != "":
+			s.DNS, s.EncryptedDNS = "remote (via upstream)", true
+		case st.Resolver != nil:
+			s.DNS = st.Resolver.Name()
+			_, fb := st.Resolver.(dns.WithFallback)
+			s.EncryptedDNS = !fb
+		default:
+			s.DNS = "Windows DNS (plaintext)"
 		}
 		if in.err != nil {
 			s.Err = in.err.Error()

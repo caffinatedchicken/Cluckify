@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
@@ -37,6 +38,10 @@ type Settings struct {
 	// DenyDirect refuses connections that would leave without an upstream
 	// proxy or a bound adapter ("VPN only" style profiles).
 	DenyDirect bool
+	// Resolver resolves host names for direct/bound connections (CLUCKDNS).
+	// nil = the dialer resolves through the operating system. Never used with
+	// an upstream proxy: then host names are passed on unresolved.
+	Resolver dns.Resolver
 }
 
 // ProcessLookup identifies the local process that owns a client connection.
@@ -53,6 +58,9 @@ var (
 	// ErrDirectDenied is returned when the profile forbids direct connections
 	// and neither an upstream proxy nor a bound adapter is configured.
 	ErrDirectDenied = errors.New("profile does not allow direct internet connections")
+	// ErrDNS is returned when the profile's encrypted resolver fails; the
+	// connection is refused instead of falling back to plaintext DNS.
+	ErrDNS = errors.New("DNS resolution failed")
 )
 
 const (
@@ -319,8 +327,10 @@ func (s *Server) Dial(ctx context.Context, host string, port int) (net.Conn, str
 	target := net.JoinHostPort(host, strconv.Itoa(port))
 	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
 	route := "direct"
+	var v4, v6 net.IP
 	if st.BindAdapter != "" {
-		v4, v6, err := netinfo.AdapterIPs(st.BindAdapter)
+		var err error
+		v4, v6, err = netinfo.AdapterIPs(st.BindAdapter)
 		if err != nil || (v4 == nil && v6 == nil) {
 			return nil, "", fmt.Errorf("%w: %s", ErrBind, st.BindAdapter)
 		}
@@ -364,11 +374,53 @@ func (s *Server) Dial(ctx context.Context, host string, port int) (net.Conn, str
 	if st.DenyDirect && st.BindAdapter == "" {
 		return nil, "", ErrDirectDenied
 	}
+	if st.Resolver != nil && net.ParseIP(strings.Trim(host, "[]")) == nil {
+		return dialResolved(ctx, d, st, host, port, v4, v6, route)
+	}
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, "", err
 	}
 	return c, route, nil
+}
+
+// dialResolved resolves host with the profile's resolver (CLUCKDNS) and dials
+// the addresses in order. A resolver failure is final: there is no fallback
+// to the operating system resolver here.
+func dialResolved(ctx context.Context, d *net.Dialer, st *Settings, host string, port int, v4, v6 net.IP, route string) (net.Conn, string, error) {
+	ips, err := st.Resolver.Resolve(ctx, host)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w for %s via %s: %v", ErrDNS, host, st.Resolver.Name(), err)
+	}
+	route += " · " + st.Resolver.Name()
+	var last error
+	tried := 0
+	for _, ip := range ips {
+		dd := *d
+		if st.BindAdapter != "" {
+			local := v4
+			if ip.To4() == nil {
+				local = v6
+			}
+			if local == nil {
+				continue // address family not available on the bound adapter
+			}
+			dd.LocalAddr = &net.TCPAddr{IP: local}
+		}
+		tried++
+		c, err := dd.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(port)))
+		if err == nil {
+			return c, route, nil
+		}
+		last = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if tried == 0 {
+		return nil, "", fmt.Errorf("%w: no address of %s matches the bound adapter's address family", ErrBind, host)
+	}
+	return nil, "", last
 }
 
 // blockedDialErr reports whether a dial error is a policy decision (shown as

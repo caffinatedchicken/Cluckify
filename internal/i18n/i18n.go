@@ -156,7 +156,7 @@ var en = map[string]string{
 	"theme.dark":        "Dark",
 	"theme.light":       "Light",
 	"lang.auto":         "Windows default",
-	"proxy.dnsnote":     "DNS: with a SOCKS5 or HTTP upstream, host names are resolved by the upstream (no local DNS). In direct mode, Windows resolves names – DNS may leave outside a VPN.",
+	"proxy.dnsnote":     "With an upstream proxy, host names are resolved by the upstream (remote DNS). Otherwise the DNS choice above is used per endpoint; encrypted DNS fails closed unless fallback is ticked. Apps that resolve names themselves (SOCKS5 without 'Proxy DNS') bypass this.",
 	"saved":             "Settings saved.",
 	"restartlang":       "Language change takes effect after restarting CLUCKIFY.",
 
@@ -247,6 +247,13 @@ var en = map[string]string{
 	"profile.inuse":      "Profile \"%s\" is used by endpoint(s): %s. Assign another profile to them first.",
 	"rule.added":         "Rule added",
 	"rule.addedto":       "Added to profile %s",
+	"proxy.dns":          "DNS for direct connections:",
+	"dns.system":         "Windows DNS (unencrypted)",
+	"dns.custom":         "Custom DoH URL…",
+	"proxy.dnsurl":       "Custom DoH URL:",
+	"proxy.dnsfallback":  "If encrypted DNS fails, use Windows DNS (not recommended – can leak)",
+	"col.dns":            "DNS",
+	"sec.encdns":         "encrypted DNS",
 }
 
 var da = map[string]string{
@@ -368,7 +375,7 @@ var da = map[string]string{
 	"theme.dark":        "Mørkt",
 	"theme.light":       "Lyst",
 	"lang.auto":         "Windows-standard",
-	"proxy.dnsnote":     "DNS: Med en SOCKS5- eller HTTP-upstream slås værtsnavne op hos upstream (ingen lokal DNS). I direkte tilstand slår Windows navnene op – DNS kan gå uden om en VPN.",
+	"proxy.dnsnote":     "Med en upstream-proxy slås værtsnavne op hos upstream (remote DNS). Ellers bruges DNS-valget ovenfor pr. port; krypteret DNS er fail-closed, medmindre fallback er slået til. Programmer, der selv slår navne op (SOCKS5 uden 'Proxy DNS'), går uden om dette.",
 	"saved":             "Indstillingerne er gemt.",
 	"restartlang":       "Sprogskift træder i kraft, når CLUCKIFY genstartes.",
 
@@ -456,4 +463,11 @@ var da = map[string]string{
 	"profile.inuse":      "Profilen \"%s\" bruges af port(e): %s. Giv dem en anden profil først.",
 	"rule.added":         "Regel tilføjet",
 	"rule.addedto":       "Tilføjet til profilen %s",
+	"proxy.dns":          "DNS til direkte forbindelser:",
+	"dns.system":         "Windows DNS (ukrypteret)",
+	"dns.custom":         "Egen DoH-adresse…",
+	"proxy.dnsurl":       "Egen DoH-adresse:",
+	"proxy.dnsfallback":  "Hvis krypteret DNS fejler, brug Windows DNS (frarådes – kan lække)",
+	"col.dns":            "DNS",
+	"sec.encdns":         "krypteret DNS",
 }
