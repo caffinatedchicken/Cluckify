@@ -4,6 +4,8 @@ _Last updated: 2026-12-17 · version 0.2.0_
 
 ## 0.3.0-alpha.3 – start with Windows
 
+- **Windows test (user, 2026-12-17):** reboot with "Start CLUCKIFY with Windows", Proxifier autostart and ProtonVPN auto-connect – works. Confirms the earlier "no internet after reboot" was the start-up order (CLUCKIFY not running while Proxifier and the fail-closed kill switch were), not the stage A service. Remaining stage A item: reboot **with** the service installed.
+
 - New option on the Profiles page: **Start CLUCKIFY with Windows** – per-user `HKCU\…\CurrentVersion\Run` entry (no admin, visible in Task Manager → Startup) that starts Cluckify.exe with `--tray` (hidden in the notification area). Enabling it also enables "Start proxy when CLUCKIFY opens". If the portable exe has moved, the checkbox shows unchecked and Apply re-points the entry to the current copy.
 - Correction: alpha.2's advice referred to a "Start with Windows" option that did not exist yet (the existing option only started the proxy when CLUCKIFY was opened manually).
 
