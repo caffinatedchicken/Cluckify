@@ -1,0 +1,366 @@
+//go:build windows
+
+// Package wfpwrite makes CLUCKIFY's WFP changes. Stage B: only the canary
+// rule set (see package canary). Every change runs in one WFP transaction –
+// either all of it takes effect or none – and only objects owned by the
+// CLUCKIFY provider are ever added or deleted. It never creates hard permits
+// and never touches another provider's objects.
+//
+// Imported only by cluckify-svc and cluckify-recover, never by Cluckify.exe.
+package wfpwrite
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/caffinatedchicken/Cluckify/internal/canary"
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/wfpread"
+	"github.com/tailscale/wf"
+	"golang.org/x/sys/windows"
+)
+
+func guid(s string) windows.GUID {
+	g, err := windows.GUIDFromString("{" + s + "}")
+	if err != nil {
+		panic("bad built-in GUID " + s)
+	}
+	return g
+}
+
+// ProviderID is CLUCKIFY's provider.
+func ProviderID() wf.ProviderID { return wf.ProviderID(guid(svcproto.ProviderKey)) }
+
+// SublayerID is CLUCKIFY's sublayer.
+func SublayerID() wf.SublayerID { return wf.SublayerID(guid(canary.SublayerKey)) }
+
+// ---------------------------------------------------------------- app IDs
+
+// NTAppID computes the WFP application ID (lower-case NT device path) of a
+// path without opening it, so it also works for the non-existent canary.
+// Windows' own FwpmGetAppIdFromFileName0 needs the file to exist.
+func NTAppID(path string) (string, error) {
+	path = filepath.Clean(path)
+	vol := filepath.VolumeName(path)
+	if len(vol) != 2 || vol[1] != ':' {
+		return "", fmt.Errorf("%s: only drive-letter paths are supported", path)
+	}
+	name, _ := windows.UTF16PtrFromString(vol)
+	buf := make([]uint16, 1024)
+	if _, err := windows.QueryDosDevice(name, &buf[0], uint32(len(buf))); err != nil {
+		return "", fmt.Errorf("QueryDosDevice(%s): %w", vol, err)
+	}
+	dev := windows.UTF16ToString(buf)
+	if !strings.HasPrefix(dev, `\Device\`) {
+		// A SUBST drive or similar: refuse rather than guess.
+		return "", fmt.Errorf("drive %s maps to %q, not a device – refusing", vol, dev)
+	}
+	return strings.ToLower(dev + path[len(vol):]), nil
+}
+
+// VerifyAppIDMethod checks NTAppID against Windows' own result for an
+// existing file on the same volume. Callers must not use NTAppID for a rule
+// unless this passes.
+func VerifyAppIDMethod(existing string) error {
+	mine, err := NTAppID(existing)
+	if err != nil {
+		return err
+	}
+	theirs, err := wf.AppID(existing)
+	if err != nil {
+		return fmt.Errorf("FwpmGetAppIdFromFileName0(%s): %w", existing, err)
+	}
+	if !strings.EqualFold(mine, theirs) {
+		return fmt.Errorf("app-ID method mismatch: computed %q, Windows says %q – refusing to create rules", mine, theirs)
+	}
+	return nil
+}
+
+// CanaryAppID returns the canary path and app ID after verifying that the
+// file does not exist and that the app-ID method matches Windows'.
+func CanaryAppID(installDir, existingOnSameVolume string) (path, appID string, err error) {
+	path = canary.Path(installDir)
+	if _, err := os.Lstat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return "", "", fmt.Errorf("canary path %s exists or cannot be checked (%v) – refusing", path, err)
+	}
+	if !strings.EqualFold(filepath.VolumeName(path), filepath.VolumeName(existingOnSameVolume)) {
+		return "", "", errors.New("canary and reference file are on different volumes")
+	}
+	if err := VerifyAppIDMethod(existingOnSameVolume); err != nil {
+		return "", "", err
+	}
+	appID, err = NTAppID(path)
+	return path, appID, err
+}
+
+// ---------------------------------------------------------------- reading
+
+// Owned returns the CLUCKIFY-owned filters from raw in canary form.
+func Owned(raw *wfpread.Raw) []canary.Filter {
+	var out []canary.Filter
+	for _, r := range raw.Rules {
+		if !wfpread.IsCluckify(r.Provider) {
+			continue
+		}
+		f := canary.Filter{
+			Key:        key(windows.GUID(r.ID)),
+			Layer:      r.Layer.String(),
+			Hard:       r.HardAction,
+			Persistent: r.Persistent,
+			BootTime:   r.BootTime,
+			Disabled:   r.Disabled,
+			Action:     "other",
+		}
+		switch r.Action {
+		case wf.ActionBlock:
+			f.Action = "block"
+		case wf.ActionPermit:
+			f.Action = "permit"
+		}
+		for _, c := range r.Conditions {
+			f.Conds = append(f.Conds, canary.Cond{Field: c.Field.String(), Op: c.Op.String(), Value: fmt.Sprint(c.Value)})
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func key(g windows.GUID) string { return strings.ToLower(strings.Trim(g.String(), "{}")) }
+
+// ---------------------------------------------------------------- writing
+
+func ruleFor(spec canary.FilterSpec, appID string) *wf.Rule {
+	layer := wf.LayerALEAuthConnectV4
+	if spec.Layer == canary.LayerConnectV6 {
+		layer = wf.LayerALEAuthConnectV6
+	}
+	return &wf.Rule{
+		ID:          wf.RuleID(guid(spec.Key)),
+		Name:        "CLUCKIFY canary (stage B)",
+		Description: "Blocks only the non-existent test executable " + canary.FileName + "; affects no real application",
+		Layer:       layer,
+		Sublayer:    SublayerID(),
+		Weight:      1,
+		Conditions:  []*wf.Match{{Field: wf.FieldALEAppID, Op: wf.MatchTypeEqual, Value: appID}},
+		Action:      wf.ActionBlock,
+		Persistent:  spec.Persistent,
+		BootTime:    spec.BootTime,
+		Provider:    ProviderID(),
+		// HardAction is never set: CLUCKIFY never overrides other software.
+	}
+}
+
+func provider(persistent bool) *wf.Provider {
+	p := &wf.Provider{
+		ID:          ProviderID(),
+		Name:        "CLUCKIFY",
+		Description: "CLUCKIFY privacy suite – owns all CLUCKIFY WFP objects",
+		Persistent:  persistent,
+	}
+	if persistent {
+		// Linked to the service: per Microsoft, BFE disables this provider's
+		// persistent filters at start if the service is not set to auto-start.
+		// This is emergency procedure 2 (sc config ... start= disabled +
+		// reboot); stage B verifies how it interacts with boot-time filters.
+		p.ServiceName = svcproto.ServiceName
+	}
+	return p
+}
+
+func sublayer(persistent bool) *wf.Sublayer {
+	return &wf.Sublayer{
+		ID:          SublayerID(),
+		Name:        "CLUCKIFY",
+		Description: "CLUCKIFY filters",
+		Persistent:  persistent,
+		Provider:    ProviderID(),
+		Weight:      0x100,
+	}
+}
+
+// txWait bounds how long we wait for another session's transaction.
+const txWait = 10 * time.Second
+
+func inTx(s *wf.Session, f func() error) error {
+	tx, err := s.BeginTransaction()
+	if err != nil {
+		return fmt.Errorf("begin WFP transaction: %w", err)
+	}
+	defer tx.Abort() // no-op after a successful commit
+	if err := f(); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit WFP transaction: %w", err)
+	}
+	return nil
+}
+
+// SafeSession holds the dynamic session for Safe Recovery. Its objects are
+// deleted by WFP when the session closes – including when the process dies.
+type SafeSession struct{ s *wf.Session }
+
+// ApplySafe adds provider, sublayer and the two canary filters in a new
+// dynamic session, in one transaction.
+func ApplySafe(appID string) (*SafeSession, error) {
+	s, err := wf.New(&wf.Options{
+		Name:        "CLUCKIFY Safe Recovery",
+		Description: "Dynamic session: everything in it disappears when cluckify-svc stops",
+		Dynamic:     true,
+
+		TransactionStartTimeout: txWait,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open dynamic WFP session: %w", err)
+	}
+	err = inTx(s, func() error {
+		if err := s.AddProvider(provider(false)); err != nil {
+			return fmt.Errorf("add provider: %w", err)
+		}
+		if err := s.AddSublayer(sublayer(false)); err != nil {
+			return fmt.Errorf("add sublayer: %w", err)
+		}
+		for _, sp := range canary.Expected(canary.ModeSafe) {
+			if err := s.AddRule(ruleFor(sp, appID)); err != nil {
+				return fmt.Errorf("add filter %s: %w", sp.Key, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	return &SafeSession{s}, nil
+}
+
+// Close ends the dynamic session, which removes its objects.
+func (ss *SafeSession) Close() error {
+	if ss == nil || ss.s == nil {
+		return nil
+	}
+	err := ss.s.Close()
+	ss.s = nil
+	return err
+}
+
+// ApplyStrict replaces CLUCKIFY's objects with the persistent and boot-time
+// canary set in one transaction (used for first application and repair).
+func ApplyStrict(appID string) error {
+	s, err := wf.New(&wf.Options{Name: "CLUCKIFY Strict Lockdown", Description: "Adds persistent CLUCKIFY objects", TransactionStartTimeout: txWait})
+	if err != nil {
+		return fmt.Errorf("open WFP session: %w", err)
+	}
+	defer s.Close()
+	raw, err := readIn(s)
+	if err != nil {
+		return err
+	}
+	return inTx(s, func() error {
+		if err := deleteOwned(s, raw, nil); err != nil {
+			return err
+		}
+		if err := s.AddProvider(provider(true)); err != nil {
+			return fmt.Errorf("add provider: %w", err)
+		}
+		if err := s.AddSublayer(sublayer(true)); err != nil {
+			return fmt.Errorf("add sublayer: %w", err)
+		}
+		for _, sp := range canary.Expected(canary.ModeStrict) {
+			if err := s.AddRule(ruleFor(sp, appID)); err != nil {
+				return fmt.Errorf("add filter %s (persistent=%v boot-time=%v): %w", sp.Key, sp.Persistent, sp.BootTime, err)
+			}
+		}
+		return nil
+	})
+}
+
+func readIn(s *wf.Session) (*wfpread.Raw, error) {
+	var r wfpread.Raw
+	var err error
+	if r.Providers, err = s.Providers(); err != nil {
+		return nil, fmt.Errorf("enumerate providers: %w", err)
+	}
+	if r.Sublayers, err = s.Sublayers(); err != nil {
+		return nil, fmt.Errorf("enumerate sublayers: %w", err)
+	}
+	if r.Rules, err = s.Rules(); err != nil {
+		return nil, fmt.Errorf("enumerate filters: %w", err)
+	}
+	return &r, nil
+}
+
+// Object is one object RemoveOwned would delete / deleted.
+type Object struct {
+	Kind string // "filter", "sublayer", "provider"
+	Key  string
+	Name string
+}
+
+// Plan lists the CLUCKIFY-owned objects in deletion order (filters, then
+// sublayers, then the provider). Nothing else is ever included.
+func Plan(raw *wfpread.Raw) []Object {
+	var out []Object
+	for _, r := range raw.Rules {
+		if wfpread.IsCluckify(r.Provider) {
+			out = append(out, Object{"filter", key(windows.GUID(r.ID)), r.Name})
+		}
+	}
+	for _, sl := range raw.Sublayers {
+		if wfpread.IsCluckify(sl.Provider) {
+			out = append(out, Object{"sublayer", key(windows.GUID(sl.ID)), sl.Name})
+		}
+	}
+	for _, p := range raw.Providers {
+		if wfpread.IsCluckify(p.ID) {
+			out = append(out, Object{"provider", key(windows.GUID(p.ID)), p.Name})
+		}
+	}
+	return out
+}
+
+func deleteOwned(s *wf.Session, raw *wfpread.Raw, done *[]Object) error {
+	for _, o := range Plan(raw) {
+		var err error
+		switch o.Kind {
+		case "filter":
+			err = s.DeleteRule(wf.RuleID(guid(o.Key)))
+		case "sublayer":
+			err = s.DeleteSublayer(wf.SublayerID(guid(o.Key)))
+		case "provider":
+			err = s.DeleteProvider(wf.ProviderID(guid(o.Key)))
+		}
+		if err != nil {
+			return fmt.Errorf("delete %s %s: %w", o.Kind, o.Key, err)
+		}
+		if done != nil {
+			*done = append(*done, o)
+		}
+	}
+	return nil
+}
+
+// RemoveOwned deletes every CLUCKIFY-owned object in one transaction. It
+// works without the service. On error nothing is deleted (the transaction is
+// aborted) and the error names the object that failed.
+func RemoveOwned() ([]Object, error) {
+	s, err := wf.New(&wf.Options{Name: "CLUCKIFY recovery", Description: "Removes only CLUCKIFY-owned WFP objects", TransactionStartTimeout: txWait})
+	if err != nil {
+		return nil, fmt.Errorf("open WFP session: %w", err)
+	}
+	defer s.Close()
+	raw, err := readIn(s)
+	if err != nil {
+		return nil, err
+	}
+	var done []Object
+	err = inTx(s, func() error { return deleteOwned(s, raw, &done) })
+	if err != nil {
+		return nil, err
+	}
+	return done, nil
+}

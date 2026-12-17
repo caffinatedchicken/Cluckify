@@ -5,13 +5,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 	"unsafe"
 
+	"github.com/caffinatedchicken/Cluckify/internal/canary"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"github.com/caffinatedchicken/Cluckify/internal/wfpread"
@@ -21,6 +24,7 @@ import (
 
 type service struct {
 	log *logger
+	can *canaryMgr
 
 	mu     sync.Mutex
 	cached *svcproto.Status
@@ -31,7 +35,7 @@ func runService() {
 	l := newLogger()
 	defer l.close()
 	l.printf("start %s stage %s", version.Version, svcproto.Stage)
-	if err := svc.Run(svcproto.ServiceName, &service{log: l}); err != nil {
+	if err := svc.Run(svcproto.ServiceName, &service{log: l, can: newCanaryMgr(l)}); err != nil {
 		l.printf("service stopped with error: %v", err)
 	}
 }
@@ -43,6 +47,8 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 		s.log.printf("pipe: %v", err)
 		return true, 1
 	}
+	// Crash/restart/reboot check of the canary before accepting requests.
+	s.can.start()
 	go p.serve()
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for c := range req {
@@ -52,6 +58,7 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 		case svc.Stop, svc.Shutdown:
 			st <- svc.Status{State: svc.StopPending}
 			p.stop()
+			s.can.stop()
 			s.log.printf("stop")
 			return false, 0
 		}
@@ -64,10 +71,32 @@ func (s *service) status() *svcproto.Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cached == nil || time.Since(s.at) > 10*time.Second {
-		s.cached = wfpread.Status(version.Version)
-		s.at = time.Now()
+		st, raw := wfpread.StatusRaw(version.Version)
+		st.Canary = s.can.status(raw)
+		s.cached, s.at = st, time.Now()
 	}
 	return s.cached
+}
+
+func (s *service) invalidate() {
+	s.mu.Lock()
+	s.cached = nil
+	s.mu.Unlock()
+}
+
+// write runs a stage-B write operation.
+func (s *service) write(op string) error {
+	defer s.invalidate()
+	switch op {
+	case svcproto.OpCanarySafe:
+		return s.can.apply(canary.ModeSafe)
+	case svcproto.OpCanaryStrict:
+		return s.can.apply(canary.ModeStrict)
+	case svcproto.OpCanaryRemove:
+		_, err := s.can.remove()
+		return err
+	}
+	return svcproto.ErrBadRequest
 }
 
 // --- named pipe ----------------------------------------------------------
@@ -187,6 +216,23 @@ func (p *pipeServer) handle(h windows.Handle) {
 	if err == nil {
 		var r svcproto.Request
 		r, err = svcproto.ParseRequest(line)
+		if err == nil && svcproto.IsWriteOp(r.Op) {
+			// Write operations: only from an elevated (administrator) client.
+			if eerr := clientElevated(h); eerr != nil {
+				err = fmt.Errorf("%w: %s requires an elevated (administrator) client: %v", svcproto.ErrBadRequest, r.Op, eerr)
+			} else {
+				p.s.log.printf("write %s from pid %d (%s)", r.Op, pid, client)
+				if werr := p.s.write(r.Op); werr != nil {
+					// The operation itself failed (not a bad request): report it.
+					resp.Error = werr.Error()
+					p.s.log.printf("write %s failed: %v", r.Op, werr)
+				} else {
+					resp.OK = true
+				}
+				resp.Status = p.s.status()
+				goto send
+			}
+		}
 		if err == nil {
 			resp.OK = true
 			if r.Op == svcproto.OpStatus {
@@ -199,6 +245,7 @@ func (p *pipeServer) handle(h windows.Handle) {
 		resp.OK, resp.Error = false, err.Error()
 		p.s.log.printf("rejected request from pid %d (%s): %v", pid, client, err)
 	}
+send:
 	b, _ := json.Marshal(resp)
 	b = append(b, '\n')
 	var n uint32
@@ -275,4 +322,33 @@ func (l *logger) close() {
 	if l.f != nil {
 		l.f.Close()
 	}
+}
+
+// --- client elevation ------------------------------------------------------
+
+var procImpersonateNamedPipeClient = windows.NewLazySystemDLL("advapi32.dll").NewProc("ImpersonateNamedPipeClient")
+
+// clientElevated checks the pipe client's token. The client opens the pipe
+// with SECURITY_IDENTIFICATION, which allows querying its token but not
+// acting as it.
+func clientElevated(h windows.Handle) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if r, _, e := procImpersonateNamedPipeClient.Call(uintptr(h)); r == 0 {
+		return fmt.Errorf("impersonate: %v", e)
+	}
+	var tok windows.Token
+	err := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_QUERY, true, &tok)
+	if rerr := windows.RevertToSelf(); rerr != nil {
+		// Must never keep running as the client: stop the process.
+		panic("RevertToSelf failed: " + rerr.Error())
+	}
+	if err != nil {
+		return fmt.Errorf("open client token: %v", err)
+	}
+	defer tok.Close()
+	if !tok.IsElevated() {
+		return errors.New("client is not elevated")
+	}
+	return nil
 }

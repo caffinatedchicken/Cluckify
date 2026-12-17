@@ -84,11 +84,23 @@ Consequences:
 | Step | Content | System effect |
 |---|---|---|
 | **A** ✅ 0.3.0-alpha.1 – confirmed on Windows 2026-12-17 | Service + pipe + read-only status: enumerate WFP providers/sublayers, detect ProtonVPN and Windows Firewall, show them; `cluckify-recover --list` | none |
-| **B** | **Canary only**: rules for a non-existent test executable under Safe and Strict; automated crash (`taskkill /f`), service restart, BFE restart, reboot, sleep/resume tests; emergency procedures 1–3 verified | none for real apps |
+| **B** 🧪 0.3.0-alpha.5 – implemented, **awaiting Windows verification** ([checklist](WFP_STAGE_B_TEST.md)) | **Canary only**: rules for a non-existent test executable under Safe and Strict; crash (`taskkill /f`), service stop/restart, reboot; emergency procedures 1–3 verified. BFE restart is not tested (it would also drop ProtonVPN's and Windows Firewall's runtime state). | none for real apps |
 | **C** | Per-app **block** for one user-chosen app, Safe Recovery (dynamic) | one app |
 | **D** | **Strict Lockdown** for that app (persistent + boot-time), Unlock/Restore flows | one app, survives reboot |
 | **E** | **Lock app to proxy** (permit only to CLUCKIFY endpoints) + anti-bypass per app: DNS 53/853, QUIC (UDP 443), IPv6 policy; inbound default-deny per app | selected apps |
 | **F** | CLUCKTREE (best effort) and, last, the opt-in **system-wide kill switch** (always permits VPN client + tunnel + CLUCKIFY) | system-wide only after explicit approval with auto-revert at enable time |
+
+## 7a. Stage B implementation notes (0.3.0-alpha.5)
+- **Canary:** `%ProgramFiles%\CLUCKIFY\canary\cluckify-canary-does-not-exist.exe` (protected folder; existence is checked before every apply and in every status). Block filters at ALE_AUTH_CONNECT v4/v6 with exactly one condition, ALE_APP_ID == canary; never hard; fixed GUID keys.
+- **App ID:** `FwpmGetAppIdFromFileName0` needs an existing file, so the canary's ID (lower-case NT device path) is computed with `QueryDosDevice`. Before use, the method is checked against Windows' own result for `cluckify-svc.exe` on the same volume; a mismatch refuses the operation.
+- **Safe Recovery:** provider + sublayer + 2 filters in the service's *dynamic* session, one transaction. On any service stop they vanish; the next start reports it (clean stop vs. crash via the journal's running marker) and **never re-applies silently**. The warning stays until acknowledged (`canary remove`). Audit: *not protected*.
+- **Strict Lockdown:** persistent provider (service name `CluckifyService`) and sublayer, 2 persistent + 2 boot-time filters, one transaction (old CLUCKIFY objects are deleted in the same transaction). At start the service compares live filters with the journal and repairs missing ones in one transaction, logged and shown.
+- **Journal** `%ProgramData%\CLUCKIFY\wfp-journal.json`: users read-only; SHA-256 over mode + app ID + expected filters; a corrupt or failed journal means *no automatic action* and an error in status/audit. The service re-reads it before every operation, so an emergency removal is never undone by a stale in-memory copy.
+- **Writes** over the pipe only from an **elevated** client (token checked via `ImpersonateNamedPipeClient` at identification level, `RevertToSelf` failure stops the process). Requests carry no paths or rules, only the operation name.
+- **Scope self-check** in every status: every CLUCKIFY filter must be a non-hard block on a connect layer with exactly the canary condition; otherwise *failed*.
+- **`cluckify-recover --remove`:** dry run (`--dry-run`), confirmation by typing REMOVE (`--yes` for scripts), deletes only provider-owned objects (filters → sublayers → provider) in one transaction, verifies afterwards, records the removal in the journal, logs to `recover.log`. Works with the service stopped, disabled or uninstalled.
+- **Open questions for the Windows test:** whether boot-time filters are enumerable while BFE runs, and what BFE does with persistent and boot-time filters when the provider's service is disabled (procedure 2).
+- **Library:** the pinned tailscale/wf has the transaction syscalls but no wrapper; `Session.BeginTransaction/Commit/Abort` was copied unchanged from upstream commit a7e78b7 (same licence), see third_party/README.md.
 
 ## 8. Test plan per step (on the user's Windows PC with ProtonVPN)
 - Crash: kill the service mid-operation → Safe: rules gone + warning shown; Strict: rules still active.

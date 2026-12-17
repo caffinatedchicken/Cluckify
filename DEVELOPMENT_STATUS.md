@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.5 – WFP stage B (canary) + blocklist fail-closed
+- **Blocklists:** an endpoint whose profile has a selected list that cannot be loaded (not downloaded, missing, failed integrity check) now **stays closed** with the reason on the dashboard, in the status and in the self-test; one notification per new error. Before, it ran and only counted the list as "missing". A manual Start while lists load at start-up is deferred until loading finished (header: "… (starter bagefter)"), so it cannot bypass initialisation. Tests: gateway, audit, filter (reason for a failed load).
+- **Stage B:** canary rules (non-existent executable in the protected install folder) under Safe Recovery (dynamic) and Strict Lockdown (persistent + boot-time); journal with integrity hash; start-up crash/restart/reboot handling (Safe: report, never re-apply; Strict: verify/repair); elevated-only pipe writes; scope self-check; `cluckify-recover --remove/--dry-run` without the service; GUI buttons; audit checks *WFP scope*, *WFP canary*, *WFP recovery*. Details: docs/WFP_PLAN.md §7a.
+- **Not verified yet:** everything WFP-related in this release has only been compiled and unit-tested in the sandbox (no Windows). Checklist: docs/WFP_STAGE_B_TEST.md. **Stage C waits until every item has passed on real Windows.**
+
 ## 0.3.0-alpha.4 – faster start-up; stage A confirmed
 
 - **Stage A confirmed on Windows (user):** reboot with the service installed – network fine, service running, 0 CLUCKIFY WFP objects; renaming a file in `Program Files\CLUCKIFY` as a normal user fails (only possible after an admin prompt, as intended); kill switch on 3687 re-enabled; recovery listing done.

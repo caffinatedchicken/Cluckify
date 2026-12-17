@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-func TestParseRequestStageAIsReadOnly(t *testing.T) {
-	for _, ok := range []string{`{"v":1,"op":"ping"}`, `{"v":1,"op":"status"}`} {
+func TestParseRequestOnlyKnownOps(t *testing.T) {
+	for _, ok := range []string{`{"v":1,"op":"ping"}`, `{"v":1,"op":"status"}`, `{"v":1,"op":"canary-safe"}`, `{"v":1,"op":"canary-strict"}`, `{"v":1,"op":"canary-remove"}`} {
 		if _, err := ParseRequest([]byte(ok)); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
@@ -18,6 +18,8 @@ func TestParseRequestStageAIsReadOnly(t *testing.T) {
 		`{"v":2,"op":"status"}`,
 		`{"v":1,"op":"addRule"}`,
 		`{"v":1,"op":"unlock"}`,
+		`{"v":1,"op":"canary-safe","path":"C:\\Windows\\explorer.exe"}`, // no caller-chosen paths
+		`{"v":1,"op":"canary"}`,
 		`{"v":1,"op":"status","rule":{}}`, // unknown field
 		`{"v":1,"op":"status"} {"v":1,"op":"ping"}`,
 		`not json`,
@@ -30,6 +32,9 @@ func TestParseRequestStageAIsReadOnly(t *testing.T) {
 	}
 	if r, err := ParseRequest(EncodeRequest(OpStatus)); err != nil || r.Op != OpStatus {
 		t.Fatal("round trip")
+	}
+	if IsWriteOp(OpStatus) || IsWriteOp(OpPing) || !IsWriteOp(OpCanarySafe) || !IsWriteOp(OpCanaryStrict) || !IsWriteOp(OpCanaryRemove) {
+		t.Fatal("write-op classification")
 	}
 }
 

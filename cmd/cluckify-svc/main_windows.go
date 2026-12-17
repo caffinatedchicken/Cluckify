@@ -2,16 +2,18 @@
 
 // cluckify-svc is CLUCKIFY's privileged Windows service.
 //
-// Stage A of WFP 0.3: STRICTLY READ-ONLY. It reports the Windows Filtering
-// Platform state and the Windows Firewall profiles over a local, ACL-protected
-// named pipe. It never adds, changes or removes WFP objects, firewall rules or
-// any other system setting (apart from installing/uninstalling itself).
+// Stage B of WFP 0.3: it reports the Windows Filtering Platform state and the
+// Windows Firewall profiles over a local, ACL-protected named pipe, and can
+// add/remove ONE test rule set (the "canary") that only matches a
+// non-existent executable, to test Safe Recovery, Strict Lockdown and
+// emergency recovery. It never filters a real application.
 //
 // Usage (from an elevated prompt):
 //
 //	cluckify-svc install     copy to %ProgramFiles%\CLUCKIFY, register and start the service
 //	cluckify-svc uninstall   stop and remove the service and its files
 //	cluckify-svc status      print the read-only WFP status (no service needed)
+//	cluckify-svc canary safe|strict|remove|status   (service must be running)
 //	cluckify-svc version
 //
 // Add --pause to keep the console window open (used when started from the GUI).
@@ -24,6 +26,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"github.com/caffinatedchicken/Cluckify/internal/wfpread"
@@ -71,19 +74,109 @@ func run(args []string) int {
 		fmt.Println(string(b))
 		return 0
 	case "version":
-		fmt.Printf("cluckify-svc %s – stage %s (read-only)\n", version.Version, svcproto.Stage)
+		fmt.Printf("cluckify-svc %s – stage %s (canary test rules only)\n", version.Version, svcproto.Stage)
 		return 0
+	case "canary":
+		sub := ""
+		if len(args) > 1 {
+			sub = strings.ToLower(args[1])
+		}
+		return canaryCmd(sub)
 	}
-	fmt.Printf(`cluckify-svc %s – stage %s (read-only)
-This service only READS the Windows Filtering Platform state. It changes no
-network settings.
+	fmt.Printf(`cluckify-svc %s – stage %s (canary test rules only)
+Stage B can add ONE test rule set that blocks only a non-existent test
+executable (%%ProgramFiles%%\CLUCKIFY\canary\cluckify-canary-does-not-exist.exe).
+No real application or system-wide traffic is filtered.
 
-  cluckify-svc install     install to %%ProgramFiles%%\CLUCKIFY and start (admin)
-  cluckify-svc uninstall   stop and remove the service and its files (admin)
-  cluckify-svc status      print the read-only WFP status (admin)
+  cluckify-svc install          install to %%ProgramFiles%%\CLUCKIFY and start (admin)
+  cluckify-svc uninstall        stop and remove the service and its files (admin)
+  cluckify-svc status           print the read-only WFP status (admin)
+  cluckify-svc canary safe      apply the canary under Safe Recovery (admin)
+  cluckify-svc canary strict    apply the canary under Strict Lockdown (admin)
+  cluckify-svc canary remove    remove all CLUCKIFY WFP objects (admin)
+  cluckify-svc canary status    show the canary state
   cluckify-svc version
 `, version.Version, svcproto.Stage)
 	return 1
+}
+
+func canaryCmd(sub string) int {
+	op := map[string]string{"safe": svcproto.OpCanarySafe, "strict": svcproto.OpCanaryStrict,
+		"remove": svcproto.OpCanaryRemove, "status": svcproto.OpStatus}[sub]
+	if op == "" {
+		fmt.Println("usage: cluckify-svc canary safe|strict|remove|status")
+		return 1
+	}
+	if svcproto.IsWriteOp(op) && !elevated() {
+		fmt.Println("This needs administrator rights: run it from an elevated prompt.")
+		return 2
+	}
+	resp, err := svcclient.Query(op)
+	if err != nil {
+		fmt.Println("ERROR:", err)
+		if op == svcproto.OpCanaryRemove {
+			fmt.Println("With the service stopped, use: cluckify-recover --remove")
+		}
+		return 1
+	}
+	code := 0
+	if !resp.OK {
+		fmt.Println("FAILED:", resp.Error)
+		code = 1
+	} else if op != svcproto.OpStatus {
+		fmt.Println("OK:", sub)
+	}
+	if resp.Status != nil {
+		printCanary(resp.Status.Canary)
+	}
+	return code
+}
+
+func printCanary(c *svcproto.CanaryStatus) {
+	if c == nil {
+		fmt.Println("No canary information (service older than stage B?).")
+		return
+	}
+	mode := c.Mode
+	if mode == "" {
+		mode = "none"
+	}
+	fmt.Printf("\nCanary mode:      %s\n", mode)
+	fmt.Printf("Canary path:      %s (exists: %v – must be false)\n", c.Path, c.PathExists)
+	if c.AppID != "" {
+		fmt.Printf("App ID:           %s\n", c.AppID)
+	}
+	fmt.Printf("Filters present:  %d of %d expected", c.Present, c.Expected)
+	if c.Disabled > 0 {
+		fmt.Printf(" (%d DISABLED by BFE)", c.Disabled)
+	}
+	fmt.Println()
+	for _, m := range c.Missing {
+		fmt.Println("  missing:", m)
+	}
+	for _, m := range c.Extra {
+		fmt.Println("  unexpected CLUCKIFY filter:", m)
+	}
+	switch {
+	case !c.ScopeChecked:
+		fmt.Println("Scope check:      not run")
+	case len(c.Scope) == 0:
+		fmt.Println("Scope check:      OK – every CLUCKIFY filter targets only the non-existent canary")
+	default:
+		fmt.Println("Scope check:      FAILED")
+		for _, p := range c.Scope {
+			fmt.Println("  ", p)
+		}
+	}
+	if c.Lost != "" {
+		fmt.Printf("WARNING:          %s (at %s) – acknowledge with: cluckify-svc canary remove\n", c.Lost, c.LostAt.Local().Format("2006-01-02 15:04:05"))
+	}
+	if c.LastEvent != "" {
+		fmt.Println("Last event:      ", c.LastEvent)
+	}
+	if c.Error != "" {
+		fmt.Println("ERROR:           ", c.Error)
+	}
 }
 
 func report(err error) int {

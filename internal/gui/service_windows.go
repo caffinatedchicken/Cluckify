@@ -22,6 +22,8 @@ type servicePage struct {
 	list                             *vlist
 	rows                             []svcproto.ProviderInfo
 	refresh, install, uninstall, rec HWND
+	canary                           HWND // canary state line
+	cSafe, cStrict, cRemove, rRemove HWND
 	busy                             bool
 	done                             chan svcResult
 }
@@ -57,6 +59,11 @@ func (a *App) buildService() {
 	p.install = a.button(T("svc.install"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "install --pause", "svc.install.confirm") })
 	p.uninstall = a.button(T("svc.uninstall"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "uninstall --pause", "svc.uninstall.confirm") })
 	p.rec = a.button(T("svc.recover"), roleButton, func() { a.svcElevated(svcproto.RecoverExe, "--list --all --pause", "") })
+	p.canary = a.label("", roleText)
+	p.cSafe = a.button(T("svc.c.safe"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary safe --pause", "svc.c.safe.confirm") })
+	p.cStrict = a.button(T("svc.c.strict"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary strict --pause", "svc.c.strict.confirm") })
+	p.cRemove = a.button(T("svc.c.remove"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary remove --pause", "") })
+	p.rRemove = a.button(T("svc.r.remove"), roleButton, func() { a.svcElevated(svcproto.RecoverExe, "--remove --pause", "svc.r.remove.confirm") })
 }
 
 func (a *App) layoutService(x0, y, cw, ch int) {
@@ -71,7 +78,13 @@ func (a *App) layoutService(x0, y, cw, ch int) {
 		move(b, bx, y+S(166), S(220), S(30))
 		bx += S(228)
 	}
-	ly := y + S(206)
+	move(p.canary, x0, y+S(204), cw, S(64))
+	bx = x0
+	for _, b := range []HWND{p.cSafe, p.cStrict, p.cRemove, p.rRemove} {
+		move(b, bx, y+S(272), S(220), S(30))
+		bx += S(228)
+	}
+	ly := y + S(312)
 	move(p.list.h, x0, ly, cw, max(ch-(ly-y), S(80)))
 }
 
@@ -109,6 +122,7 @@ func (a *App) showService(r svcResult) {
 	T := i18n.T
 	p := &a.sv
 	var rows []svcproto.ProviderInfo
+	setText(p.canary, "")
 	switch {
 	case r.state == svcclient.NotInstalled:
 		setText(p.state, T("svc.st.notinstalled"))
@@ -136,6 +150,7 @@ func (a *App) showService(r svcResult) {
 			parts = append(parts, T("err")+": "+e)
 		}
 		setText(p.detail, strings.Join(parts, " · "))
+		setText(p.canary, canaryText(st.Canary))
 	}
 	a.update(p.list, func() int { p.rows = rows; return len(rows) })
 }
@@ -196,4 +211,43 @@ func (a *App) svcElevated(exe, args, confirmKey string) {
 		return
 	}
 	pShellExecuteW.Call(a.hwnd, u16p("runas"), u16p(path), u16p(args), u16p(filepath.Dir(path)), SW_SHOWNORMAL)
+}
+
+// canaryText is the one-paragraph canary state for the Service page.
+func canaryText(c *svcproto.CanaryStatus) string {
+	T := i18n.T
+	if c == nil {
+		return T("svc.c.unknown")
+	}
+	var parts []string
+	switch c.Mode {
+	case "safe":
+		parts = append(parts, fmt.Sprintf(T("svc.c.mode.safe"), c.Present, c.Expected))
+	case "strict":
+		parts = append(parts, fmt.Sprintf(T("svc.c.mode.strict"), c.Present, c.Expected))
+	default:
+		parts = append(parts, T("svc.c.mode.none"))
+	}
+	if c.Disabled > 0 {
+		parts = append(parts, fmt.Sprintf(T("svc.c.disabled"), c.Disabled))
+	}
+	if c.PathExists {
+		parts = append(parts, T("svc.c.exists"))
+	}
+	switch {
+	case !c.ScopeChecked:
+	case len(c.Scope) == 0:
+		parts = append(parts, T("svc.c.scope.ok"))
+	default:
+		parts = append(parts, T("svc.c.scope.bad")+" "+strings.Join(c.Scope, "; "))
+	}
+	if c.Lost != "" {
+		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.c.lost"), c.LostAt.Local().Format("15:04:05")))
+	}
+	if c.Error != "" {
+		parts = append(parts, T("err")+": "+c.Error)
+	} else if c.LastEvent != "" && c.Lost == "" {
+		parts = append(parts, T("svc.c.last")+" "+c.LastEvent)
+	}
+	return strings.Join(parts, " · ")
 }

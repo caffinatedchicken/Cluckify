@@ -99,7 +99,8 @@ func install() error {
 		return err
 	}
 	fmt.Println("CLUCKIFY service – stage", svcproto.Stage)
-	fmt.Println("This service only reads the Windows Filtering Platform. It changes no network settings.")
+	fmt.Println("Stage B: the service reads the Windows Filtering Platform and can add ONE test rule set that")
+	fmt.Println("only matches a non-existent executable (the canary). It filters no real application.")
 	if err := protectDir(dir, svcproto.InstallDirSDDL); err != nil {
 		return fmt.Errorf("prepare %s: %w", dir, err)
 	}
@@ -133,7 +134,7 @@ func install() error {
 
 	cfg := mgr.Config{
 		DisplayName:  svcproto.ServiceDisplayName,
-		Description:  "CLUCKIFY privacy gateway – stage A: reads Windows Filtering Platform status only. Changes no network settings.",
+		Description:  "CLUCKIFY privacy gateway – stage B: reads Windows Filtering Platform status; test rules only for a non-existent canary executable.",
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,
 		SidType:      windows.SERVICE_SID_TYPE_UNRESTRICTED,
@@ -162,7 +163,7 @@ func install() error {
 	if err := waitState(s, svc.Running, 15*time.Second); err != nil {
 		return err
 	}
-	fmt.Println("The service is running. Open CLUCKIFY → Service to see the read-only WFP status.")
+	fmt.Println("The service is running. Open CLUCKIFY → Service to see the WFP status and the canary tests.")
 	return nil
 }
 
@@ -170,12 +171,11 @@ func uninstall() error {
 	if !elevated() {
 		return errors.New("administrator rights are required: right-click → Run as administrator, or approve the UAC prompt")
 	}
-	// Safety: only CLUCKIFY's own objects may ever be removed, and stage A
-	// never creates any. If some exist (from a later stage), refuse and
-	// point to the recovery tool instead of leaving them orphaned.
+	// Safety: never leave CLUCKIFY objects orphaned (Strict Lockdown rules
+	// would outlive the service). Refuse and say how to remove them.
 	if raw, err := wfpread.Read(); err == nil {
 		if n := raw.Summary().CluckifyObjects; n > 0 {
-			return fmt.Errorf("%d CLUCKIFY WFP object(s) exist; remove them with %s first – nothing was changed", n, svcproto.RecoverExe)
+			return fmt.Errorf("%d CLUCKIFY WFP object(s) exist; remove them first with \"cluckify-svc canary remove\" (or %s --remove) – nothing was changed", n, svcproto.RecoverExe)
 		}
 		fmt.Println("Checked: no CLUCKIFY WFP objects exist. Third-party WFP objects are never touched.")
 	} else {

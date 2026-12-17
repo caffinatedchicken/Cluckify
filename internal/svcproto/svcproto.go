@@ -4,8 +4,10 @@
 // can be tested on any platform and imported by both sides without pulling
 // the service's dependencies into the portable Cluckify.exe.
 //
-// Stage A of WFP 0.3 is strictly read-only: the only operations are "ping"
-// and "status". Any other operation is rejected.
+// Stage A of WFP 0.3 was strictly read-only ("ping", "status"). Stage B adds
+// the canary operations, which may only change CLUCKIFY's own rules for one
+// non-existent test executable and require an elevated (administrator)
+// client. Any other operation is rejected.
 package svcproto
 
 import (
@@ -22,7 +24,7 @@ import (
 const Version = 1
 
 // Stage identifies what the service is allowed to do.
-const Stage = "A"
+const Stage = "B"
 
 // Names shared by the service, the recovery tool and the GUI.
 const (
@@ -36,7 +38,7 @@ const (
 	// ProviderKey is the GUID of CLUCKIFY's own WFP provider. Every WFP
 	// object CLUCKIFY will ever create (stage B onwards) is owned by it, so
 	// recovery and uninstall can remove exactly CLUCKIFY's objects and
-	// nothing else. Stage A creates none.
+	// nothing else. Stage B creates only the canary test rules.
 	ProviderKey = "c4da4c93-1f78-4bd0-a5f7-eecadc9ca3e0"
 )
 
@@ -62,11 +64,24 @@ const (
 	IOTimeout        = 5 * time.Second
 )
 
-// Operations allowed in stage A.
+// Operations.
 const (
 	OpPing   = "ping"
 	OpStatus = "status"
+	// Stage B write operations (elevated clients only).
+	OpCanarySafe   = "canary-safe"   // apply the canary under Safe Recovery
+	OpCanaryStrict = "canary-strict" // apply the canary under Strict Lockdown
+	OpCanaryRemove = "canary-remove" // remove the canary (and acknowledge a Safe loss)
 )
+
+// IsWriteOp reports whether op changes WFP state (requires elevation).
+func IsWriteOp(op string) bool {
+	switch op {
+	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove:
+		return true
+	}
+	return false
+}
 
 // Request is one client request (one JSON object per line).
 type Request struct {
@@ -105,7 +120,7 @@ func ParseRequest(b []byte) (Request, error) {
 		return r, fmt.Errorf("%w: protocol version %d", ErrBadRequest, r.V)
 	}
 	switch r.Op {
-	case OpPing, OpStatus:
+	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove:
 		return r, nil
 	}
 	return r, fmt.Errorf("%w: operation %q is not available in stage %s", ErrBadRequest, r.Op, Stage)
@@ -125,7 +140,30 @@ type Status struct {
 	Time           time.Time     `json:"time"`
 	WFP            *WFPSummary   `json:"wfp,omitempty"`
 	Firewall       FirewallState `json:"firewall"`
+	Canary         *CanaryStatus `json:"canary,omitempty"`
 	Errors         []string      `json:"errors,omitempty"`
+}
+
+// CanaryStatus describes the stage-B canary rule set as the service sees it.
+type CanaryStatus struct {
+	Mode       string    `json:"mode"` // "", "safe", "strict"
+	Path       string    `json:"path"`
+	PathExists bool      `json:"pathExists"` // must be false
+	AppID      string    `json:"appId,omitempty"`
+	Applied    time.Time `json:"applied,omitempty"`
+	Expected   int       `json:"expected"`
+	Present    int       `json:"present"`
+	Disabled   int       `json:"disabled"`          // present but disabled by BFE (provider's service not auto-start)
+	Missing    []string  `json:"missing,omitempty"` // expected filter keys not found
+	Extra      []string  `json:"extra,omitempty"`   // CLUCKIFY filters the mode does not expect
+	// Scope: problems found by checking every CLUCKIFY filter targets only
+	// the canary. Empty + ScopeChecked = no real traffic can be affected.
+	Scope        []string  `json:"scope,omitempty"`
+	ScopeChecked bool      `json:"scopeChecked"`
+	Lost         string    `json:"lost,omitempty"` // unacknowledged Safe Recovery loss
+	LostAt       time.Time `json:"lostAt,omitempty"`
+	LastEvent    string    `json:"lastEvent,omitempty"`
+	Error        string    `json:"error,omitempty"`
 }
 
 // FirewallState is the Windows Firewall (Defender Firewall) profile state as

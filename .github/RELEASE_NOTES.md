@@ -1,8 +1,14 @@
-**CLUCKIFY 0.3.0-alpha.4 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.5 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.5 – WFP stage B (test version)
+- **Blocklists fail closed:** if a list the profile needs cannot be loaded (not downloaded, missing, damaged), that endpoint stays **closed** and the dashboard says why – it no longer runs without the list. Pressing Start while lists are still loading after boot now waits for them.
+- **Stage B – canary tests (optional service):** the service can add one test rule set that blocks only a **program that does not exist** – no real application or other traffic is filtered. It is used to test *Safe Recovery* and *Strict Lockdown* through crashes, service restarts and reboots, and emergency recovery.
+- **cluckify-recover --remove** works with the service stopped: shows exactly CLUCKIFY's objects, asks you to type REMOVE, removes only those (never ProtonVPN, Windows Firewall or others) and verifies.
+- Self-test: *WFP scope*, *WFP canary*, *WFP recovery*. Test checklist: docs/WFP_STAGE_B_TEST.md. **Not yet verified on Windows.**
 
 ### What's new in 0.3.0-alpha.4
 - **Faster start:** the window/tray icon appears immediately; large blocklists load in the background ("LOADING BLOCKLISTS …") and the proxy starts right after – never without its lists.

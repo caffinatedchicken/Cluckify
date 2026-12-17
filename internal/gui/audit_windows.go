@@ -175,6 +175,7 @@ func queryServiceInfo() *audit.ServiceInfo {
 		return si
 	}
 	si.Stage = resp.Stage
+	si.Canary = resp.Status.Canary
 	if w := resp.Status.WFP; w != nil {
 		si.CluckifyObjects = w.CluckifyObjects
 		si.ProtonVPN = w.Has(svcproto.KindProtonVPN)

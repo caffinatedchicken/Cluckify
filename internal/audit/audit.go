@@ -31,6 +31,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 )
 
 // Level of a result.
@@ -84,6 +85,7 @@ type ServiceInfo struct {
 	CluckifyObjects    int
 	ProtonVPN          bool
 	Stage              string
+	Canary             *svcproto.CanaryStatus // stage B; nil from older services
 }
 
 const auditBanner = "cluckify-audit-ok\n"
@@ -835,15 +837,68 @@ func serviceChecks(si *ServiceInfo) []Result {
 	case si.Err != "":
 		add("WFP service", Failed, "no valid answer from the service: %s", si.Err)
 	default:
-		add("WFP service", Verified, "running (stage %s, read-only) – answer verified to come from the CLUCKIFY service process", si.Stage)
-		if si.CluckifyObjects == 0 {
+		add("WFP service", Verified, "running (stage %s) – answer verified to come from the CLUCKIFY service process", si.Stage)
+		c := si.Canary
+		switch {
+		case c == nil && si.CluckifyObjects == 0:
 			add("WFP objects", Verified, "CLUCKIFY owns no WFP objects (enumerated) – stage A changes nothing in the network")
-		} else {
+		case c == nil:
 			add("WFP objects", Failed, "%d CLUCKIFY WFP object(s) exist although stage A is read-only", si.CluckifyObjects)
+		default:
+			r = append(r, canaryChecks(c, si.CluckifyObjects)...)
 		}
 		if si.ProtonVPN {
 			add("WFP objects", Info, "ProtonVPN WFP filters detected – CLUCKIFY will never change them")
 		}
+	}
+	return r
+}
+
+// canaryChecks reports the stage-B canary (test rules for a non-existent
+// executable). Rule presence is verified by enumeration; whether WFP actually
+// blocks traffic is NOT tested in stage B (the target does not exist).
+func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
+	var r []Result
+	add := func(check string, l Level, f string, a ...any) { r = append(r, result("—", check, l, f, a...)) }
+	if c.Error != "" {
+		add("WFP canary", Failed, "service journal unusable: %s", c.Error)
+	}
+	if c.PathExists {
+		add("WFP canary", Failed, "the canary path %s exists – test rules must only target a non-existent file", c.Path)
+	}
+	switch {
+	case !c.ScopeChecked:
+		add("WFP scope", Failed, "scope of CLUCKIFY's WFP filters could not be checked")
+	case len(c.Scope) > 0:
+		add("WFP scope", Failed, "CLUCKIFY filter outside the canary scope: %s", strings.Join(c.Scope, "; "))
+	case objects == 0:
+		add("WFP scope", Verified, "CLUCKIFY owns no WFP objects (enumerated)")
+	default:
+		add("WFP scope", Verified, "all CLUCKIFY filters are non-hard blocks for the non-existent canary only – no real application or system-wide traffic is filtered")
+	}
+	switch c.Mode {
+	case "safe", "strict":
+		pol := map[string]string{"safe": "Safe Recovery", "strict": "Strict Lockdown"}[c.Mode]
+		switch {
+		case len(c.Missing) > 0:
+			add("WFP canary", Failed, "%s: %d of %d expected filters missing", pol, len(c.Missing), c.Expected)
+		case c.Disabled > 0:
+			add("WFP canary", NotProtected, "%s: %d filter(s) present but disabled by Windows (service not set to automatic start)", pol, c.Disabled)
+		default:
+			add("WFP canary", Verified, "%s: %d of %d expected filters present (enumerated; traffic enforcement is not tested in stage B)", pol, c.Present, c.Expected)
+		}
+		if len(c.Extra) > 0 {
+			add("WFP canary", Failed, "%d unexpected CLUCKIFY filter(s)", len(c.Extra))
+		}
+	default:
+		if objects > 0 {
+			add("WFP canary", Failed, "%d CLUCKIFY WFP object(s) exist but the journal records no active rule set", objects)
+		} else {
+			add("WFP canary", Info, "not active")
+		}
+	}
+	if c.Lost != "" {
+		add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", c.Lost)
 	}
 	return r
 }

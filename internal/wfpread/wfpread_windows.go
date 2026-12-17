@@ -89,16 +89,23 @@ func (r *Raw) Summary() *svcproto.WFPSummary {
 // Status builds a full status (WFP + Windows Firewall), never failing as a
 // whole: errors are listed in the result.
 func Status(version string) *svcproto.Status {
+	st, _ := StatusRaw(version)
+	return st
+}
+
+// StatusRaw is Status plus the raw objects (nil if enumeration failed).
+func StatusRaw(version string) (*svcproto.Status, *Raw) {
 	st := &svcproto.Status{ServiceVersion: version, Time: time.Now().UTC()}
 	t0 := time.Now()
-	if raw, err := Read(); err != nil {
+	raw, err := Read()
+	if err != nil {
 		st.Errors = append(st.Errors, err.Error())
 	} else {
 		st.WFP = raw.Summary()
 		st.WFP.EnumeratedIn = time.Since(t0)
 	}
 	st.Firewall = FirewallState()
-	return st
+	return st, raw
 }
 
 // FirewallState reads the local Windows Firewall policy (Group Policy may

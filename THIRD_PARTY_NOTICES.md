@@ -42,6 +42,6 @@ CLUCKIFY is GPLv3. You may add dependencies under MIT, BSD-2/3-Clause, Apache-2.
 
 See third_party/README.md for pinned commits.
 
-- **github.com/tailscale/wf** – BSD-3-Clause, Copyright (c) The Inet.af AUTHORS. Full text: third_party/wf/LICENSE.
+- **github.com/tailscale/wf** – BSD-3-Clause, Copyright (c) The Inet.af AUTHORS. Full text: third_party/wf/LICENSE. Local addition `zz_cluckify_transaction.go` copied unchanged from upstream commit a7e78b7 (same licence).
 - **golang.org/x/sys** (windows packages) – BSD-3-Clause, Copyright The Go Authors, with the Go additional patent grant. Full text: third_party/xsys/LICENSE and PATENTS.
 - **go4.org/netipx** – BSD-3-Clause, Copyright (c) The Inet.af AUTHORS. Full text: third_party/netipx/LICENSE.

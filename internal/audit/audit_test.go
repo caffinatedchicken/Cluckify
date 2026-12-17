@@ -14,6 +14,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 )
 
 func freePort(t *testing.T) string {
@@ -347,5 +348,46 @@ func TestServiceChecks(t *testing.T) {
 	r = serviceChecks(&ServiceInfo{Installed: true, Running: true, CluckifyObjects: 2})
 	if r[1].Level != Failed {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestCanaryAuditLevels(t *testing.T) {
+	lvl := func(rs []Result, check string) []Level {
+		var out []Level
+		for _, r := range rs {
+			if r.Key == check || r.Check == check {
+				out = append(out, r.Level)
+			}
+		}
+		return out
+	}
+	ok := &svcproto.CanaryStatus{Mode: "strict", Expected: 4, Present: 4, ScopeChecked: true}
+	rs := canaryChecks(ok, 6)
+	if l := lvl(rs, "WFP canary"); len(l) != 1 || l[0] != Verified {
+		t.Fatalf("strict ok: %v", rs)
+	}
+	if l := lvl(rs, "WFP scope"); len(l) != 1 || l[0] != Verified {
+		t.Fatalf("scope ok: %v", rs)
+	}
+	bad := &svcproto.CanaryStatus{Mode: "strict", Expected: 4, Present: 3, Missing: []string{"x"}, ScopeChecked: true,
+		Scope: []string{"filter y: 0 conditions"}, Lost: "Safe lost", PathExists: true}
+	rs = canaryChecks(bad, 4)
+	for _, c := range []string{"WFP scope", "WFP canary"} {
+		for _, l := range lvl(rs, c) {
+			if l != Failed {
+				t.Fatalf("%s: %v", c, rs)
+			}
+		}
+	}
+	if l := lvl(rs, "WFP recovery"); len(l) != 1 || l[0] != NotProtected {
+		t.Fatalf("lost: %v", rs)
+	}
+	dis := &svcproto.CanaryStatus{Mode: "strict", Expected: 4, Present: 4, Disabled: 4, ScopeChecked: true}
+	if l := lvl(canaryChecks(dis, 6), "WFP canary"); l[0] != NotProtected {
+		t.Fatal("disabled filters must not be verified")
+	}
+	// Objects without a journal entry: never pass silently.
+	if l := lvl(canaryChecks(&svcproto.CanaryStatus{ScopeChecked: true}, 3), "WFP canary"); l[0] != Failed {
+		t.Fatal("orphan objects")
 	}
 }
