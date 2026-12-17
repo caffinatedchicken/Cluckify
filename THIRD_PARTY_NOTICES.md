@@ -21,6 +21,18 @@ These are **not** included. Licenses were checked on 2026-12-17; re-verify the `
 | [Sandboxie Classic](https://github.com/sandboxie-plus/Sandboxie) | Sandboxing reference for CLUCKBOX | Classic: GPLv3+; **Plus: custom license** | Classic yes; Plus **no** |
 | [Minimal Firewall](https://github.com/deminimis/minimalfirewall) | Windows Firewall front-end reference | AGPLv3 | Yes, with AGPL obligations |
 
+## Data sources (planned, not bundled)
+
+Blocklists and DNS resolvers are **user-selected at run time** and never shipped inside CLUCKIFY. Status checked 2026-12-17; details in [docs/PRIVACY_GATEWAY.md](docs/PRIVACY_GATEWAY.md).
+
+| Source | License / terms | Status |
+|---|---|---|
+| [HaGeZi DNS Blocklists](https://github.com/hagezi/dns-blocklists) | GPL-3.0 | Suggested |
+| [StevenBlack hosts](https://github.com/StevenBlack/hosts) | MIT for the author's list; aggregated sources keep their own licenses (e.g. CC BY 3.0) | User download only, attributions shown |
+| OISD | Unclear / conflicting information | Not suggested |
+| Quad9, Cloudflare, AdGuard DNS, Control D (free resolvers) | Provider terms and privacy policies | Presets, off by default |
+| Mullvad public DNS | Service discontinued 2 Nov 2026 | Excluded |
+
 ## License compatibility summary (for contributors)
 
 CLUCKIFY is GPLv3. You may add dependencies under MIT, BSD-2/3-Clause, Apache-2.0, LGPLv3, GPLv3 or AGPLv3 (the last imposes network-use obligations on the combined work). GPLv2-*only* code is **not** compatible. Every new dependency must be listed here with its verified license.

@@ -42,6 +42,23 @@ app ──TCP──▶ 127.0.0.1:3686 ──peek 1 byte──┬─ 0x05 → SOC
    → monitor.Finish(closed)
 ```
 
+## Planned modules (Privacy Gateway, from 0.2)
+
+```
+                    ┌──────────── per-endpoint profile ─────────────┐
+app ─▶ 127.0.0.1:3686 ─▶ CLUCKPROXY ─▶ CLUCKFILTER (blocklists) ─▶ rules ─▶ CLUCKDNS (DoH, cache) ─▶ dialer ─▶ upstream / adapter / direct
+app ─▶ 127.0.0.1:3687 ─▶ CLUCKPROXY ─▶ …another profile…
+                                   │
+                                   └─▶ CLUCKMONITOR ─▶ CLUCKAUDIT (Verified / Assumed / Not protected)
+```
+
+- `internal/dns` – CLUCKDNS: DNS codec, DoH/DoT clients, cache, presets. Exposes `Resolve(ctx, host) ([]net.IP, error)`; the proxy dialer calls it instead of the OS resolver when the profile says so. Its HTTP client uses the **same dialer** as the profile (upstream/adapter), so DNS cannot leave by another route.
+- `internal/filter` – CLUCKFILTER: list parsing, reversed-label suffix map, versioned list store with rollback. Evaluated **before** rules, so explicit allow rules can still override a list hit when the user wants that (configurable order).
+- `internal/audit` – CLUCKAUDIT: each check returns `Verified | Assumed | NotProtected | Failed` plus the evidence; checks are pure functions over the live server so they are unit-testable.
+- `proxy.Server` becomes one instance **per endpoint**; a small `gateway` package owns the set of instances and maps each to a profile.
+
+All of these remain dependency-free and unprivileged. Details and categorisation: [docs/PRIVACY_GATEWAY.md](docs/PRIVACY_GATEWAY.md).
+
 ## Key design rules
 
 1. **Fail closed.** No code path turns a failed upstream, missing bound adapter or tripped kill switch into a direct connection. Tests cover each case.
@@ -69,3 +86,6 @@ app ──TCP──▶ 127.0.0.1:3686 ──peek 1 byte──┬─ 0x05 → SOC
 | AD-4 | First matching rule wins, new rules prepended | most-specific-wins | Predictable and visible in the UI ordering; users can reorder. |
 | AD-5 | Plain HTTP: one request per client connection | keep-alive pooling | Each request is routed and accounted separately; simpler and safer. |
 | AD-6 | DPAPI for upstream passwords | plaintext, custom crypto | OS-provided, bound to the Windows user, no key management. |
+| AD-7 | Privacy features that need HTTPS content live in the browser (CLUCKCOMPANION), never in the proxy | TLS interception | MITM breaks end-to-end security and certificate pinning; explicitly excluded by the brief. |
+| AD-8 | No bundled third-party blocklists; user adds lists, license shown first | ship lists in the .exe | Keeps CLUCKIFY offline-by-default and avoids redistributing data under mixed licenses. |
+| AD-9 | No preselected DNS provider | default to one resolver | Choosing a resolver is a trust decision that belongs to the user. |

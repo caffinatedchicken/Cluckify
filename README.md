@@ -15,6 +15,10 @@ One small portable `.exe`, no installer, no drivers, no administrator rights, no
 | **CLUCKPROXY** | ✅ working | Local proxy on `127.0.0.1:3686`: HTTP, HTTPS (CONNECT) and SOCKS5 on one port, IPv4 + IPv6, upstream chaining (HTTP or SOCKS5 with auth), bind to a network adapter, fail-closed. No TLS interception, ever. |
 | **CLUCKBLOCKER** | ✅ proxy-level | Per-application, host, domain (incl. subdomains), IP, CIDR and port rules. Blocklist or allowlist (default-deny) mode. Temporary permissions (1 h / 24 h). Network profiles with import/export. VPN kill switch. |
 | **CLUCKMONITOR** | ✅ working | Live list of proxied connections (app, PID, destination, route, bytes, duration, status), one-click block/allow, plus a read-only **system-wide** view that clearly marks connections that bypass the proxy as *not protected*. Optional on-disk logs with retention and a privacy mode. |
+| **CLUCKDNS** | 🗺️ next (0.2) | Encrypted DNS (DoH first) for the proxy, fail-closed, with verified presets (Quad9, Cloudflare, AdGuard, Control D). |
+| **CLUCKFILTER** | 🗺️ next (0.2) | Local blocklists (e.g. HaGeZi), wildcards, allow/deny lists, rollback. |
+| **CLUCKAUDIT** | 🗺️ next (0.2) | Diagnostics that separate *verified* from *assumed* protection. |
+| **CLUCKCOMPANION** | 🗺️ long-term | Optional browser extension for what a proxy cannot see inside HTTPS (tracking parameters, WebRTC, status). |
 | **CLUCKBOX** | 🗺️ planned | Application isolation. Research only – see [ROADMAP.md](ROADMAP.md). |
 
 UI: native Win32 (no web framework, no runtime), dark and light theme, system tray, English and Danish.
@@ -57,7 +61,7 @@ go run ./cmd/cluckify # on Linux/macOS: headless proxy for development
 
 ## Documentation
 
-[ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SECURITY.md) · [THREAT_MODEL](THREAT_MODEL.md) · [ROADMAP](ROADMAP.md) · [DEVELOPMENT_STATUS](DEVELOPMENT_STATUS.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) · [docs/RESEARCH.md](docs/RESEARCH.md)
+[PRIVACY_GATEWAY plan](docs/PRIVACY_GATEWAY.md) · [ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SECURITY.md) · [THREAT_MODEL](THREAT_MODEL.md) · [ROADMAP](ROADMAP.md) · [DEVELOPMENT_STATUS](DEVELOPMENT_STATUS.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) · [docs/RESEARCH.md](docs/RESEARCH.md)
 
 ## Principles
 

@@ -27,8 +27,15 @@ _Last updated: 2026-12-17 · version 0.1.0_
 - The language change requires a restart.
 - No code signing, so SmartScreen warnings are expected.
 
+## Planning added 2026-12-17
+
+- Privacy Gateway brief incorporated: [docs/PRIVACY_GATEWAY.md](docs/PRIVACY_GATEWAY.md) (categorised features, verified DNS presets, blocklist licenses, reusable components), ROADMAP, ARCHITECTURE (planned modules + AD-7…AD-9) and THREAT_MODEL (T13–T20) updated.
+- Verification finding: Mullvad's public encrypted DNS was discontinued on 2 Nov 2026 and is excluded from presets. OISD's license is unclear, so it is not suggested.
+- CI added: tests + Windows build on every push, automatic GitHub Release once per version.
+
 ## Exact next step
 
 1. Run `dist/Cluckify.exe` on Windows 11, configure Firefox with SOCKS5 `127.0.0.1:3686` + "Proxy DNS", browse, block a host from *Connections*, and confirm the block, the notification and the System monitor marking.
 2. Fix any UI issues found, then add a GitHub Actions workflow (`go test ./...` + `./build.sh` + checksum) and tag `v0.1.1`.
-3. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.
+3. Begin 0.2 with the smallest independent slice: **multiple endpoints with per-endpoint profiles** (refactor `proxy.Server` settings into per-instance profiles + tests), then CLUCKDNS DoH with fail-closed, then CLUCKFILTER v1, then CLUCKAUDIT v1. One checkpoint (tests green + release) after each.
+4. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.

@@ -33,6 +33,19 @@
 | T11 | Supply-chain attack | Trojanised dependency | Zero third-party dependencies | Go toolchain and Windows DLLs are trusted |
 | T12 | Tampered download | Run a fake CLUCKIFY | Release checksums; reproducible `build.sh` | No code signing yet |
 
+### Additional threats for the Privacy Gateway (0.2+, planned mitigations)
+
+| # | Adversary / event | Goal | Planned mitigation | Residual risk |
+|---|---|---|---|---|
+| T13 | Poisoned or hijacked blocklist source | Block legitimate sites, or allow-list malicious ones via a crafted list | HTTPS only, size + format validation, SHA-256 shown, diff of added/removed counts, versioned store with rollback; lists can only *block* (allow entries come from the user) | A compromised upstream maintainer |
+| T14 | Encrypted DNS resolver fails or is blocked | Force fallback to plaintext DNS | Fail-closed per profile; no automatic fallback; bootstrap IPs pinned in presets | User can choose a "compatibility" profile |
+| T15 | Malicious or dishonest DNS resolver | Log or alter answers | User chooses provider; policies documented; DNSSEC-validating presets available | Trust in the chosen resolver |
+| T16 | DoH bootstrap lookup leaks | Reveal resolver use via plaintext DNS | Presets carry bootstrap IPs; custom URLs resolved once via the profile's route | Custom URL without IP |
+| T17 | External diagnostic service | Learn the user's IP / usage | External tests off by default, named before running, never automatic | User-initiated tests reveal the IP to that service |
+| T18 | Another local user or app using a higher-privacy endpoint | Abuse a VPN-only route | Optional per-endpoint SOCKS5 auth and allowed-app list | Same-user malware |
+| T19 | False sense of security | User believes all traffic is protected | CLUCKAUDIT separates *Verified* / *Assumed* / *Not protected*; protection layer named on every indicator | Users ignoring warnings |
+| T20 | Anti-DPI features | Legal exposure, broken connections | Research only; never default; legal warning if ever offered | — |
+
 ## Explicit non-goals (0.1)
 
 Anonymity against a global adversary, protection against malware already running as the user, protection of traffic from apps that are not configured to use the proxy, and sandboxing (CLUCKBOX) are all out of scope.
