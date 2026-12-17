@@ -13,7 +13,7 @@
 - Measure CPU, RAM and throughput; publish the numbers
 - ✅ GitHub Actions: `go test`, `go vet`, Windows build, automatic release per version with SHA-256
 
-## 0.2 – Privacy Gateway MVP (core)
+## ✅ 0.2 – Privacy Gateway MVP (released 2026-12-17)
 - ✅ (alpha.1) **Multiple proxy endpoints**, each bound to its own profile (e.g. 3686 Maximum · 3687 Balanced · 3688 VPN-only), fully user-configurable, isolated, with per-endpoint statistics
 - ✅ (alpha.1) Profiles: duplicate; per-profile rules, upstream, adapter, kill switch, fail-closed policy, log level; "direct connections allowed?" switch
 - ✅ (alpha.2) **CLUCKDNS**: DoH resolver per endpoint with cache, fail-closed (no silent fallback to Windows DNS), DNS through the bound adapter, remote DNS via upstream, verified presets (Quad9, Cloudflare, AdGuard, Control D) + custom

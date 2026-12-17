@@ -1,6 +1,11 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-rc.1_
+_Last updated: 2026-12-17 · version 0.2.0_
+
+## 0.2.0 – released
+
+- Final Windows self-test on rc.1, **with and without Proxifier: 22 verified · 1 assumed · 3 not protected (user's own choices) · 0 failed**.
+- Known limitation: on this Windows machine the HTTP probe's 400 answer is occasionally reset on the first attempt, **also without Proxifier**; retries pass and are reported. Affects only CLUCKIFY's error/refusal answers (the request is refused either way); cause not yet identified (likely Windows/security-software behaviour on loopback). Tracked for 0.2.x.
 
 ## 0.2.0-rc.1 – release candidate
 
@@ -8,7 +13,7 @@ _Last updated: 2026-12-17 · version 0.2.0-rc.1_
 - Probes now read the full answer and retry up to 3 times; success after a retry is reported transparently ("passed on attempt N of 3"); a persistent failure is still reported.
 - Verified on real Windows by the user so far: Proxifier → CLUCKIFY → Chrome, blocklists, ProtonVPN adapter binding, kill switch, DoH (Quad9), two independent endpoints, Endpoints page and Self-test page.
 - Tests: 54 passing (stable over 3 `-race` runs).
-- Open before 0.2.0 final: confirm the self-test is all-green (or only user-chosen ⚠) on Windows; long-running stability with Proxifier rule `Cluckify.exe → Direct`.
+- ✅ Confirmed all-green (apart from user-chosen ⚠) on Windows; long-running stability to be observed in daily use.
 
 ## 0.2.0-alpha.7 – third Windows self-test
 
@@ -113,5 +118,6 @@ _Last updated: 2026-12-17 · version 0.2.0-rc.1_
 
 1. Run `dist/Cluckify.exe` on Windows 11, configure Firefox with SOCKS5 `127.0.0.1:3686` + "Proxy DNS", browse, block a host from *Connections*, and confirm the block, the notification and the System monitor marking.
 2. Fix any UI issues found, then add a GitHub Actions workflow (`go test ./...` + `./build.sh` + checksum) and tag `v0.1.1`.
-3. 0.2 feature-complete: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → ~~CLUCKFILTER v1~~ (alpha.3) → ~~CLUCKAUDIT v1~~ (alpha.4). **Next: Windows test round** (UI on 100–200 % DPI, DoH against real resolvers, list downloads, Proxifier with the Direct rule, long-running stability), fix findings, then tag **0.2.0**.
+3. **0.2.0 released.** Next: 0.2.x polish (translate self-test texts to Danish, investigate the transient loopback reset, UI review at 125–200 % DPI) and then 0.3 – optional `cluckify-svc` with WFP for system-wide enforcement, so the "apps outside the proxy" can be protected too.
+   History – 0.2 feature-complete: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → ~~CLUCKFILTER v1~~ (alpha.3) → ~~CLUCKAUDIT v1~~ (alpha.4). **Next: Windows test round** (UI on 100–200 % DPI, DoH against real resolvers, list downloads, Proxifier with the Direct rule, long-running stability), fix findings, then tag **0.2.0**.
 4. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.
