@@ -79,3 +79,24 @@ func TestPorts(t *testing.T) {
 		t.Fatal("port range")
 	}
 }
+
+type fakeList map[string]bool
+
+func (f fakeList) Match(h string) bool { return f[h] }
+
+func TestRulesThenListsThenDefault(t *testing.T) {
+	e := NewEngine(Allow, []Rule{{ID: "ok", Enabled: true, Action: Allow, Host: "fp.test"}})
+	e.SetLists([]List{{ID: "hz", Name: "HaGeZi", M: fakeList{"ads.test": true, "fp.test": true}}})
+	if d := e.Evaluate(Request{Host: "ads.test", Port: 443}); d.Action != Block || d.RuleID != "list:hz" {
+		t.Fatalf("list should block: %+v", d)
+	}
+	if d := e.Evaluate(Request{Host: "fp.test", Port: 443}); d.Action != Allow || d.RuleID != "ok" {
+		t.Fatalf("explicit allow rule must override list: %+v", d)
+	}
+	if d := e.Evaluate(Request{Host: "other.test", Port: 443}); d.Action != Allow || d.RuleID != "" {
+		t.Fatalf("default: %+v", d)
+	}
+	if e.Hits("list:hz") != 1 {
+		t.Fatal("list hits not counted")
+	}
+}

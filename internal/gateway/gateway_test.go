@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 )
@@ -210,4 +212,69 @@ func TestDNSStatusAndInvalidDNSFailsClosed(t *testing.T) {
 	if st[0].Running || st[0].Err == "" || !st[1].Running {
 		t.Fatalf("invalid DNS must stop only that endpoint: %+v / %+v", st[0], st[1])
 	}
+}
+
+type listSource map[string]*filter.Set
+
+func (l listSource) Get(id string) *filter.Set { return l[id] }
+
+func TestBlocklistPerProfileAndMissingLists(t *testing.T) {
+	port := origin(t)
+	c := twoEndpointConfig(t)
+	c.Profile(c.Endpoints[0].Profile).Rules = nil // endpoint 1 no longer blocks by rule
+	c.AddList("ads", config.BlockList{Name: "Test ads", Enabled: true})
+	c.AddList("missing", config.BlockList{Name: "Not downloaded", Enabled: true})
+	p2 := c.Profile(c.Endpoints[1].Profile)
+	p2.Lists = []string{"ads", "missing"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	set, _, err := filter.Parse(strings.NewReader("example-block.test\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g := New(monitor.New(100), nil)
+	g.Lists = listSource{"ads": set}
+	g.Apply(c, true)
+	defer g.StopAll()
+
+	st := g.Statuses()
+	if st[1].ListsActive != 1 || st[1].ListsMissing != 1 || st[0].ListsActive != 0 {
+		t.Fatalf("list status: %+v / %+v", st[0], st[1])
+	}
+	// Endpoint 2 (uses the list) refuses the listed domain without dialling;
+	// endpoint 1 (no list) tries to connect (and fails only because the
+	// test domain does not resolve).
+	if rep := socksRepHost(t, c.Endpoints[1].Listen, "x.example-block.test", port); rep != 0x02 {
+		t.Fatalf("listed domain not blocked on endpoint 2, rep=%d", rep)
+	}
+	if rep := socksRepHost(t, c.Endpoints[0].Listen, "x.example-block.test", port); rep == 0x02 {
+		t.Fatal("list leaked into endpoint 1's profile")
+	}
+	// Disabling the list stops enforcement.
+	c.List("ads").Enabled = false
+	g.Apply(c, true)
+	if g.Statuses()[1].ListsActive != 0 {
+		t.Fatal("disabled list still active")
+	}
+}
+
+func socksRepHost(t *testing.T, proxyAddr, host string, port int) byte {
+	c, err := net.DialTimeout("tcp", proxyAddr, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(20 * time.Second))
+	c.Write([]byte{5, 1, 0})
+	io.ReadFull(c, make([]byte, 2))
+	req := append([]byte{5, 1, 0, 3, byte(len(host))}, host...)
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
+	c.Write(req)
+	rep := make([]byte, 10)
+	if _, err := io.ReadFull(c, rep); err != nil {
+		t.Fatal(err)
+	}
+	return rep[1]
 }

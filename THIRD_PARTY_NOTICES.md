@@ -27,8 +27,8 @@ Blocklists and DNS resolvers are **user-selected at run time** and never shipped
 
 | Source | License / terms | Status |
 |---|---|---|
-| [HaGeZi DNS Blocklists](https://github.com/hagezi/dns-blocklists) | GPL-3.0 | Suggested |
-| [StevenBlack hosts](https://github.com/StevenBlack/hosts) | MIT for the author's list; aggregated sources keep their own licenses (e.g. CC BY 3.0) | User download only, attributions shown |
+| [HaGeZi DNS Blocklists](https://github.com/hagezi/dns-blocklists) (Multi PRO, TIF) | GPL-3.0 | In the in-app catalog; downloaded only on click, license shown first |
+| [StevenBlack hosts](https://github.com/StevenBlack/hosts) | MIT for the author's list; aggregated sources keep their own licenses (e.g. CC BY 3.0) | In the in-app catalog; license note shown first |
 | OISD | Unclear / conflicting information | Not suggested |
 | Quad9, Cloudflare, AdGuard DNS, Control D (free resolvers) | Provider terms and privacy policies | Presets, off by default |
 | Mullvad public DNS | Service discontinued 2 Nov 2026 | Excluded |

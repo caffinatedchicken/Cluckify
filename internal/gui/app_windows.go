@@ -16,6 +16,7 @@ import (
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
+	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
@@ -29,6 +30,7 @@ import (
 type Deps struct {
 	Store   *config.Store
 	Gateway *gateway.Gateway
+	Lists   *filter.Manager
 	Mon     *monitor.Monitor
 	LogDir  string
 	LoadErr error
@@ -46,6 +48,7 @@ const (
 	pgConn
 	pgSys
 	pgRules
+	pgLists
 	pgProxy
 	pgNet
 	pgLogs
@@ -178,6 +181,7 @@ type App struct {
 	aboutText, aboutVer, aboutLink, aboutCfg HWND
 
 	ep                                                        endpointPage
+	lp                                                        listsPage
 	statuses                                                  []gateway.Status
 	rulesProfLbl, rulesProf                                   HWND
 	pxDup, pxDirect, pxLogModeLbl, pxLogMode                  HWND
@@ -452,7 +456,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.rules", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.rules", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -554,6 +558,10 @@ func (a *App) build() {
 		a.button(T("btn.import"), roleButton, a.importProfile),
 		a.button(T("btn.export"), roleButton, a.exportProfile),
 	}
+
+	// Blocklists
+	a.building = pgLists
+	a.buildLists()
 
 	// Proxy & profiles
 	a.building = pgProxy
@@ -812,6 +820,8 @@ func (a *App) layout() {
 		move(a.pxExport, rlx+S(190), yy, S(180), S(32))
 	case pgEndpoints:
 		a.layoutEndpoints(x0, y, cw, ch)
+	case pgLists:
+		a.layoutLists(x0, y, cw, ch)
 	case pgNet:
 		move(a.netNote, x0, y, cw-S(140), S(40))
 		move(a.netRefresh, x0+cw-S(120), y, S(120), S(30))
@@ -861,6 +871,8 @@ func (a *App) showPage(p int) {
 		a.refreshRules()
 	case pgEndpoints:
 		a.refreshEndpoints(true)
+	case pgLists:
+		a.refreshLists()
 	case pgConn:
 		a.refreshConns()
 	}
@@ -1861,6 +1873,11 @@ func (a *App) tick() {
 			a.save()
 			a.refreshRules()
 		}
+	}
+
+	a.pollLists()
+	if a.page == pgLists && a.ticks%5 == 0 {
+		pInvalidateRect.Call(a.lp.list.h, 0, 0)
 	}
 
 	// Events → notifications.

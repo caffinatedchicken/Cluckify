@@ -147,3 +147,41 @@ func TestEndpointLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBlocklistConfig(t *testing.T) {
+	c := Default()
+	l := c.AddList("HaGeZi Pro!", BlockList{Name: "HaGeZi Pro", URL: "https://example.com/pro.txt", Enabled: true})
+	if l.ID != "hagezi-pro" {
+		t.Fatalf("id %q", l.ID)
+	}
+	if l2 := c.AddList("hagezi-pro", BlockList{Name: "dup"}); l2.ID != "hagezi-pro-2" {
+		t.Fatalf("dup id %q", l2.ID)
+	}
+	if on, err := c.ToggleProfileList("Default", "hagezi-pro"); err != nil || !on {
+		t.Fatal("toggle on")
+	}
+	clone, _ := c.CloneProfile("Default")
+	if len(c.Profile(clone).Lists) != 1 {
+		t.Fatal("clone lost lists")
+	}
+	c.Profile(clone).Lists[0] = "x"
+	if c.Profile("Default").Lists[0] != "hagezi-pro" {
+		t.Fatal("clone shares list slice")
+	}
+	c.Profile(clone).Lists = []string{"hagezi-pro"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.List("hagezi-pro").URL = "http://insecure.example/list"
+	if err := c.Validate(); err == nil {
+		t.Fatal("http list URL accepted")
+	}
+	c.List("hagezi-pro").URL = ""
+	c.RemoveList("hagezi-pro")
+	if len(c.Profile("Default").Lists) != 0 || len(c.Profile(clone).Lists) != 0 {
+		t.Fatal("removed list still referenced")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,6 +1,18 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0-alpha.2_
+_Last updated: 2026-12-17 · version 0.2.0-alpha.3_
+
+## 0.2.0-alpha.3 – CLUCKFILTER v1 (checkpoint 3)
+
+- [x] `internal/filter`: parser for hosts, plain-domain (`*.` wildcards) and adblock-domain (`||example.com^`) formats; cosmetic, URL and `@@` exception rules are skipped (lists may only block); local names (`localhost` …) are never blocked; HTML/error pages and mostly-invalid content are rejected; limits 64 MB / 3 M domains.
+- [x] Matching: a listed domain blocks itself and every subdomain; O(labels) map lookup; IP literals never match a domain list.
+- [x] Versioned store: `%APPDATA%\Cluckify\lists\<id>\` with `meta.json`, SHA-256 per version, last 3 versions kept, integrity check on load (tampered files are refused), one-click rollback, failed updates never replace the working version.
+- [x] Downloads only on user action, HTTPS only (also on redirects), no system proxy, 3-minute timeout, in the background (UI stays responsive).
+- [x] Order of evaluation per profile: **own rules → blocklists → default policy** – an Allow rule fixes a false positive.
+- [x] Lists are registered globally and enabled per profile; cloning a profile copies its list selection; removing a list removes it everywhere.
+- [x] Catalog with licenses shown before the first download: HaGeZi Multi PRO, HaGeZi TIF (GPL-3.0), StevenBlack Unified (MIT + source licenses). OISD intentionally not offered (license unclear).
+- [x] UI: new *Blocklists* page (add suggested / own URL / import file, update, roll back, enable/disable, remove, use per profile; entries, date, SHA-256, used-by, status). *Endpoints* shows "N blocklist(s)" and warns "⚠ list not downloaded" – a selected but missing list is never reported as protection.
+- [x] Tests: 47 passing (`-race`), incl. format parsing, HTML rejection, rollback + tamper detection, HTTPS-only updates, rule-overrides-list precedence, per-profile isolation.
 
 ## 0.2.0-alpha.2 – CLUCKDNS (checkpoint 2)
 
@@ -58,5 +70,5 @@ _Last updated: 2026-12-17 · version 0.2.0-alpha.2_
 
 1. Run `dist/Cluckify.exe` on Windows 11, configure Firefox with SOCKS5 `127.0.0.1:3686` + "Proxy DNS", browse, block a host from *Connections*, and confirm the block, the notification and the System monitor marking.
 2. Fix any UI issues found, then add a GitHub Actions workflow (`go test ./...` + `./build.sh` + checksum) and tag `v0.1.1`.
-3. Continue 0.2: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → **CLUCKFILTER v1** (next: local blocklists per profile, HaGeZi suggested, manual update with SHA-256 + rollback) → CLUCKAUDIT v1. One checkpoint (tests green + release) after each.
+3. Continue 0.2: ~~multiple endpoints~~ (alpha.1) → ~~CLUCKDNS DoH~~ (alpha.2) → ~~CLUCKFILTER v1~~ (alpha.3) → **CLUCKAUDIT v1** (next: local self-tests per endpoint reporting Verified / Assumed / Not protected). Then 0.2.0 final after a Windows test round.
 4. Start the 0.3 design note for `cluckify-svc` (WFP dynamic session, named-pipe protocol, rollback tests) before writing any service code.

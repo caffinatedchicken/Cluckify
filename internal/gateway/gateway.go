@@ -21,6 +21,7 @@ import (
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
+	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
@@ -41,6 +42,8 @@ type Status struct {
 	EncryptedDNS              bool   // DoH without plaintext fallback, or remote DNS via upstream
 	DenyDirect                bool
 	DefaultDeny               bool
+	ListsActive               int // blocklists enforced for this endpoint's profile
+	ListsMissing              int // selected but not downloaded – not enforced
 	Stats                     monitor.Stats
 }
 
@@ -60,11 +63,20 @@ type Gateway struct {
 	Lookup  proxy.ProcessLookup
 	Adapter proxy.AdapterCheck // optional override (tests)
 
-	mu      sync.Mutex
-	inst    map[string]*instance
-	order   []string
-	engines map[string]*rules.Engine // one engine per profile (shared hit counters)
-	wanted  bool                     // whether endpoints should be running
+	// Lists provides blocklist data (CLUCKFILTER); may be nil.
+	Lists ListSource
+
+	mu       sync.Mutex
+	listInfo map[string][2]int // profile → {active lists, enabled-but-missing lists}
+	inst     map[string]*instance
+	order    []string
+	engines  map[string]*rules.Engine // one engine per profile (shared hit counters)
+	wanted   bool                     // whether endpoints should be running
+}
+
+// ListSource returns the loaded set for a list id (nil if not downloaded).
+type ListSource interface {
+	Get(id string) *filter.Set
 }
 
 // New creates an empty gateway.
@@ -95,14 +107,36 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 
 	// Rule engines per profile: reuse to keep hit counters.
 	seen := map[string]bool{}
+	g.listInfo = map[string][2]int{}
 	for _, p := range cfg.Profiles {
 		seen[p.Name] = true
 		pr := rules.PruneExpired(p.Rules, timeNow())
-		if e := g.engines[p.Name]; e != nil {
+		e := g.engines[p.Name]
+		if e != nil {
 			e.Set(p.DefaultPolicy, pr)
 		} else {
-			g.engines[p.Name] = rules.NewEngine(p.DefaultPolicy, pr)
+			e = rules.NewEngine(p.DefaultPolicy, pr)
+			g.engines[p.Name] = e
 		}
+		var ls []rules.List
+		missing := 0
+		for _, id := range p.Lists {
+			bl := cfg.List(id)
+			if bl == nil || !bl.Enabled {
+				continue
+			}
+			var set *filter.Set
+			if g.Lists != nil {
+				set = g.Lists.Get(id)
+			}
+			if set == nil {
+				missing++ // configured but not downloaded: NOT enforced
+				continue
+			}
+			ls = append(ls, rules.List{ID: id, Name: bl.Name, M: set})
+		}
+		e.SetLists(ls)
+		g.listInfo[p.Name] = [2]int{len(ls), missing}
 	}
 	for n := range g.engines {
 		if !seen[n] {
@@ -313,6 +347,8 @@ func (g *Gateway) Statuses() []Status {
 		if e := in.srv.Rules(); e != nil {
 			s.DefaultDeny = e.Default() == rules.Block
 		}
+		li := g.listInfo[in.ep.Profile]
+		s.ListsActive, s.ListsMissing = li[0], li[1]
 		out = append(out, s)
 	}
 	return out

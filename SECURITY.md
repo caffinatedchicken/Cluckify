@@ -15,6 +15,7 @@ For traffic that **an application sends through CLUCKPROXY**:
 - TLS is never decrypted. No certificates are generated or installed.
 - With a SOCKS5 or HTTP upstream, destination host names are forwarded unresolved, so the PC does not make a local DNS lookup (remote DNS). This holds only if the client also sends host names (e.g. `socks5h://`, Firefox "Proxy DNS").
 - With a DoH DNS setting (0.2+), host names are resolved over HTTPS to the chosen resolver, pinned to its bootstrap IPs. If that fails, the connection fails; Windows DNS is used only if the user explicitly ticks the fallback option, and the UI then no longer shows "encrypted DNS".
+- Blocklists (0.2+) are enforced only for profiles that select them and only once downloaded; a selected list that is missing is shown as "not downloaded – NOT enforced". Lists are fetched only on user action over HTTPS, validated, integrity-checked on every load, and can be rolled back.
 - Each endpoint is an independent proxy instance: a failing endpoint never changes another endpoint's behaviour, and a connection is never handled with another endpoint's profile.
 
 ## What CLUCKIFY does NOT guarantee

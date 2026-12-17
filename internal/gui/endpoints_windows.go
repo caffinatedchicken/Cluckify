@@ -195,6 +195,12 @@ func securityText(x gateway.Status) string {
 	if x.EncryptedDNS {
 		parts = append(parts, T("sec.encdns"))
 	}
+	if x.ListsActive > 0 {
+		parts = append(parts, fmt.Sprintf(T("sec.lists"), x.ListsActive))
+	}
+	if x.ListsMissing > 0 {
+		parts = append(parts, fmt.Sprintf(T("sec.listsmissing"), x.ListsMissing))
+	}
 	if x.DefaultDeny {
 		parts = append(parts, T("sec.allowlist"))
 	}

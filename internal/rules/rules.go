@@ -176,9 +176,25 @@ func (r *Rule) matches(req Request, now time.Time) bool {
 	return true
 }
 
+// ListMatcher is a domain blocklist (implemented by filter.Set).
+type ListMatcher interface {
+	Match(host string) bool
+}
+
+// List is a blocklist attached to an engine.
+type List struct {
+	ID, Name string
+	M        ListMatcher
+}
+
 // Engine evaluates requests against a rule set. Safe for concurrent use.
+//
+// Order of evaluation: the user's own rules (first match wins), then the
+// profile's blocklists, then the default policy. An explicit allow rule can
+// therefore always override a blocklist false positive.
 type Engine struct {
 	mu    sync.RWMutex
+	lists []List
 	rules []Rule
 	def   Action
 	hits  map[string]uint64
@@ -205,6 +221,21 @@ func (e *Engine) Set(def Action, rs []Rule) {
 	e.mu.Unlock()
 }
 
+// SetLists atomically replaces the blocklists.
+func (e *Engine) SetLists(ls []List) {
+	cp := append([]List(nil), ls...)
+	e.mu.Lock()
+	e.lists = cp
+	e.mu.Unlock()
+}
+
+// ListCount returns how many blocklists are attached.
+func (e *Engine) ListCount() int {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return len(e.lists)
+}
+
 // Default returns the default policy.
 func (e *Engine) Default() Action {
 	e.mu.RLock()
@@ -227,6 +258,15 @@ func (e *Engine) Evaluate(req Request) Decision {
 		}
 	}
 	def := e.def
+	if !found && net.ParseIP(strings.Trim(req.Host, "[]")) == nil {
+		for _, l := range e.lists {
+			if l.M != nil && l.M.Match(req.Host) {
+				d = Decision{Action: Block, RuleID: "list:" + l.ID, Reason: "blocklist: " + l.Name}
+				found = true
+				break
+			}
+		}
+	}
 	e.mu.RUnlock()
 	if !found {
 		reason := "default policy: allow"

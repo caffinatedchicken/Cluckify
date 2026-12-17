@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,8 +53,117 @@ type Profile struct {
 	DenyDirect    bool         `json:"denyDirect,omitempty"`
 	LogMode       string       `json:"logMode,omitempty"` // "" (all), "blocked", "off"
 	DNS           DNSConfig    `json:"dns,omitempty"`
+	Lists         []string     `json:"lists,omitempty"` // ids of blocklists used by this profile
 	DefaultPolicy rules.Action `json:"defaultPolicy"`
 	Rules         []rules.Rule `json:"rules"`
+}
+
+// BlockList is a registered blocklist. Its data lives in the list store
+// (internal/filter); this is only the configuration.
+type BlockList struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	URL     string `json:"url,omitempty"` // https source; "" for imported files
+	License string `json:"license,omitempty"`
+	Enabled bool   `json:"enabled"`
+}
+
+var listIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// List returns the registered list with id, or nil.
+func (c *Config) List(id string) *BlockList {
+	for i := range c.Lists {
+		if c.Lists[i].ID == id {
+			return &c.Lists[i]
+		}
+	}
+	return nil
+}
+
+// AddList registers a list, deriving a unique id from want (or the name).
+func (c *Config) AddList(want string, l BlockList) *BlockList {
+	base := strings.Trim(listIDClean(want), "-")
+	if base == "" {
+		base = strings.Trim(listIDClean(l.Name), "-")
+	}
+	if base == "" {
+		base = "list"
+	}
+	if len(base) > 48 {
+		base = base[:48]
+	}
+	id := base
+	for i := 2; c.List(id) != nil; i++ {
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	l.ID = id
+	c.Lists = append(c.Lists, l)
+	return &c.Lists[len(c.Lists)-1]
+}
+
+func listIDClean(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 32
+		}
+		return '-'
+	}, s)
+}
+
+// RemoveList unregisters a list and removes it from every profile.
+func (c *Config) RemoveList(id string) {
+	out := c.Lists[:0:0]
+	for _, l := range c.Lists {
+		if l.ID != id {
+			out = append(out, l)
+		}
+	}
+	c.Lists = out
+	for i := range c.Profiles {
+		c.Profiles[i].Lists = removeString(c.Profiles[i].Lists, id)
+	}
+}
+
+// ToggleProfileList adds or removes a list from a profile; returns the new state.
+func (c *Config) ToggleProfileList(profile, id string) (bool, error) {
+	p := c.Profile(profile)
+	if p == nil || c.List(id) == nil {
+		return false, errors.New("unknown profile or list")
+	}
+	for _, x := range p.Lists {
+		if x == id {
+			p.Lists = removeString(p.Lists, id)
+			return false, nil
+		}
+	}
+	p.Lists = append(p.Lists, id)
+	return true, nil
+}
+
+// ProfilesUsingList lists the profiles that use a blocklist.
+func (c *Config) ProfilesUsingList(id string) []string {
+	var out []string
+	for _, p := range c.Profiles {
+		for _, x := range p.Lists {
+			if x == id {
+				out = append(out, p.Name)
+			}
+		}
+	}
+	return out
+}
+
+func removeString(ss []string, v string) []string {
+	out := ss[:0:0]
+	for _, s := range ss {
+		if s != v {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // DNSConfig selects how a profile resolves host names for direct and
@@ -114,13 +225,14 @@ type UI struct {
 type Config struct {
 	Version int `json:"version"`
 	// Listen is the pre-0.2 listener list; migrated into Endpoints on load.
-	Listen        []string   `json:"listen,omitempty"`
-	Endpoints     []Endpoint `json:"endpoints"`
-	AllowLAN      bool       `json:"allowLAN"`
-	ActiveProfile string     `json:"activeProfile"` // profile selected for editing in the UI
-	Profiles      []Profile  `json:"profiles"`
-	Logging       Logging    `json:"logging"`
-	UI            UI         `json:"ui"`
+	Listen        []string    `json:"listen,omitempty"`
+	Endpoints     []Endpoint  `json:"endpoints"`
+	Lists         []BlockList `json:"lists,omitempty"` // blocklist registry (CLUCKFILTER)
+	AllowLAN      bool        `json:"allowLAN"`
+	ActiveProfile string      `json:"activeProfile"` // profile selected for editing in the UI
+	Profiles      []Profile   `json:"profiles"`
+	Logging       Logging     `json:"logging"`
+	UI            UI          `json:"ui"`
 }
 
 // Default returns secure defaults: loopback only, no upstream, allow by
@@ -233,6 +345,22 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("endpoint %q uses unknown profile %q", n, e.Profile)
 		}
 	}
+	lids := map[string]bool{}
+	for _, l := range c.Lists {
+		if !listIDRe.MatchString(l.ID) || lids[l.ID] {
+			return fmt.Errorf("blocklist %q has an invalid or duplicate id", l.Name)
+		}
+		lids[l.ID] = true
+		if strings.TrimSpace(l.Name) == "" {
+			return errors.New("blocklist name cannot be empty")
+		}
+		if l.URL != "" {
+			u, err := url.Parse(l.URL)
+			if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				return fmt.Errorf("blocklist %q: URL must be https://… without credentials", l.Name)
+			}
+		}
+	}
 	pnames := map[string]bool{}
 	for _, p := range c.Profiles {
 		if strings.TrimSpace(p.Name) == "" {
@@ -249,6 +377,11 @@ func (c *Config) Validate() error {
 		}
 		if err := p.DNS.Validate(); err != nil {
 			return fmt.Errorf("profile %q: %w", p.Name, err)
+		}
+		for _, id := range p.Lists {
+			if !lids[id] {
+				return fmt.Errorf("profile %q uses unknown blocklist %q", p.Name, id)
+			}
 		}
 		switch p.Upstream.Type {
 		case "", "none":
@@ -410,6 +543,7 @@ func (c *Config) CloneProfile(name string) (string, error) {
 		return "", fmt.Errorf("unknown profile %q", name)
 	}
 	cp := *src
+	cp.Lists = append([]string(nil), src.Lists...)
 	cp.Rules = make([]rules.Rule, len(src.Rules))
 	for i, r := range src.Rules {
 		r.ID = NewID()

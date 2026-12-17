@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
@@ -33,6 +34,7 @@ func main() {
 	cfg := store.Get()
 	mon := monitor.New(2000)
 	gw := gateway.New(mon, nil)
+	gw.Lists = filter.NewManager(filepath.Join(filepath.Dir(*cfgPath), "lists"), nil)
 	gw.Apply(cfg, true)
 	fmt.Printf("%s %s (headless)\n", version.Name, version.Version)
 	for _, st := range gw.Statuses() {

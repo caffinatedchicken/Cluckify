@@ -559,19 +559,23 @@ func copyToClipboard(owner HWND, s string) bool {
 }
 
 func fileDialog(owner HWND, save bool, title, defName string) (string, bool) {
+	return fileDialogFilter(owner, save, title, defName, "CLUCKIFY profile (*.json)\x00*.json\x00All files (*.*)\x00*.*\x00", "json")
+}
+
+func fileDialogFilter(owner HWND, save bool, title, defName, filterSpec, defExt string) (string, bool) {
 	buf := make([]uint16, 1024)
 	if defName != "" {
 		d, _ := syscall.UTF16FromString(defName)
 		copy(buf, d)
 	}
-	filter, _ := syscall.UTF16FromString("CLUCKIFY profile (*.json)\x00*.json\x00All files (*.*)\x00*.*\x00")
+	filter, _ := syscall.UTF16FromString(filterSpec)
 	ofn := OPENFILENAMEW{
 		HwndOwner:   owner,
 		LpstrFilter: &filter[0],
 		LpstrFile:   &buf[0],
 		NMaxFile:    uint32(len(buf)),
 		LpstrTitle:  u16(title),
-		LpstrDefExt: u16("json"),
+		LpstrDefExt: u16(defExt),
 		Flags:       OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
 	}
 	ofn.LStructSize = uint32(unsafe.Sizeof(ofn))

@@ -37,7 +37,7 @@
 
 | # | Adversary / event | Goal | Planned mitigation | Residual risk |
 |---|---|---|---|---|
-| T13 | Poisoned or hijacked blocklist source | Block legitimate sites, or allow-list malicious ones via a crafted list | HTTPS only, size + format validation, SHA-256 shown, diff of added/removed counts, versioned store with rollback; lists can only *block* (allow entries come from the user) | A compromised upstream maintainer |
+| T13 | Poisoned or hijacked blocklist source | Block legitimate sites, or allow-list malicious ones via a crafted list | ✅ 0.2: HTTPS only (incl. redirects), size + format validation, HTML rejection, SHA-256 shown and verified on load, 3 versions + rollback, failed updates keep the old version; lists can only *block* (`@@` ignored; allow comes from user rules) | A compromised upstream maintainer can still over-block |
 | T14 | Encrypted DNS resolver fails or is blocked | Force fallback to plaintext DNS | ✅ 0.2: fail-closed per profile; fallback only if explicitly ticked (then not shown as encrypted); bootstrap IPs pinned in presets | User can tick fallback |
 | T15 | Malicious or dishonest DNS resolver | Log or alter answers | User chooses provider; policies documented; DNSSEC-validating presets available | Trust in the chosen resolver |
 | T16 | DoH bootstrap lookup leaks | Reveal resolver use via plaintext DNS | ✅ 0.2: presets carry bootstrap IPs; custom URLs (no bootstrap) resolve the resolver's own name via Windows once per connection | Custom URL without IP |

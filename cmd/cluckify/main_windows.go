@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
+	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/gui"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
@@ -25,10 +26,12 @@ func main() {
 	logDir := filepath.Join(dir, "logs")
 	mon.SetLogging(monitor.LogOptions{Enabled: cfg.Logging.Enabled, Dir: logDir, RetentionDays: cfg.Logging.RetentionDays, OmitHosts: cfg.Logging.OmitHosts})
 
+	lists := filter.NewManager(filepath.Join(dir, "lists"), nil)
 	gw := gateway.New(mon, winapi.LookupClient)
+	gw.Lists = lists
 	gw.Apply(cfg, false) // the UI starts the endpoints if "start on launch" is set
 
-	if err := gui.Run(gui.Deps{Store: store, Gateway: gw, Mon: mon, LogDir: logDir, LoadErr: loadErr}); err != nil {
+	if err := gui.Run(gui.Deps{Store: store, Gateway: gw, Lists: lists, Mon: mon, LogDir: logDir, LoadErr: loadErr}); err != nil {
 		panic(err)
 	}
 	gw.StopAll()

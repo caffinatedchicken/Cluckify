@@ -17,7 +17,7 @@ One small portable `.exe`, no installer, no drivers, no administrator rights, no
 | **CLUCKBLOCKER** | ✅ proxy-level | Per-application, host, domain (incl. subdomains), IP, CIDR and port rules. Blocklist or allowlist (default-deny) mode. Temporary permissions (1 h / 24 h). Network profiles with import/export. VPN kill switch. |
 | **CLUCKMONITOR** | ✅ working | Live list of proxied connections (app, PID, destination, route, bytes, duration, status), one-click block/allow, plus a read-only **system-wide** view that clearly marks connections that bypass the proxy as *not protected*. Optional on-disk logs with retention and a privacy mode. |
 | **CLUCKDNS** | ✅ new in 0.2 (alpha) | Encrypted DNS (DoH) per endpoint, fail-closed, with verified presets (Quad9, Cloudflare, AdGuard, Control D) or a custom URL; bootstrap IPs avoid plaintext lookups. |
-| **CLUCKFILTER** | 🗺️ next (0.2) | Local blocklists (e.g. HaGeZi), wildcards, allow/deny lists, rollback. |
+| **CLUCKFILTER** | ✅ new in 0.2 (alpha) | Blocklists per profile (HaGeZi, StevenBlack or your own URL/file), subdomain matching, own rules override lists, downloads only on click, SHA-256 + 3 versions with rollback. |
 | **CLUCKAUDIT** | 🗺️ next (0.2) | Diagnostics that separate *verified* from *assumed* protection. |
 | **CLUCKCOMPANION** | 🗺️ long-term | Optional browser extension for what a proxy cannot see inside HTTPS (tracking parameters, WebRTC, status). |
 | **CLUCKBOX** | 🗺️ planned | Application isolation. Research only – see [ROADMAP.md](ROADMAP.md). |
