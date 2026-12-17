@@ -2,6 +2,15 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.2.3 – CLUCKBAN fix from the first Windows test
+
+- **Found on Windows (user test, ProtonVPN + Proxifier + STRICT):** five visits to `portquiz.net:8080` quarantined **Proxifier.exe** – CLUCKIFY only sees Proxifier as the client, so *all* traffic routed through Proxifier was cut off for 10 minutes. The same weakness applies to browsers: any web page can make a browser request forbidden ports, so a page could cut off the user's browsing (T32).
+- **Fix:** browsers and relays (Proxifier, Chrome, Edge, Firefox, Brave, Opera, Vivaldi, …) are **warn-only** by default: they appear in the list as "Warning only" with a notification, but are never blocked. An explicit opt-in (with a warning dialog) restores blocking for them. Other programs are quarantined as before.
+- Quarantine list: new status column, details and notifications in Danish; whitelist label no longer cut off.
+- CLUCKAUDIT: new check "CLUCKBAN and browsers" (simulated: Proxifier stays reachable after repeated violations).
+- Known limitation: behind Proxifier, per-program rules and quarantine cannot see the real program (Proxifier does not pass it on). Use Proxifier's own per-program rules to send programs to different CLUCKIFY endpoints.
+- Tests: 74 passing, `-race` clean.
+
 ## 0.2.2 – HARD DENY and CLUCKBAN
 
 - **HARD DENY** (config `hardDeny`, page *Protection*): global rules that only block, evaluated first on every endpoint – before CLUCKBAN, kill switch, CLUCKGUARD, rules and lists. A rule must name a host, port or program (a blanket rule is refused). "Block everywhere" on the Connections page is the emergency block (with confirmation). Hit counters per rule.

@@ -271,7 +271,7 @@ func TestAuditHardDenyAndBan(t *testing.T) {
 	if find(rs, "—", "HARD DENY priority") != nil {
 		t.Fatal("HARD DENY reported although not requested")
 	}
-	for _, chk := range []string{"CLUCKBAN quarantine", "CLUCKBAN release", "CLUCKBAN and blocklists"} {
+	for _, chk := range []string{"CLUCKBAN quarantine", "CLUCKBAN release", "CLUCKBAN and blocklists", "CLUCKBAN and browsers"} {
 		if r := find(rs, "—", chk); r == nil || r.Level != Simulated {
 			t.Errorf("%s: %+v", chk, r)
 		}

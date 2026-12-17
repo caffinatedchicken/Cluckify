@@ -27,6 +27,7 @@ type protectPage struct {
 	banLbls                          []HWND
 	banThr, banWin, banMin, banFlood HWND
 	banWhite, banApply, banSaved     HWND
+	banShared                        HWND
 	qList                            *vlist
 	qRows                            []ban.Entry
 	qRelease, qReleaseWhite          HWND
@@ -66,10 +67,16 @@ func (a *App) buildProtect() {
 	p.banMin = a.edit("", ES_NUMBER)
 	p.banFlood = a.edit("", ES_NUMBER)
 	p.banWhite = a.edit("", 0)
+	p.banShared = a.check(T("ban.shared"), nil)
 	p.banApply = a.button(T("btn.apply"), rolePrimary, a.banApplySettings)
 	p.banSaved = a.label("", roleGood)
-	p.qList = a.list([]colDef{{"col.app", 170}, {"ban.col.since", 80}, {"ban.col.until", 80}, {"ban.col.count", 70}, {"col.reason", 620}},
-		a.qCell, func(int) (COLORREF, bool) { return a.pal.bad, true }, func(r int) string {
+	p.qList = a.list([]colDef{{"col.app", 160}, {"col.status", 110}, {"ban.col.since", 80}, {"ban.col.until", 80}, {"ban.col.count", 90}, {"col.reason", 640}},
+		a.qCell, func(r int) (COLORREF, bool) {
+			if r < len(p.qRows) && !p.qRows[r].Blocking {
+				return a.pal.accent, true
+			}
+			return a.pal.bad, true
+		}, func(r int) string {
 			if r < len(p.qRows) {
 				return p.qRows[r].App
 			}
@@ -118,11 +125,13 @@ func (a *App) layoutProtect(x0, y, cw, ch int) {
 		bx += S(122)
 	}
 	by += S(34)
-	move(p.banLbls[4], x0, by+S(4), S(200), rowH)
-	move(p.banWhite, x0+S(205), by, S(420), rowH)
-	move(p.banApply, x0+S(640), by-S(2), S(140), S(30))
-	move(p.banSaved, x0+S(790), by+S(4), S(300), rowH)
-	by += S(38)
+	move(p.banLbls[4], x0, by+S(4), S(300), rowH)
+	move(p.banWhite, x0+S(305), by, S(380), rowH)
+	move(p.banApply, x0+S(700), by-S(2), S(160), S(30))
+	move(p.banSaved, x0+S(870), by+S(4), S(300), rowH)
+	by += S(34)
+	move(p.banShared, x0, by, cw, rowH)
+	by += S(34)
 	qh := y + ch - by - S(42)
 	move(p.qList.h, x0, by, cw, max(qh, S(60)))
 	move(p.qRelease, x0, by+max(qh, S(60))+S(8), S(180), S(30))
@@ -148,6 +157,7 @@ func (a *App) refreshProtect() {
 	setText(p.banMin, def(b.Minutes, int(ban.DefaultDuration.Minutes())))
 	setText(p.banFlood, strconv.Itoa(b.FloodPer10s))
 	setText(p.banWhite, strings.Join(b.Whitelist, ", "))
+	setChecked(p.banShared, b.QuarantineShared)
 	a.refreshQuarantine()
 }
 
@@ -198,15 +208,40 @@ func (a *App) qCell(r, c int) string {
 	case 0:
 		return x.App
 	case 1:
-		return x.Since.Local().Format("15:04:05")
+		if x.Blocking {
+			return i18n.T("ban.st.block")
+		}
+		return i18n.T("ban.st.warn")
 	case 2:
-		return x.Until.Local().Format("15:04:05")
+		return x.Since.Local().Format("15:04:05")
 	case 3:
-		return strconv.Itoa(x.Count)
+		return x.Until.Local().Format("15:04:05")
 	case 4:
-		return x.Reason
+		return strconv.Itoa(x.Count)
+	case 5:
+		return banDetail(x)
 	}
 	return ""
+}
+
+// banDetail explains a quarantine or warning in the UI language.
+func banDetail(e ban.Entry) string {
+	k := "ban.detail.block"
+	if !e.Blocking {
+		k = "ban.detail.warn"
+	}
+	return fmt.Sprintf(i18n.T(k), e.Count, int(e.Window.Seconds()), i18n.T("ban.kind."+string(e.Kind)), e.Last)
+}
+
+// banEventText turns a CLUCKBAN event ("app: reason") into localized text.
+func (a *App) banEventText(msg string) string {
+	app, _, _ := strings.Cut(msg, ": ")
+	for _, e := range a.d.Gateway.Ban.List() {
+		if strings.EqualFold(e.App, app) {
+			return e.App + " – " + banDetail(e)
+		}
+	}
+	return msg
 }
 
 // addHardDeny adds a HARD DENY rule after confirmation.
@@ -287,7 +322,12 @@ func (a *App) banApplySettings() {
 		}
 	}
 	b := config.Ban{Enabled: checked(p.banOn), Threshold: num(p.banThr), WindowSec: num(p.banWin),
-		Minutes: num(p.banMin), FloodPer10s: num(p.banFlood), Whitelist: white}
+		Minutes: num(p.banMin), FloodPer10s: num(p.banFlood), Whitelist: white, QuarantineShared: checked(p.banShared)}
+	if b.QuarantineShared && !a.cfg.Ban.QuarantineShared &&
+		msgBox(a.hwnd, i18n.T("ban.shared.confirm"), version.Name, MB_YESNO|MB_ICONWARNING) != IDYES {
+		setChecked(p.banShared, false)
+		return
+	}
 	if err := b.Validate(); err != nil {
 		msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
 		return

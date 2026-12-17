@@ -287,6 +287,9 @@ type Ban struct {
 	Minutes     int      `json:"minutes,omitempty"`     // quarantine length, default 10
 	FloodPer10s int      `json:"floodPer10s,omitempty"` // 0 = flood detection off
 	Whitelist   []string `json:"whitelist,omitempty"`   // executable names never quarantined
+	// QuarantineShared also quarantines browsers and Proxifier (off: they
+	// are only warned about, because a web page can cause their violations).
+	QuarantineShared bool `json:"quarantineShared,omitempty"`
 }
 
 // Validate checks ranges.

@@ -90,7 +90,8 @@ const (
 	EventKillSwitch EventKind = "killswitch"
 	EventInfo       EventKind = "info"
 	EventError      EventKind = "error"
-	EventBan        EventKind = "ban" // CLUCKBAN quarantine started
+	EventBan        EventKind = "ban"     // CLUCKBAN quarantine started
+	EventBanWarn    EventKind = "banwarn" // CLUCKBAN warning (shared client, not blocked)
 )
 
 // Event is something the UI may want to notify the user about.

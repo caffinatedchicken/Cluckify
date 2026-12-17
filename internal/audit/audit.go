@@ -558,6 +558,26 @@ func protectionChecks(tl *testListener, opt Options) []Result {
 	} else {
 		add("CLUCKBAN and blocklists", Simulated, "%d blocklist hits did not cause a quarantine", sim.Threshold+2)
 	}
+	// 4. Browsers and relays (Proxifier): a web page or a program behind the
+	//    relay can cause their violations, so by default they are only warned.
+	if b.QuarantineShared {
+		add("CLUCKBAN and browsers", Info, "browsers and Proxifier are also quarantined – a web page can trigger this and cut off all browsing (or everything routed through Proxifier)")
+	} else {
+		m3 := ban.New()
+		m3.Configure(sim)
+		for i := 0; i < sim.Threshold; i++ {
+			simulateWith(st, simEnv{ban: m3, app: "proxifier.exe"}, tl.Addr(), opt.Timeout)
+		}
+		res := simulateWith(proxy.Settings{}, simEnv{ban: m3, app: "proxifier.exe"}, tl.Addr(), opt.Timeout)
+		switch {
+		case res.err != nil:
+			add("CLUCKBAN and browsers", Info, "inconclusive: %v", res.err)
+		case res.refused:
+			add("CLUCKBAN and browsers", Failed, "a relay (Proxifier) was blocked after repeated violations – a web page could cut off your internet")
+		default:
+			add("CLUCKBAN and browsers", Simulated, "browsers and relays such as Proxifier are only warned, never blocked – a web page cannot cut off your internet")
+		}
+	}
 	if len(b.Whitelist) > 0 {
 		add("CLUCKBAN", Info, "never quarantined (whitelist): %s", strings.Join(b.Whitelist, ", "))
 	}

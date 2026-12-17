@@ -1,8 +1,12 @@
-**CLUCKIFY 0.2.2 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.2.3 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.2.3
+- **CLUCKBAN fix (found in the first Windows test):** with Proxifier, CLUCKIFY only sees *Proxifier.exe* – so a quarantine cut off everything routed through Proxifier. Browsers have the same problem: any web page can make them try forbidden ports. **Browsers and Proxifier now only get a warning** ("Warning only" in the list + notification) and are never blocked, unless you explicitly opt in. Other programs are quarantined as before.
+- Quarantine details and notifications in Danish; new status column.
 
 ### What's new in 0.2.2
 - **New page "Protection"** with two tiers that apply to **all** endpoints:

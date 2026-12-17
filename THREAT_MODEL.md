@@ -52,6 +52,7 @@
 | # | Threat | Planned mitigation |
 |---|---|---|
 | T22 | Self-lockout: a WFP rule cuts off the whole PC | Strict Lockdown only locks listed apps (system kill switch only when explicitly enabled), always-permit for CLUCKIFY/endpoints/recovery tool, auto-revert when *enabling* lockdown, panic/restore button, `cluckify-recover` emergency tool |
+| T32 | Remote-triggered quarantine (a web page makes the browser hit forbidden ports; everything behind Proxifier is attributed to Proxifier.exe) cuts off the user's internet | Since 0.2.3 browsers and relays are warn-only by default; blocking them needs an explicit, confirmed opt-in; audit check "CLUCKBAN and browsers" |
 | T29 | Silent fail-open: the service crashes or is killed (also by malware) and protected apps regain direct internet | Strict Lockdown (persistent + boot-time filters) is the default for protected apps; Safe Recovery reversions are always announced (watchdog, unclean-shutdown warning, log, audit "not protected") |
 | T30 | Gap during boot before the service starts | Boot-time filters hand over atomically to persistent filters; audit records the state at each boot |
 | T31 | Stale or tampered persistent filters (wrong rules survive) | State journal comparison and repair, one provider GUID, transactions, audit "expected filters present" |

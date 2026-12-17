@@ -1962,7 +1962,9 @@ func (a *App) tick() {
 		case monitor.EventKillSwitch:
 			a.balloon(T("notify.ks"), e.Message, true)
 		case monitor.EventBan:
-			a.balloon(T("ban.notify"), e.Message, true)
+			a.balloon(T("ban.notify"), a.banEventText(e.Message), true)
+		case monitor.EventBanWarn:
+			a.balloon(T("ban.warn.notify"), a.banEventText(e.Message), true)
 		case monitor.EventError:
 			a.balloon(version.Name, e.Message, true)
 		case monitor.EventBlocked:

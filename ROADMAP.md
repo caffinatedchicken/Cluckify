@@ -30,7 +30,8 @@
 ## 0.2.x – Application protection in user mode
 - ✅ 0.2.1: audit levels *simulated* and *unstable* (retries must not hide instability); Danish audit texts; profile templates NORMAL / STRICT (per-app port allowlists, no LAN access)
 - ✅ 0.2.2: HARD DENY tier + emergency rules; **CLUCKBAN v1** (quarantine for repeated violations in proxied traffic; never triggered by ad/tracker list hits; manual release; reasons shown)
-- 0.2.3: **LEARNING** profile and "approve once / session / permanently" prompts; LOCKDOWN preset
+- ✅ 0.2.3: CLUCKBAN fix – browsers and Proxifier are warned, not quarantined (first Windows test)
+- 0.2.4: **LEARNING** profile and "approve once / session / permanently" prompts; LOCKDOWN preset
 
 ## 0.3 – System-wide enforcement (opt-in, separate service) + DNS/filter extras
 - **First, before any enforcement feature: recovery policies** ([details](docs/APP_PROTECTION.md#5a-recovery-policies--crash-and-reboot-behaviour-requirement-added-2026-12-17)). A crash of the CLUCKIFY service must never silently undermine fail-closed protection. Selectable **Safe Recovery** (temporary restrictions vanish with the service, always announced) and **Strict Lockdown** (protected apps stay blocked through crashes and reboots via persistent + boot-time WFP filters until protection is restored or the user explicitly unlocks). Includes a state journal, transactional rollback, the `cluckify-recover` emergency tool and CLUCKAUDIT crash/reboot/rollback verification. A protected app is never silently reverted to direct internet access.

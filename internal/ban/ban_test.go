@@ -114,3 +114,32 @@ func TestFlood(t *testing.T) {
 		t.Fatal("flood counted while off")
 	}
 }
+
+func TestSharedClientsAreOnlyWarned(t *testing.T) {
+	m, _ := newTest(Settings{Enabled: true, Threshold: 2})
+	var got []Entry
+	m.OnQuarantine = func(e Entry) { got = append(got, e) }
+	for _, app := range []string{"Proxifier.exe", "chrome.exe"} {
+		m.Violation(app, KindPort, "port 8080")
+		m.Violation(app, KindPort, "port 8080")
+		if q, _ := m.Check(app); q {
+			t.Fatalf("%s was blocked", app)
+		}
+	}
+	l := m.List()
+	if len(l) != 2 || l[0].Blocking || l[1].Blocking || len(got) != 2 || !strings.Contains(got[0].Reason, "not quarantined") {
+		t.Fatalf("%+v %+v", l, got)
+	}
+	// Explicit opt-in blocks them.
+	m.Configure(Settings{Enabled: true, Threshold: 2, QuarantineShared: true})
+	m.Violation("chrome.exe", KindPort, "x")
+	m.Violation("chrome.exe", KindPort, "x")
+	if q, _ := m.Check("chrome.exe"); !q {
+		t.Fatal("opt-in did not quarantine")
+	}
+	// Turning the opt-in off again releases them.
+	m.Configure(Settings{Enabled: true, Threshold: 2})
+	if q, _ := m.Check("chrome.exe"); q {
+		t.Fatal("opt-out did not release")
+	}
+}

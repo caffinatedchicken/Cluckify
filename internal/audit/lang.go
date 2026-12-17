@@ -128,4 +128,8 @@ var da = map[string]string{
 	"ordinary blocklist hits caused a quarantine":                                                               "almindelige hits på blokeringslister udløste en karantæne",
 	"%d blocklist hits did not cause a quarantine":                                                              "%d hits på blokeringslister udløste ikke karantæne",
 	"never quarantined (whitelist): %s":                                                                         "sættes aldrig i karantæne (undtagelsesliste): %s",
+	"CLUCKBAN and browsers":                                                                                     "CLUCKBAN og browsere",
+	"browsers and Proxifier are also quarantined – a web page can trigger this and cut off all browsing (or everything routed through Proxifier)": "browsere og Proxifier sættes også i karantæne – en hjemmeside kan udløse det og afbryde al browsing (eller alt, der går gennem Proxifier)",
+	"a relay (Proxifier) was blocked after repeated violations – a web page could cut off your internet":                                          "en videresender (Proxifier) blev blokeret efter gentagne overtrædelser – en hjemmeside kunne afbryde dit internet",
+	"browsers and relays such as Proxifier are only warned, never blocked – a web page cannot cut off your internet":                              "browsere og videresendere som Proxifier advares kun, blokeres aldrig – en hjemmeside kan ikke afbryde dit internet",
 }

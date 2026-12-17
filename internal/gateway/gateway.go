@@ -92,7 +92,11 @@ func New(mon *monitor.Monitor, lookup proxy.ProcessLookup) *Gateway {
 		hard: rules.NewEngine(rules.Allow, nil), Ban: ban.New()}
 	g.Ban.OnQuarantine = func(e ban.Entry) {
 		if mon != nil {
-			mon.Event(monitor.EventBan, e.App+": "+e.Reason)
+			k := monitor.EventBan
+			if !e.Blocking {
+				k = monitor.EventBanWarn
+			}
+			mon.Event(k, e.App+": "+e.Reason)
 		}
 	}
 	return g
@@ -108,7 +112,8 @@ func (g *Gateway) HardDeny() *rules.Engine {
 // BanSettings converts the configuration to CLUCKBAN settings.
 func BanSettings(b config.Ban) ban.Settings {
 	return ban.Settings{Enabled: b.Enabled, Threshold: b.Threshold, Window: time.Duration(b.WindowSec) * time.Second,
-		Duration: time.Duration(b.Minutes) * time.Minute, Flood: b.FloodPer10s, Whitelist: b.Whitelist}
+		Duration: time.Duration(b.Minutes) * time.Minute, Flood: b.FloodPer10s, Whitelist: b.Whitelist,
+		QuarantineShared: b.QuarantineShared}
 }
 
 func settingsFor(e config.Endpoint, p *config.Profile) proxy.Settings {
