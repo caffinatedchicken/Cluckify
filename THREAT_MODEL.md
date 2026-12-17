@@ -47,6 +47,18 @@
 | T21 | Proxy loop (e.g. Proxifier redirecting CLUCKIFY into itself) | Resource exhaustion, system freeze | ✅ 0.2: connections from CLUCKIFY's own PID are refused; requests to connect to any CLUCKIFY listener are refused (PID-independent); self-test detects interception; documented Proxifier rule | Loops through external hops that end elsewhere |
 | T20 | Anti-DPI features | Legal exposure, broken connections | Research only; never default; legal warning if ever offered | — |
 
+### Planned modules (0.2.x–0.4): additional threats
+
+| # | Threat | Planned mitigation |
+|---|---|---|
+| T22 | Self-lockout: a WFP rule cuts off the whole PC | Dynamic sessions (filters vanish with the service), always-permit for CLUCKIFY/endpoints, auto-revert of lockdown changes, panic/restore button, CLI recovery |
+| T23 | Compromise of the privileged service | Minimal named-pipe API with ACL, input validation, no network listeners, no plugin loading; UI unprivileged |
+| T24 | False-positive quarantine disrupts work | Ad/tracker list hits excluded, conservative thresholds, whitelist, one-click release, reason shown, temporary by default |
+| T25 | Quarantine used as an attack (spoofed violations) | Only local, app-attributed events count; never quarantine CLUCKIFY or system-critical processes; rate limits |
+| T26 | App bypasses via QUIC/UDP, direct DNS or IPv6 | WFP anti-bypass filters per profile (0.3); audit checks for each |
+| T27 | Driver risk (stability, signing, supply chain) | Prefer WFP filters; driver only for transparent routing, using a signed, maintained component (WinDivert) unless an own driver is justified |
+| T28 | Overclaiming exploit protection | CLUCKSHIELD documented as attack-surface reduction only; no zero-day claims; audit wording |
+
 ## Explicit non-goals (0.1)
 
 Anonymity against a global adversary, protection against malware already running as the user, protection of traffic from apps that are not configured to use the proxy, and sandboxing (CLUCKBOX) are all out of scope.

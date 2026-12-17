@@ -2,6 +2,12 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## Planning added after 0.2.0 – application protection
+
+- Brief "Advanced Application & Network Protection" incorporated: [docs/APP_PROTECTION.md](docs/APP_PROTECTION.md) – CLUCKROUTE, CLUCKGUARD, CLUCKBAN, CLUCKSHIELD and security profiles sorted into user-mode / WFP service / driver / browser / research; ROADMAP (0.2.1–0.4), ARCHITECTURE (privileged service design, AD-10…AD-12) and THREAT_MODEL (T22–T28) updated.
+- Research findings: per-app block/permit and inbound/port rules need only WFP filters from a privileged user-mode service; dynamic WFP sessions give automatic rollback; ALE filtering is stateful (replies need no rules); transparent redirection requires a callout driver (or WinDivert).
+- Gap found against the brief: 0.2.0 reports retried probes as "verified (passed on attempt N)" – the brief requires an **unstable** level. Scheduled first in 0.2.1.
+
 ## 0.2.0 – released
 
 - Final Windows self-test on rc.1, **with and without Proxifier: 22 verified · 1 assumed · 3 not protected (user's own choices) · 0 failed**.

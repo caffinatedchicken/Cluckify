@@ -60,6 +60,20 @@ app ─▶ 127.0.0.1:3687 ─▶ CLUCKPROXY ─▶ …another profile…
 
 All of these remain dependency-free and unprivileged. Details and categorisation: [docs/PRIVACY_GATEWAY.md](docs/PRIVACY_GATEWAY.md).
 
+## Planned privileged architecture (0.3+, see docs/APP_PROTECTION.md)
+
+```
+Cluckify.exe (UI, unprivileged) ──named pipe (ACL: same user)──▶ cluckify-svc (LocalSystem)
+        │                                                          ├─ WFP dynamic session: per-app permit/block filters
+        │                                                          │   (ALE_AUTH_CONNECT / ALE_AUTH_RECV_ACCEPT, v4+v6)
+        │                                                          ├─ always-permit: CLUCKIFY itself, its endpoints, its DoH/list downloads
+        │                                                          └─ watchdog + recovery (remove all CLUCKIFY filters)
+        └─ endpoints (CLUCKPROXY) unchanged ◀── apps "locked to proxy" can only reach 127.0.0.1:<endpoint>
+0.4 option: WinDivert / callout driver for transparent redirect into an endpoint
+```
+
+Rule evaluation order (planned, proxy and service alike): **HARD DENY → quarantine (CLUCKBAN) → user rules → blocklists → profile default**. Port rules always refer to destination ports; replies are covered by WFP's stateful ALE flows.
+
 ## Key design rules
 
 1. **Fail closed.** No code path turns a failed upstream, missing bound adapter or tripped kill switch into a direct connection. Tests cover each case.
@@ -90,3 +104,6 @@ All of these remain dependency-free and unprivileged. Details and categorisation
 | AD-7 | Privacy features that need HTTPS content live in the browser (CLUCKCOMPANION), never in the proxy | TLS interception | MITM breaks end-to-end security and certificate pinning; explicitly excluded by the brief. |
 | AD-8 | No bundled third-party blocklists; user adds lists, license shown first | ship lists in the .exe | Keeps CLUCKIFY offline-by-default and avoids redistributing data under mixed licenses. |
 | AD-9 | No preselected DNS provider | default to one resolver | Choosing a resolver is a trust decision that belongs to the user. |
+| AD-10 | Privileged features live in a separate service with dynamic WFP sessions | admin UI; persistent filters only | A crash removes all filters automatically – no accidental lockout; UI stays least-privileged. |
+| AD-11 | Block/permit (WFP filters) before redirect (driver) | start with a driver | Most of the brief (block direct, ports, inbound, QUIC, DNS, VPN-only) needs no kernel code; a driver is only added for transparent routing. |
+| AD-12 | Quarantine is defensive and local only; list hits never trigger it | auto-ban on any block | Avoids false positives from ordinary ad/tracker blocking; no counter-actions ever. |

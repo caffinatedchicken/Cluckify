@@ -25,7 +25,17 @@
 - Optional "run at sign-in" (per-user Run key, opt-in)
 - Code signing (e.g. SignPath Foundation for OSS)
 
+> **Application protection plan (CLUCKROUTE · CLUCKGUARD · CLUCKBAN · CLUCKSHIELD, security profiles):** see [docs/APP_PROTECTION.md](docs/APP_PROTECTION.md) – features sorted into user-mode / WFP service / driver / browser / research.
+
+## 0.2.x – Application protection in user mode
+- 0.2.1: audit levels *simulated* and *unstable* (retries must not hide instability); Danish audit texts; profile templates NORMAL / STRICT (per-app port allowlists, no LAN access)
+- 0.2.2: HARD DENY tier + emergency rules; **CLUCKBAN v1** (quarantine for repeated violations in proxied traffic; never triggered by ad/tracker list hits; manual release; reasons shown)
+- 0.2.3: **LEARNING** profile and "approve once / session / permanently" prompts; LOCKDOWN preset
+
 ## 0.3 – System-wide enforcement (opt-in, separate service) + DNS/filter extras
+- **CLUCKROUTE (WFP, no driver):** lock an app to a CLUCKIFY endpoint, block an app's direct internet or all internet, force an app onto a VPN adapter, restore normal access, session/permanent rules
+- **CLUCKGUARD (WFP):** per-app port allowlists for all apps (TCP/UDP, IPv4/IPv6), inbound default-deny, QUIC/UDP blocking, direct-DNS (53/853) anti-bypass, LAN protection
+- Recovery: dynamic WFP sessions, panic/restore button, auto-revert of lockdown changes
 - DNS over TLS; opt-in scheduled blocklist updates; per-app blocklist exceptions; DNS benchmark
 - Optional, clearly identified external diagnostics (public IP, DNS-leak, IPv6) – off by default
 - `cluckify-svc` Windows service (the only elevated component), talking to the UI over a named pipe with an ACL
@@ -38,6 +48,10 @@
 - Domain attribution for non-proxied traffic via the DNS-Client ETW provider (no driver)
 - Per-app traffic graphs; trusted-network profiles that switch automatically by Wi-Fi SSID/gateway
 - Blocklist subscriptions (local files only; downloads only with explicit consent)
+
+## 0.4 – CLUCKROUTE transparent routing (driver)
+- Research and prototype: WinDivert (signed, LGPL-3.0) vs. own WFP connect-redirect callout driver; child processes, existing connections, UDP, IPv6, loop exclusion of CLUCKIFY itself
+- "Route this program through endpoint X" from the network task manager – aims to replace Proxifier
 
 ## Long-term
 - **CLUCKCOMPANION** browser extension (Firefox + Chromium MV3): status, auto proxy config, tracking-parameter removal, WebRTC policy, diagnostics
