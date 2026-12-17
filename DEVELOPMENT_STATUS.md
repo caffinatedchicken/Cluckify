@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.2.4 – stricter simulations (second Windows test)
+
+- Windows test of 0.2.3 confirmed: Proxifier.exe is listed as "Warning only" and traffic keeps flowing.
+- The same self-test showed **CLUCKBAN release: failed** with an empty reason. Cause: the simulated connection was *allowed*, but the test answer was lost on the way back (the known Windows loopback resets), and simulations counted "answer missing" as "refused". That could also have let a *refusal* check pass although CLUCKIFY allowed the connection.
+- Fix: only CLUCKIFY's own SOCKS answer decides whether a simulated connection was refused; a lost test answer counts as allowed. Regression test added.
+- Tests: 75 passing, `-race` clean.
+
 ## 0.2.3 – CLUCKBAN fix from the first Windows test
 
 - **Found on Windows (user test, ProtonVPN + Proxifier + STRICT):** five visits to `portquiz.net:8080` quarantined **Proxifier.exe** – CLUCKIFY only sees Proxifier as the client, so *all* traffic routed through Proxifier was cut off for 10 minutes. The same weakness applies to browsers: any web page can make a browser request forbidden ports, so a page could cut off the user's browsing (T32).

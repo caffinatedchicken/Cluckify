@@ -6,11 +6,13 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
+	"github.com/caffinatedchicken/Cluckify/internal/proxy"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 )
 
@@ -279,5 +281,35 @@ func TestAuditHardDenyAndBan(t *testing.T) {
 	// The audit must not quarantine anything real.
 	if len(g.Ban.List()) != 0 {
 		t.Fatal("audit touched the live quarantine")
+	}
+}
+
+// A target that accepts and closes at once (data lost) must count as
+// "allowed", never as "refused" – otherwise a refusal check could pass
+// although CLUCKIFY let the connection through.
+func TestSimulationDataLossIsNotRefusal(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	r := simulate(proxy.Settings{}, nil, l.Addr().String(), 2*time.Second)
+	if r.err != nil || r.refused || !r.lost {
+		t.Fatalf("%+v", r)
+	}
+	var got []Result
+	add := func(c string, lv Level, f string, a ...any) { got = append(got, Result{Check: c, Level: lv}) }
+	verdict(add, "x", r, "", "ok", "bad")
+	if got[0].Level != Failed {
+		t.Fatalf("data loss reported as %s", got[0].Level)
 	}
 }

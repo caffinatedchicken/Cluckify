@@ -411,6 +411,7 @@ func (failingResolver) Resolve(context.Context, string) ([]net.IP, error) {
 
 type simResult struct {
 	refused bool
+	lost    bool   // allowed, but the test data did not come back
 	reason  string // why the simulated proxy refused (from its log)
 	err     error
 }
@@ -633,7 +634,11 @@ func simulateWith(st proxy.Settings, env simEnv, target string, to time.Duration
 	if err != nil {
 		return simResult{err: err}
 	}
-	r := simResult{refused: rep != 0 || body != auditBanner}
+	// Only the proxy's own answer decides: rep != 0 means CLUCKIFY refused.
+	// A connection that was allowed but whose test data got lost on the way
+	// back (e.g. a Windows loopback reset) is NOT a refusal – counting it as
+	// one could report a protection that did not happen.
+	r := simResult{refused: rep != 0, lost: rep == 0 && body != auditBanner}
 	if r.refused {
 		for i := 0; i < 50 && r.reason == ""; i++ {
 			for _, c := range mon.List() {
