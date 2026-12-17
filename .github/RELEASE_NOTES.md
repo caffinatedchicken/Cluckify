@@ -1,8 +1,13 @@
-**CLUCKIFY 0.3.0-alpha.5 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.6 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.6 – stage B review fixes (test version)
+- **Emergency recovery is safer:** `cluckify-recover --dry-run` really changes nothing (also not the service journal). `--remove` records the unlock *before* deleting anything, so an interrupted recovery can never bring Strict Lockdown rules back; if the journal cannot be updated it says so and does not claim success (exit code 4).
+- **No direct switch between Safe Recovery and Strict Lockdown** – remove the canary first. A refused switch leaves the current rules as they are.
+- Still stage B (canary for a non-existent program only). Not yet verified on Windows.
 
 ### What's new in 0.3.0-alpha.5 – WFP stage B (test version)
 - **Blocklists fail closed:** if a list the profile needs cannot be loaded (not downloaded, missing, damaged), that endpoint stays **closed** and the dashboard says why – it no longer runs without the list. Pressing Start while lists are still loading after boot now waits for them.

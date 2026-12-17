@@ -57,6 +57,14 @@ func newCanaryMgr(l *logger) *canaryMgr {
 	return c
 }
 
+// lock takes the journal lock shared with cluckify-recover.
+func (c *canaryMgr) lock() (func(), error) {
+	if c.jPath == "" {
+		return nil, errors.New("no data directory")
+	}
+	return canary.LockJournal(filepath.Dir(c.jPath), 30*time.Second)
+}
+
 // reload re-reads the journal from disk. Called at the start of every
 // operation: cluckify-recover may have changed it (emergency removal) and its
 // decision must never be overwritten by a stale in-memory copy.
@@ -72,13 +80,15 @@ func (c *canaryMgr) reload() {
 	c.j, c.err = j, nil
 }
 
-func (c *canaryMgr) save() {
+func (c *canaryMgr) save() error {
 	if c.jPath == "" {
-		return
+		return errors.New("no data directory")
 	}
 	if err := c.j.Save(c.jPath); err != nil {
 		c.log.printf("canary: save journal: %v", err)
+		return err
 	}
+	return nil
 }
 
 // start runs the start-up check (crash/restart/reboot) and writes the
@@ -86,6 +96,13 @@ func (c *canaryMgr) save() {
 func (c *canaryMgr) start() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	unlock, lerr := c.lock()
+	if lerr != nil {
+		// Never act without the lock: recovery may be in progress.
+		c.log.printf("canary: start check skipped – %v", lerr)
+		return
+	}
+	defer unlock()
 	c.reload()
 	if c.err != nil {
 		return
@@ -127,6 +144,18 @@ func (c *canaryMgr) start() {
 func (c *canaryMgr) stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if unlock, err := c.lock(); err == nil {
+		defer unlock()
+	} else {
+		// Without the lock only the session is closed; the journal is left
+		// as it is (the next start then reports an unclean end).
+		c.log.printf("canary: stop – %v", err)
+		if c.safe != nil {
+			c.safe.Close()
+			c.safe = nil
+		}
+		return
+	}
 	c.reload()
 	if c.safe != nil {
 		c.safe.Close()
@@ -141,6 +170,11 @@ func (c *canaryMgr) stop() {
 func (c *canaryMgr) apply(mode canary.Mode) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	unlock, err := c.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	c.reload()
 	if c.err != nil {
 		return fmt.Errorf("journal unusable: %w", c.err)
@@ -149,7 +183,8 @@ func (c *canaryMgr) apply(mode canary.Mode) error {
 	if err != nil {
 		return err
 	}
-	raw, err := wfpread.Read()
+	var raw *wfpread.Raw
+	raw, err = wfpread.Read()
 	if err != nil {
 		return err
 	}
@@ -158,58 +193,58 @@ func (c *canaryMgr) apply(mode canary.Mode) error {
 	if probs := canary.ScopeProblems(live, appID); len(probs) > 0 {
 		return fmt.Errorf("existing CLUCKIFY objects fail the scope check – remove them first: %s", strings.Join(probs, "; "))
 	}
+	// No direct Safe ↔ Strict switching (see canary.CheckTransition): the
+	// current policy is never dropped before the new one is in place.
+	if err := canary.CheckTransition(c.safe != nil, len(live), mode); err != nil {
+		return err
+	}
 	switch mode {
 	case canary.ModeSafe:
-		if c.safe != nil {
-			return errors.New("Safe Recovery canary is already active")
-		}
-		if len(live) > 0 {
-			return errors.New("Strict Lockdown canary objects exist – remove the canary first")
-		}
 		ss, err := wfpwrite.ApplySafe(appID)
 		if err != nil {
-			return err
+			return err // one transaction: nothing was added
 		}
 		c.safe = ss
 	case canary.ModeStrict:
-		if c.safe != nil {
-			c.safe.Close() // remove Safe first (its objects share our keys)
-			c.safe = nil
-		}
+		// Strict → Strict replaces in one transaction; on failure the old
+		// objects stay.
 		if err := wfpwrite.ApplyStrict(appID); err != nil {
 			return err
 		}
-	default:
-		return errors.New("unknown mode")
 	}
 	c.j.Mode, c.j.AppPath, c.j.AppID, c.j.Applied = mode, path, appID, time.Now().UTC()
 	c.j.LastEvent = fmt.Sprintf("canary applied under %s", mode)
-	c.save()
 	c.log.printf("canary: applied %s for %s", mode, appID)
+	if err := c.save(); err != nil {
+		return fmt.Errorf("canary applied, but the journal could not be written (%v) – status and audit will report the filters as unexpected; remove the canary", err)
+	}
 	return nil
 }
 
-func (c *canaryMgr) remove() ([]wfpwrite.Object, error) {
+// remove uses the same procedure as cluckify-recover (canary.Recover): the
+// unlock is recorded before anything is deleted, and only a fully verified
+// result counts as success.
+func (c *canaryMgr) remove() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.reload()
+	unlock, err := c.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if c.safe != nil {
-		c.safe.Close()
+		c.safe.Close() // Safe Recovery objects disappear with the session
 		c.safe = nil
 	}
-	done, err := wfpwrite.RemoveOwned()
-	if err != nil {
-		c.log.printf("canary: remove: %v", err)
-		return nil, err
+	r := canary.Recover(canary.FileStore{Path: c.jPath}, wfpwrite.Live{}, false, time.Now())
+	for _, l := range r.Lines {
+		c.log.printf("canary remove: %s", l)
 	}
-	if c.err == nil {
-		c.j.Mode, c.j.AppID, c.j.AppPath = canary.ModeNone, "", ""
-		c.j.Lost, c.j.LostAt = "", time.Time{}
-		c.j.LastEvent = fmt.Sprintf("canary removed (%d CLUCKIFY objects)", len(done))
-		c.save()
+	c.reload()
+	if r.Code != canary.RecoverOK {
+		return errors.New(strings.Join(r.Lines, " "))
 	}
-	c.log.printf("canary: removed %d CLUCKIFY objects", len(done))
-	return done, nil
+	return nil
 }
 
 // status describes the canary for the protocol.

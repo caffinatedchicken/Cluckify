@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.6 – stage B review fixes
+Independent review of alpha.5 found three issues; all fixed with regression tests (`internal/canary/recover_test.go`; each test was checked to fail when the old bug is put back):
+- **Dry run modified the journal** when no WFP objects existed (`markJournal` ran before the dry-run check). The dry run now changes nothing, with or without objects (also checked byte-for-byte on disk).
+- **Recovery reported success although the journal update failed**, and deleted before recording the unlock (an interruption could let the service "repair" Strict rules). Now: unlock recorded first (journal moved aside if unwritable, nothing removed if neither works), failed removal restores the previous journal, full success (exit 0) only when the journal reads back "no rules" and no CLUCKIFY objects remain; otherwise exit 4. `cluckify-svc canary remove` uses the same procedure. A shared admin-only lock file prevents the service and the recovery tool from overwriting each other's journal. `canary apply` now reports a journal write failure instead of only logging it.
+- **Safe → Strict closed the dynamic session before Strict was applied.** Direct switching (both directions) is now refused; the current policy stays active; remove the canary first.
+- Still stage B; nothing of stage C implemented. Not yet verified on Windows.
+
 ## 0.3.0-alpha.5 – WFP stage B (canary) + blocklist fail-closed
 - **Blocklists:** an endpoint whose profile has a selected list that cannot be loaded (not downloaded, missing, failed integrity check) now **stays closed** with the reason on the dashboard, in the status and in the self-test; one notification per new error. Before, it ran and only counted the list as "missing". A manual Start while lists load at start-up is deferred until loading finished (header: "… (starter bagefter)"), so it cannot bypass initialisation. Tests: gateway, audit, filter (reason for a failed load).
 - **Stage B:** canary rules (non-existent executable in the protected install folder) under Safe Recovery (dynamic) and Strict Lockdown (persistent + boot-time); journal with integrity hash; start-up crash/restart/reboot handling (Safe: report, never re-apply; Strict: verify/repair); elevated-only pipe writes; scope self-check; `cluckify-recover --remove/--dry-run` without the service; GUI buttons; audit checks *WFP scope*, *WFP canary*, *WFP recovery*. Details: docs/WFP_PLAN.md §7a.

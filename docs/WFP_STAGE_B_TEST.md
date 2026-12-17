@@ -40,11 +40,15 @@ Put `Cluckify.exe`, `cluckify-svc.exe` and `cluckify-recover.exe` from the **sam
 - [ ] **Reboot** → after login: `canary status` → 4 of 4, *intact*. ProtonVPN and the internet work.
 - [ ] **Repair:** with the service stopped, remove a filter outside CLUCKIFY (`netsh wfp` cannot delete filters; skip this unless you have a WFP tool) and start the service → *… missing at service start – repairing* then *repaired*. Optional.
 
+## 3a. No direct mode switching
+- [ ] With Strict active: `cluckify-svc canary safe` → refused (*switching directly is disabled; remove the canary first*); `canary status` unchanged, 4 of 4.
+- [ ] `cluckify-svc canary remove`, `cluckify-svc canary safe` → 2 of 2. Then `cluckify-svc canary strict` → refused (*switching directly to Strict Lockdown is disabled …*); the Safe canary is **still active** (2 of 2). Clean up with `canary remove`.
+
 ## 4. Emergency recovery with the service completely stopped
 - [ ] With Strict active: `sc stop CluckifyService` and confirm it is stopped (`sc query CluckifyService` → STOPPED).
-- [ ] `cluckify-recover --dry-run` → lists exactly the CLUCKIFY provider, sublayer and 4 filters, **nothing else**; "Dry run: nothing was changed". `--list` afterwards shows them still there.
+- [ ] Note the time stamp of `%ProgramData%\CLUCKIFY\wfp-journal.json` (`dir %ProgramData%\CLUCKIFY`). `cluckify-recover --dry-run` → lists exactly the CLUCKIFY provider, sublayer and 4 filters, **nothing else**; "Dry run: nothing was changed (WFP and the service journal are untouched)". `--list` afterwards shows them still there, and the journal's time stamp is **unchanged**. Repeat `--dry-run` once with no CLUCKIFY objects at all: time stamp still unchanged.
 - [ ] `cluckify-recover --remove` → type something other than REMOVE → "Not confirmed – nothing was changed".
-- [ ] `cluckify-recover --remove` → type `REMOVE` → *Removed 6 object(s). Verified: no CLUCKIFY WFP objects remain.*
+- [ ] `cluckify-recover --remove` → type `REMOVE` → *Removed 6 object(s). Verified: no CLUCKIFY WFP objects remain, and the journal records no active rules.* Exit code 0 (`echo %errorlevel%`). Any other text means it is **not** a pass: exit code 4 = removed but not fully verified.
 - [ ] **Only CLUCKIFY's objects removed:** `cluckify-recover --all` before and after: the ProtonVPN, Windows Firewall and Microsoft rows have the same filter counts (ProtonVPN counts can change when it reconnects, so compare with the VPN in the same state).
 - [ ] Start the service → `canary status`: *not active*, last event *… removed by cluckify-recover*. **The rules must NOT come back** (the service must not "repair" a deliberate removal).
 - [ ] `%ProgramData%\CLUCKIFY\recover.log` lists each use (dry run, not confirmed, removed).

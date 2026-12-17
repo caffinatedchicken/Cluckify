@@ -93,8 +93,7 @@ func (s *service) write(op string) error {
 	case svcproto.OpCanaryStrict:
 		return s.can.apply(canary.ModeStrict)
 	case svcproto.OpCanaryRemove:
-		_, err := s.can.remove()
-		return err
+		return s.can.remove()
 	}
 	return svcproto.ErrBadRequest
 }

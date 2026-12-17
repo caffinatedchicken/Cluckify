@@ -364,3 +364,21 @@ func RemoveOwned() ([]Object, error) {
 	}
 	return done, nil
 }
+
+// Live implements canary.WFP against the real Windows Filtering Platform.
+type Live struct{}
+
+// Owned counts CLUCKIFY-owned objects.
+func (Live) Owned() (int, error) {
+	raw, err := wfpread.Read()
+	if err != nil {
+		return 0, err
+	}
+	return len(Plan(raw)), nil
+}
+
+// Remove deletes them in one transaction.
+func (Live) Remove() (int, error) {
+	done, err := RemoveOwned()
+	return len(done), err
+}

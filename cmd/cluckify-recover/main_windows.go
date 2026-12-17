@@ -14,10 +14,13 @@
 //	cluckify-recover --remove --yes   remove without asking (scripts)
 //	cluckify-recover --dry-run        show what --remove would delete, change nothing
 //
-// Removal deletes only objects owned by the CLUCKIFY provider, in one WFP
-// transaction (all or nothing), and records it in the service journal so the
-// service does not re-create Strict Lockdown rules at its next start. Every
-// use is logged to %ProgramData%\CLUCKIFY\recover.log.
+// Removal (canary.Recover): the unlock is recorded in the service journal
+// FIRST (or the journal is moved aside if it cannot be written; if neither
+// works nothing is removed), then only objects owned by the CLUCKIFY provider
+// are deleted in one WFP transaction, then the result is verified. A dry run
+// changes nothing, not even the journal. Exit codes: 0 done and verified,
+// 1 failed (nothing removed), 3 not confirmed, 4 removed but not fully
+// verified. Every use is logged to %ProgramData%\CLUCKIFY\recover.log.
 package main
 
 import (
@@ -133,21 +136,20 @@ func removeOwned() int {
 	fmt.Printf("Service state: %s\n", map[svcclient.State]string{svcclient.NotInstalled: "not installed",
 		svcclient.Stopped: "stopped", svcclient.Running: "running", svcclient.Other: "starting/stopping/other"}[state])
 	if len(plan) == 0 {
-		fmt.Println("No CLUCKIFY WFP objects found – nothing to remove.")
-		markJournal("cluckify-recover found no CLUCKIFY objects")
-		logf("remove: nothing to remove")
-		return 0
-	}
-	fmt.Printf("These %d CLUCKIFY-owned object(s) would be removed (nothing else is touched):\n", len(plan))
-	for _, o := range plan {
-		fmt.Printf("  %-9s {%s}  %s\n", o.Kind, o.Key, o.Name)
+		fmt.Println("No CLUCKIFY WFP objects found.")
+	} else {
+		fmt.Printf("These %d CLUCKIFY-owned object(s) would be removed (nothing else is touched):\n", len(plan))
+		for _, o := range plan {
+			fmt.Printf("  %-9s {%s}  %s\n", o.Kind, o.Key, o.Name)
+		}
 	}
 	if dryRun {
-		fmt.Println("\nDry run: nothing was changed.")
+		// A dry run changes nothing at all – not WFP and not the journal.
+		fmt.Println("\nDry run: nothing was changed (WFP and the service journal are untouched).")
 		logf("dry run: %d object(s) listed", len(plan))
 		return 0
 	}
-	if !assumeYes {
+	if len(plan) > 0 && !assumeYes {
 		fmt.Print("\nType REMOVE and press Enter to delete them: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "REMOVE" {
@@ -156,49 +158,30 @@ func removeOwned() int {
 			return 3
 		}
 	}
-	done, err := wfpwrite.RemoveOwned()
+	dir := dataDir()
+	if dir == "" {
+		fmt.Println("FAILED: %ProgramData% is not available, so the unlock cannot be recorded – nothing was removed.")
+		logf("remove FAILED: no data dir")
+		return 1
+	}
+	unlock, err := canary.LockJournal(dir, 15*time.Second)
 	if err != nil {
-		fmt.Println("FAILED (the transaction was aborted, nothing was removed):", err)
-		if state == svcclient.Running {
-			fmt.Println("Safe Recovery rules belong to the running service's session: stop the service (sc stop " + svcproto.ServiceName + ") and try again.")
-		}
+		fmt.Println("FAILED – nothing was changed:", err)
+		fmt.Println("Stop the service (sc stop " + svcproto.ServiceName + ") and try again.")
 		logf("remove FAILED: %v", err)
 		return 1
 	}
-	markJournal(fmt.Sprintf("%d CLUCKIFY object(s) removed by cluckify-recover", len(done)))
-	logf("removed %d CLUCKIFY object(s)", len(done))
-	// Verify by reading again.
-	raw, err = wfpread.Read()
-	if err == nil && len(wfpwrite.Plan(raw)) == 0 {
-		fmt.Printf("Removed %d object(s). Verified: no CLUCKIFY WFP objects remain.\n", len(done))
-		return 0
+	defer unlock()
+	r := canary.Recover(canary.FileStore{Path: filepath.Join(dir, canary.JournalName)}, wfpwrite.Live{}, false, time.Now())
+	fmt.Println()
+	for _, l := range r.Lines {
+		fmt.Println(l)
 	}
-	fmt.Println("Removal committed, but verification found CLUCKIFY objects again (or could not read):", err)
-	return 1
-}
-
-// markJournal records the removal so the service does not repair (re-add)
-// Strict Lockdown rules at its next start.
-func markJournal(event string) {
-	dir := dataDir()
-	if dir == "" {
-		return
+	if r.Code == canary.RecoverFailed && state == svcclient.Running && len(plan) > 0 {
+		fmt.Println("Safe Recovery rules belong to the running service's session: stop the service (sc stop " + svcproto.ServiceName + ") and try again.")
 	}
-	p := filepath.Join(dir, canary.JournalName)
-	j, err := canary.LoadJournal(p)
-	if err != nil {
-		j = &canary.Journal{} // corrupt journal: replace with an empty one
-	}
-	if j.Mode == canary.ModeNone && j.Lost == "" && err == nil && !strings.Contains(event, "removed") {
-		return
-	}
-	j.Mode, j.AppID, j.AppPath = canary.ModeNone, "", ""
-	j.Lost, j.LostAt = "", time.Time{}
-	j.LastEvent = event + " at " + time.Now().UTC().Format(time.RFC3339)
-	if err := j.Save(p); err != nil {
-		fmt.Println("WARNING: could not update the service journal:", err)
-		logf("journal update failed: %v", err)
-	}
+	logf("remove: code %d, removed %d of %d: %s", r.Code, r.Removed, r.Owned, strings.Join(r.Lines, " | "))
+	return r.Code
 }
 
 func dataDir() string {
