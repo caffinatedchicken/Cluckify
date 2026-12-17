@@ -29,7 +29,15 @@ Goal: **measurable** reduction of network-metadata exposure, protocol fingerprin
 ### 2.3 Traffic padding and timing – Maybenot / DAITA
 - **Maybenot**: framework that runs state machines triggering cover traffic and delays to hide patterns in encrypted traffic (TLS, QUIC, WireGuard, Tor). Written in **Rust**, dual **MIT / Apache-2.0** (GPLv3-compatible), C FFI via `maybenot-ffi`; **no Go bindings**. Descends from Tor's Circuit Padding Framework.
 - **Mullvad DAITA** is built on Maybenot: random background packets, fake packets in both directions, constant packet sizes – **only between the Mullvad app and selected Mullvad servers**. Mullvad itself uses hedged wording ("harder", not impossible).
-- **Ephemeral defenses (PoPETs 2026)**: per-connection generated defenses, integrated with WireGuard and deployed at Mullvad for about a year; abstract claims performance competitive with related work against circuit, website and video fingerprinting. Overhead figures and limitations are in the full paper, **not yet read**.
+- **Ephemeral defenses (Pulls, Korhonen, Witwer, Carlsson – PoPETs 2026(1), 426–449; full text read 2026-12-17):** random Maybenot machines derived from seeds, searched in a simulator against bandwidth/delay constraints, and used **once per connection**, so an attacker cannot train on the exact defence in use. This is the technology behind Mullvad DAITA (opt-in, about one year in production with thousands of daily users; the WireGuard integration also pads every tunnel packet to MTU). Findings that matter for CLUCKIFY:
+  - Maybenot runs **on both the client and a (relay/VPN) server**; VPN servers hand the defence to the client at connect time. → **not possible client-only.**
+  - Threat model: local passive observer of packet sizes and timing; **closed-world, simulated** evaluation (BigEnough Tor dataset). The authors say real-world efficacy is debated and "sterile lab tuning of defenses generalizes poorly".
+  - **Padding-only defences are close to useless against strong, adaptive attackers:** with unlimited training, Laserbeak reached about the same accuracy against padding-only defences as against undefended traffic (≈96–97 %); ephemeral padding reduced it by only 3–4 points.
+  - **Blocking (padding + delay) defences still help, at a real cost:** ephemeral blocking: Laserbeak− 78 % (vs. 97 % undefended) with ~98 % bandwidth and ~68 % delay overhead; Tamaraw: 45–51 % with ~129 % bandwidth and ~73 % delay. With a simulated network bottleneck, delays grow much further.
+  - Video fingerprinting: ephemeral blocking cut vRF accuracy from 100 % to 25 % (default dataset) at ~134 % bandwidth and ~75 % delay.
+  - Side effect noted by the authors: the WireGuard modifications likely make **censorship easier** (the tunnel becomes more recognisable).
+  - Defences tightly tuned to one dataset deal poorly with other traffic; ephemeral defences generalise better.
+  - Code: Rust crates `maybenot-cli`, `maybenot-gen`, `maybenot-machines` (MIT/Apache-2.0).
 - **WFDefProxy** (Gong et al.): implemented FRONT, Tamaraw and Random-WT as a Tor pluggable transport. Random-WT reduced the strongest attack's accuracy by only 7 % (ineffective); Tamaraw cost 21 % time overhead in practice vs. 51–242 % estimated in simulation. The defences protect only between client and a **trusted bridge**.
 
 **Key consequence:** padding/cover traffic only works **inside an encrypted tunnel whose other end cooperates** (drops dummy packets, pads its own direction). A client-only proxy that sends extra bytes to a normal website does not hide the site's response pattern and may break connections.
@@ -73,5 +81,6 @@ Wording rules: never "invisible", "undetectable", "DPI-proof", "anonymous". Alwa
 
 ## 7. Proposed next steps (after LEARNING / 0.3 service work)
 1. Audit text: show "DoH query padding: verified (128-byte blocks)" and "response padding: not checked" honestly.
-2. Read the two unread papers (C&S 2022 DNS defence, PoPETs 2026 full text) and record overhead numbers here.
-3. Decide whether an own-tunnel prototype is worth it; if yes, start with a lab harness (trace capture + classifier) **before** writing defence code.
+2. Read the remaining unread paper (C&S 2022 DNS defence) and record its overhead numbers here. (PoPETs 2026 ✅ read.)
+3. **Conclusion so far:** a client-only CLUCKIFY feature cannot provide website-fingerprinting protection, and padding-only would be marketing, not protection. Realistic options are (a) detect/report a VPN that provides such defences (as *unknown effectiveness* – not measurable by CLUCKIFY) and (b) only if ever justified, an own tunnel with blocking defences, accepting roughly +100 % bandwidth and +70 % delay.
+4. Decide whether an own-tunnel prototype is worth it; if yes, start with a lab harness (trace capture + classifier) **before** writing defence code.
