@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.10 – service crash diagnostics
+- **Found in the stage C test (2026-12-18 09:56):** `app block curl.exe` made the service process exit (1067) right after logging the request; no error was written because a Windows service has no console. The same sequence had worked twice before in the previous service process, so the cause is not deterministic; it is not guessed at.
+- **Diagnostics:** Go's crash output (fatal errors such as access violations and unrecovered panics, all goroutine stacks) now goes to `%ProgramData%\CLUCKIFY\crash.log`. A panic while handling one request is recovered, logged with its stack in service.log and answered with an error, instead of taking the service down (WFP transactions and locks are released by their deferred calls).
+- Safe Recovery behaved as designed during the crash: the block ended, the next start reported it, nothing was re-applied.
+
 ## 0.3.0-alpha.9 – proxy honours program blocks
 - **Windows test of alpha.8 (2026-12-18):** a blocked curl.exe could not connect directly (VPN on and off). Via CLUCKIFY's proxy it was refused with the VPN off (WFP blocked the loopback connection in 0 ms) but **got through with ProtonVPN connected** (200 OK) – the loopback connection was allowed and the proxy connected out for it. Control: unblocked → 200 OK.
 - **Fix:** the proxy refuses programs listed as blocked in the service journal (read-only for users; re-read on change, at most once per second; a corrupt journal keeps the last list). Reason in Forbindelser: *program blocked by the CLUCKIFY service*. Not a CLUCKBAN violation. Cluckify.exe still links no WFP code.

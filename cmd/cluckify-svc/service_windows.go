@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 	"unsafe"
@@ -35,6 +36,7 @@ func runService() {
 	l := newLogger()
 	defer l.close()
 	l.printf("start %s stage %s", version.Version, svcproto.Stage)
+	setCrashOutput(l)
 	if err := svc.Run(svcproto.ServiceName, &service{log: l, can: newCanaryMgr(l)}); err != nil {
 		l.printf("service stopped with error: %v", err)
 	}
@@ -196,6 +198,21 @@ func (p *pipeServer) stop() {
 func (p *pipeServer) handle(h windows.Handle) {
 	defer windows.CloseHandle(h)
 	defer windows.DisconnectNamedPipe(h)
+	// A panic while handling one request must not take the service down
+	// silently: log it with the stack and answer with an error. WFP
+	// transactions and locks are released by their deferred calls during
+	// unwinding, so the state stays consistent.
+	defer func() {
+		if r := recover(); r != nil {
+			p.s.log.printf("PANIC while handling a request: %v\n%s", r, debug.Stack())
+			p.s.invalidate()
+			b, _ := json.Marshal(svcproto.Response{V: svcproto.Version, Stage: svcproto.Stage,
+				Error: fmt.Sprintf("internal error in the CLUCKIFY service (logged in service.log): %v", r)})
+			var n uint32
+			windows.WriteFile(h, append(b, '\n'), &n, nil)
+			windows.FlushFileBuffers(h)
+		}
+	}()
 	// Deadline for receiving the request: a client that does not send a
 	// complete line in time is disconnected (this unblocks ReadFile). It does
 	// not cover building the status, which may take a few seconds.
@@ -354,4 +371,30 @@ func clientElevated(h windows.Handle) error {
 		return errors.New("client is not elevated")
 	}
 	return nil
+}
+
+// setCrashOutput sends Go's crash report (fatal errors such as access
+// violations, and unrecovered panics in any goroutine, with all stacks) to
+// %ProgramData%\CLUCKIFY\crash.log. A Windows service has no console, so
+// without this a crash leaves no trace but exit code 1067.
+func setCrashOutput(l *logger) {
+	dir, err := dataDir()
+	if err != nil {
+		return
+	}
+	p := filepath.Join(dir, "crash.log")
+	if st, err := os.Stat(p); err == nil && st.Size() > 1<<20 {
+		os.Rename(p, p+".1")
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		l.printf("crash log: %v", err)
+		return
+	}
+	fmt.Fprintf(f, "\n=== %s service %s started (pid %d) ===\n", time.Now().Format(time.RFC3339), version.Version, os.Getpid())
+	debug.SetTraceback("all")
+	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+		l.printf("crash log: %v", err)
+	}
+	f.Close() // SetCrashOutput keeps its own duplicate of the handle
 }
