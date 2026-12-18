@@ -442,8 +442,8 @@ var knownRedirectors = []string{"proxifier", "windivert", "adguard", "internet d
 
 // redirectorImages maps a redirecting provider to the program that does the
 // redirecting. Its WFP filters can stay registered after the program is
-// closed – measured with Proxifier: closed, filters still present, the lock
-// held. So only a RUNNING program counts as active. Providers without a
+// closed (seen with Proxifier); the bypass was measured with it RUNNING.
+// So only a running program counts as active. Providers without a
 // known program (WinDivert, NetFilter SDK) count as active while they have
 // filters (they only have filters while in use).
 var redirectorImages = map[string][]string{

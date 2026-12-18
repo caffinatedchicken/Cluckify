@@ -25,6 +25,10 @@ type arena struct {
 
 const slabSize = 4096
 
+// allocAlign is the alignment of every arena allocation (CLUCKIFY local
+// fix): the largest field alignment of the WFP structs on 64-bit Windows.
+const allocAlign = 8
+
 // grow adds a new slab to the allocator and handles future calls to
 // alloc/calloc out of it.
 func (a *arena) grow() {
@@ -45,9 +49,22 @@ func (a *arena) Alloc(length uintptr) unsafe.Pointer {
 	if length == 0 {
 		panic("can't allocate zero bytes")
 	}
-	if length > a.remaining {
+	// CLUCKIFY local fix (2026-12-18): align every allocation to 8 bytes.
+	// Upstream bumps a.next by the raw length, so after an odd-sized string
+	// the next struct can start at a misaligned address. Writing a struct
+	// that contains pointers there makes the Go runtime throw
+	// ("bulkBarrierPreWrite") whenever the garbage collector's write
+	// barrier is active – an intermittent crash seen on Windows in
+	// cluckify-svc (Session.AddRule → toFilter0). Misaligned structs are
+	// also not what the Windows API expects. LocalAlloc memory itself is
+	// at least 8-byte aligned.
+	pad := (allocAlign - a.next%allocAlign) % allocAlign
+	if length+pad > a.remaining {
 		a.grow()
+		pad = 0
 	}
+	a.next += pad
+	a.remaining -= pad
 
 	// Cast from *uintptr rather than plain uintptr to avoid the go
 	// vet unsafe.Pointer safety check. This pattern is safe because

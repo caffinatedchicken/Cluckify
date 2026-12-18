@@ -69,6 +69,18 @@ function CurlHead([string[]]$extra) {
     return CurlRun $a
 }
 
+# ExpectDirect: a direct test only means something if direct connections
+# work WITHOUT a lock (baseline). Otherwise it is N/A, never PASS.
+$script:directBase = $true
+function ExpectDirect($name, [string[]]$extra, [bool]$ok) {
+    if (-not $script:directBase) {
+        $r = CurlHead $extra
+        Result $name 'N/A' ('direkte forbindelser virker heller ikke uden lås på denne pc lige nu (exit ' + $r.Code + ') – testen siger intet om låsen')
+        return
+    }
+    Expect $name $extra $ok
+}
+
 # Forventer adgang (ok=$true) eller afvisning (ok=$false).
 function Expect($name, [string[]]$extra, [bool]$ok) {
     $r = CurlHead $extra
@@ -163,7 +175,7 @@ Log ((& $Svc version 2>&1 | Out-String).Trim())
 # ---------------------------------------------------------------- efter genstart
 if ($AfterRestart) {
     Head '7. Efter genstart af Windows (Strict Lockdown)'
-    Expect 'Direkte forbindelse efter genstart (skal fejle)' @($Url) $false
+    ExpectDirect 'Direkte forbindelse efter genstart (skal fejle)' @($Url) $false
     $q = (sc.exe query CluckifyService | Out-String)
     if ($q -match 'RUNNING') { Result 'Tjenesten startede af sig selv' 'PASS' 'RUNNING' } else { Result 'Tjenesten startede af sig selv' 'FAIL' $q.Trim() }
     Start-Sleep 3
@@ -196,7 +208,12 @@ if ($script:mantra) {
 foreach ($p in @($Curl, $NsLook)) {
     if (HasRule $p) { Log ('BEMÆRK: ' + $p + ' har allerede en regel – den fjernes først.'); [void](Unbind $p) }
 }
-Expect 'curl direkte (udgangspunkt)' @($Url) $true
+$b0 = CurlHead @($Url)
+if ($b0.Code -eq 0) { Result 'curl direkte (udgangspunkt)' 'PASS' 'exit 0' }
+else {
+    $script:directBase = $false
+    Result 'curl direkte (udgangspunkt)' 'N/A' ('exit ' + $b0.Code + ': ' + $b0.Text + ' – direkte forbindelser virker ikke på denne pc lige nu, så de direkte tests markeres N/A. Tjek VPN, Proxifier og internetforbindelse.')
+}
 Expect ('curl via ' + $EP1) @('-x', ('socks5h://' + $EP1), $Url) $true
 Expect ('curl via ' + $EP2) @('-x', ('socks5h://' + $EP2), $Url) $true
 $v6 = CurlHead @('-6', $Url)
@@ -225,7 +242,7 @@ if (Ask ('Lås curl.exe til ' + $EP1 + ' under Safe Recovery?')) {
         Start-Sleep 2
         Expect ('Tilladt: SOCKS5 via ' + $EP1) @('-x', ('socks5h://' + $EP1), $Url) $true
         Expect ('Tilladt: HTTP-proxy via ' + $EP1) @('-x', ('http://' + $EP1), $Url) $true
-        Expect 'Direkte forbindelse (skal fejle)' @($Url) $false
+        ExpectDirect 'Direkte forbindelse (skal fejle)' @($Url) $false
         Expect ('Anden CLUCKIFY-port ' + $EP2 + ' (skal fejle)') @('-x', ('socks5h://' + $EP2), $Url) $false
         if ($hasV6) { Expect 'IPv6 direkte (skal fejle)' @('-6', $Url) $false } else { Result 'IPv6' 'N/A' 'intet IPv6 på netværket' }
         if ($hasLan) { Expect ('LAN ' + $gw + ' (skal fejle)') @(('http://' + $gw + '/')) $false } else { Result 'LAN' 'N/A' 'routeren svarer ikke på HTTP' }
@@ -236,7 +253,8 @@ if (Ask ('Lås curl.exe til ' + $EP1 + ' under Safe Recovery?')) {
         else { Result 'DNS via Windows'' DNS-klient' 'N/A' ('exit ' + $r.Code) }
 
         # Etableret forbindelse
-        if (Ask 'Test af en allerede åben forbindelse: fjern låsen kort, start en langsom direkte download, og lås igen?') {
+        if (-not $script:directBase) { Result 'Åben direkte forbindelse afbrudt ved låsning' 'N/A' 'direkte forbindelser virker ikke uden lås' }
+        elseif (Ask 'Test af en allerede åben forbindelse: fjern låsen kort, start en langsom direkte download, og lås igen?') {
             [void](Unbind $Curl)
             $p = Start-Process -FilePath $Curl -ArgumentList @('-sS', '-o', 'NUL', '--limit-rate', '300k', '--max-time', '25', $BigUrl) -PassThru -WindowStyle Hidden
             $null = $p.Handle   # keep the handle, or ExitCode can be empty afterwards
@@ -275,7 +293,7 @@ if (Ask ('Lås curl.exe til ' + $EP1 + ' under Safe Recovery?')) {
         if (Ask 'Nedbrud under Safe: dræb tjenesten (taskkill), test, og start den igen?') {
             taskkill.exe /f /im cluckify-svc.exe | Out-Null
             Start-Sleep 3
-            Expect 'Safe: direkte efter nedbrud (låsen ophører – skal virke)' @($Url) $true
+            ExpectDirect 'Safe: direkte efter nedbrud (låsen ophører – skal virke)' @($Url) $true
             Expect ('Safe: anden port ' + $EP2 + ' efter nedbrud (proxyen afviser stadig)') @('-x', ('socks5h://' + $EP2), $Url) $false
             sc.exe start CluckifyService | Out-Null
             Start-Sleep 5
@@ -299,13 +317,13 @@ if ($go -and (Ask ('Lås curl.exe til ' + $EP1 + ' under STRICT LOCKDOWN?'))) {
         Result 'Lås curl (Strict)' 'PASS' '7 filtre'
         Start-Sleep 2
         Expect ('Strict: tilladt via ' + $EP1) @('-x', ('socks5h://' + $EP1), $Url) $true
-        Expect 'Strict: direkte (skal fejle)' @($Url) $false
+        ExpectDirect 'Strict: direkte (skal fejle)' @($Url) $false
         Expect ('Strict: anden port ' + $EP2 + ' (skal fejle)') @('-x', ('socks5h://' + $EP2), $Url) $false
 
         if (Ask 'Strict nedbrud: dræb tjenesten, test, og start den igen?') {
             taskkill.exe /f /im cluckify-svc.exe | Out-Null
             Start-Sleep 3
-            Expect 'Strict: direkte efter nedbrud (skal stadig fejle)' @($Url) $false
+            ExpectDirect 'Strict: direkte efter nedbrud (skal stadig fejle)' @($Url) $false
             Expect ('Strict: via ' + $EP1 + ' efter nedbrud (skal virke)') @('-x', ('socks5h://' + $EP1), $Url) $true
             sc.exe start CluckifyService | Out-Null
             Start-Sleep 5
@@ -325,10 +343,10 @@ if ($go -and (Ask ('Lås curl.exe til ' + $EP1 + ' under STRICT LOCKDOWN?'))) {
         if (Ask 'Nødværktøj: fjern ALLE CLUCKIFY-objekter med cluckify-recover --remove (også MANTRA-låsen, hvis den er der – den låses igen til sidst)?') {
             $t = & $Rec --remove --yes 2>&1 | Out-String
             Add-Content -Path $Out -Value $t -Encoding UTF8
-            Expect 'Efter nødværktøj: direkte virker igen' @($Url) $true
+            ExpectDirect 'Efter nødværktøj: direkte virker igen' @($Url) $true
             Log '    venter 40 s – låsen må ikke komme tilbage ...'
             Start-Sleep 40
-            Expect 'Efter 40 s: direkte virker stadig (ikke genskabt)' @($Url) $true
+            ExpectDirect 'Efter 40 s: direkte virker stadig (ikke genskabt)' @($Url) $true
             if ((AppList) -match 'Blocked programs: none') { Result 'Journal: ingen regler efter nødværktøj' 'PASS' 'none' } else { Result 'Journal: ingen regler efter nødværktøj' 'FAIL' 'se log' }
         }
 

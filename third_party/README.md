@@ -9,6 +9,8 @@ portable Cluckify.exe does not link any of this.
 | golang.org/x/sys (windows/ only) | https://github.com/golang/sys | 863b3c4ac4975ff758815fa8d01acb6771f37177 (v0.30.0) | BSD-3-Clause + patent grant (xsys/LICENSE, xsys/PATENTS) |
 | go4.org/netipx | https://github.com/go4org/netipx | 3075585bcbeb7a9f042662e543b03efe900018be | BSD-3-Clause (netipx/LICENSE) |
 
+**Local fix:** `wf/malloc.go` – the arena now aligns every allocation to 8 bytes. Upstream bumps the pointer by the raw length, so a struct could start at a misaligned address after an odd-sized string; writing a struct with pointers there makes the Go runtime throw (`bulkBarrierPreWrite`) when the GC write barrier is active. Seen as an intermittent crash of cluckify-svc in `Session.AddRule` (2026-12-18). Marked in the source as "CLUCKIFY local fix".
+
 **Local addition:** `wf/zz_cluckify_transaction.go` – the `Session.BeginTransaction` / `Commit` / `Abort` wrapper copied unchanged from upstream wf commit a7e78b7e39687777e93de0121f66bf43179e5ac6 (same licence); the pinned commit already has the syscalls.
 
 go.mod files were reduced to what is needed to build offline (tool-only
