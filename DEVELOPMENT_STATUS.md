@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.12 – file dialog fix
+**Found on Windows:** "Block program …" (and profile import/export) opened no file dialog. The filter string contains NUL separators, and `syscall.UTF16FromString` returns nil for any string with a NUL, so the click panicked silently. **Fix:** the filter is encoded with `utf16.Encode` (NULs kept, double-NUL end); regression test `TestFilterUTF16KeepsNULsAndEndsDouble`.
+
 ## 0.3.0-alpha.11 – stage C results + watchdog fix
 **Windows test (alpha.10, 2026-12-18), ProtonVPN connected unless noted:** blocked curl.exe → direct connection refused; via the proxy refused by the proxy (SOCKS5 reply 2, alpha.9 fix confirmed); an **established** 200 kB/s download was reset the moment the block was applied (`Recv failure: Connection was reset`); **UDP** (nslookup.exe → 9.9.9.9) timed out while blocked and answered after unblocking; 6 block/unblock rounds and the exact earlier crash sequence (stop/start → canary remove → app block) did not reproduce the alpha.8 crash (crash.log stayed empty); `taskkill` of the service → direct connection works again at once while the proxy keeps refusing curl until the service restarts; restart → loss reported (*uncleanly*), dashboard line shown.
 **Found:** no pop-up after the kill – the watchdog only knew the blocked programs from its last 15-s status poll, so a service that died within 15 s of a block was never noticed. The dashboard loss text was English in the Danish UI.

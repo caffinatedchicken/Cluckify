@@ -1,8 +1,11 @@
-**CLUCKIFY 0.3.0-alpha.11 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.12 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.12
+- Fixed: "Block program …", "Unblock program …" and profile Import/Export opened no file dialog.
 
 ### What's new in 0.3.0-alpha.11 – stage C test fixes
 - The warning when a program block ends (service stopped or crashed) now also appears if the service dies right after the block, and it is shown in Danish with the program names. **Reinstall the service** to get the new wording.

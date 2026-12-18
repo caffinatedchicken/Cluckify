@@ -568,7 +568,9 @@ func fileDialogFilter(owner HWND, save bool, title, defName, filterSpec, defExt 
 		d, _ := syscall.UTF16FromString(defName)
 		copy(buf, d)
 	}
-	filter, _ := syscall.UTF16FromString(filterSpec)
+	// The filter is a list of NUL-separated strings; syscall.UTF16FromString
+	// rejects embedded NULs (returns nil), which made the dialog panic.
+	filter := filterUTF16(filterSpec)
 	ofn := OPENFILENAMEW{
 		HwndOwner:   owner,
 		LpstrFilter: &filter[0],
