@@ -498,7 +498,7 @@ func (c *canaryMgr) appAdd(path string, mode canary.Mode, endpoint string) error
 		return err
 	}
 	if c.j.HasApp(appID) {
-		return fmt.Errorf("%s is already blocked", clean)
+		return fmt.Errorf("%s already has a CLUCKIFY rule (blocked or locked to a port) – remove it first (app unblock / unbind)", clean)
 	}
 	raw, err := wfpread.Read()
 	if err != nil {
