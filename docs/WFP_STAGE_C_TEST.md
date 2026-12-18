@@ -14,7 +14,8 @@ As in stage B: install all three .exe from the same release (Tjeneste → *Insta
 ## 1. Block and verify real enforcement (VPN **off**)
 - [ ] `cluckify-svc app block C:\Windows\System32\curl.exe` → OK, *4 of 4 filters*, scope check OK. `cluckify-recover --list` shows 4 filters named *CLUCKIFY program block (stage C)*, `persistent=false`.
 - [ ] **New TCP connection:** `curl -sI https://example.com` → fails (e.g. *Failed to connect* / *Couldn't connect*). Note the exact message.
-- [ ] **Through the proxy:** `curl -sI -x socks5h://127.0.0.1:3686 https://example.com` → also fails (the block covers loopback to CLUCKIFY). Note whether it does – this is measured, not assumed.
+- [ ] **Through the proxy:** `curl -sSI -x socks5h://127.0.0.1:3686 https://example.com` → also fails.
+  *Measured with alpha.8 (2026-12-18):* VPN off → WFP refused the loopback connection (`after 0 ms`); **ProtonVPN on → the loopback connection was allowed and CLUCKIFY's proxy connected out for curl (200 OK).** From alpha.9 the proxy itself refuses programs the service has blocked (reason *program blocked by the CLUCKIFY service* in Forbindelser), independent of loopback.
 - [ ] **Other programs unaffected:** browser, ProtonVPN, Proxifier apps work as before.
 - [ ] Self-test: *WFP program block: verified* (rules) and *assumed* (traffic – that is what you just tested).
 

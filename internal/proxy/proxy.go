@@ -83,6 +83,11 @@ type Server struct {
 	Mon     *monitor.Monitor
 	Lookup  ProcessLookup
 	Adapter AdapterCheck
+	// ProgramBlocked reports whether the client process is a program the
+	// CLUCKIFY service has blocked (WFP stage C). Such clients are refused
+	// before any rule: a WFP block does not always cover loopback (e.g. with
+	// a VPN's hard permits), so the proxy must not connect out for them.
+	ProgramBlocked func(pid int) (path string, blocked bool)
 	// SelfPID is CLUCKIFY's own process id. A client connection owned by it
 	// means a proxy loop (e.g. Proxifier redirecting CLUCKIFY's outbound
 	// traffic back into CLUCKIFY) and is refused.
@@ -167,6 +172,9 @@ func (s *Server) quarantine() Quarantine {
 	}
 	return nil
 }
+
+// ReasonProgramBlocked prefixes refusals of programs blocked by the service.
+const ReasonProgramBlocked = "program blocked by the CLUCKIFY service"
 
 // ReasonHardDeny prefixes block reasons from the HARD DENY tier.
 const ReasonHardDeny = "HARD DENY"
@@ -510,6 +518,12 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 		}
 	}
 	req := rules.Request{Host: mc.Host, Port: mc.Port, App: mc.App}
+	// 0. Programs blocked by the CLUCKIFY service. Not a CLUCKBAN violation.
+	if s.ProgramBlocked != nil && mc.PID != 0 && mc.PID != s.SelfPID {
+		if path, blocked := s.ProgramBlocked(mc.PID); blocked {
+			return true, ReasonProgramBlocked + ": " + path
+		}
+	}
 	// 1. HARD DENY – before everything, cannot be overridden.
 	if h := s.hard.Load(); h != nil {
 		if d := h.Evaluate(req); d.Action == rules.Block {

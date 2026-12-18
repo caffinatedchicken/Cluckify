@@ -440,3 +440,18 @@ func TestServeConnOverPipe(t *testing.T) {
 		t.Fatalf("rep=%v err=%v", rep, err)
 	}
 }
+
+func TestProgramBlockedByServiceIsRefusedFirst(t *testing.T) {
+	s := New(monitor.New(10), rules.NewEngine(rules.Allow, nil))
+	s.Lookup = func(net.Addr, net.Addr) (int, string) { return 4242, "curl.exe" }
+	s.ProgramBlocked = func(pid int) (string, bool) { return `C:\Windows\System32\curl.exe`, pid == 4242 }
+	mc := &monitor.Conn{PID: 4242, App: "curl.exe", Host: "example.com", Port: 443}
+	blocked, why := s.authorize(mc)
+	if !blocked || !strings.HasPrefix(why, ReasonProgramBlocked) || !strings.Contains(why, "curl.exe") {
+		t.Fatal(blocked, why)
+	}
+	// Another program is unaffected.
+	if b, _ := s.authorize(&monitor.Conn{PID: 7, App: "firefox.exe", Host: "example.com", Port: 443}); b {
+		t.Fatal("other program refused")
+	}
+}

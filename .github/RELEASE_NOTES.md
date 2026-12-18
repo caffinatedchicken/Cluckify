@@ -1,8 +1,11 @@
-**CLUCKIFY 0.3.0-alpha.8 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.9 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.9 – fix from the stage C test
+- **A blocked program can no longer slip out through CLUCKIFY's own proxy.** The Windows test showed that with ProtonVPN connected, a blocked program could still reach the proxy over the local loopback connection. The proxy now refuses programs the service has blocked, whatever the VPN does. Only Cluckify.exe changed.
 
 ### What's new in 0.3.0-alpha.8 – WFP stage C (test version)
 - **Block a program completely (optional service):** Tjeneste → *Bloker program* → choose an .exe. It can then neither connect out nor accept connections (IPv4/IPv6). Up to 4 programs; never CLUCKIFY itself or critical Windows programs.

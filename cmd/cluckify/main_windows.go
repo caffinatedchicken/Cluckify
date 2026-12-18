@@ -4,8 +4,10 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 
+	"github.com/caffinatedchicken/Cluckify/internal/appblock"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
@@ -28,6 +30,13 @@ func main() {
 
 	lists := filter.NewManager(filepath.Join(dir, "lists"), nil)
 	gw := gateway.New(mon, winapi.LookupClient)
+	// Programs blocked by the CLUCKIFY service are refused by the proxy too
+	// (a WFP block does not always cover loopback – measured with ProtonVPN).
+	blockedApps := appblock.New(filepath.Join(os.Getenv("ProgramData"), "CLUCKIFY", appblock.JournalName))
+	gw.ProgramBlocked = func(pid int) (string, bool) {
+		_, path := winapi.ProcessName(pid)
+		return path, blockedApps.Blocked(path)
+	}
 	gw.Lists = lists
 	// The UI loads the blocklists in the background and only then applies
 	// the configuration (and starts the endpoints if "start on launch" is

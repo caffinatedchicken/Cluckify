@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.9 – proxy honours program blocks
+- **Windows test of alpha.8 (2026-12-18):** a blocked curl.exe could not connect directly (VPN on and off). Via CLUCKIFY's proxy it was refused with the VPN off (WFP blocked the loopback connection in 0 ms) but **got through with ProtonVPN connected** (200 OK) – the loopback connection was allowed and the proxy connected out for it. Control: unblocked → 200 OK.
+- **Fix:** the proxy refuses programs listed as blocked in the service journal (read-only for users; re-read on change, at most once per second; a corrupt journal keeps the last list). Reason in Forbindelser: *program blocked by the CLUCKIFY service*. Not a CLUCKBAN violation. Cluckify.exe still links no WFP code.
+- Watchdog text: after a service stop the program can connect *directly* again; the proxy still refuses it until the service restarts.
+
 ## 0.3.0-alpha.8 – WFP stage C (block one program, Safe Recovery)
 - Block up to 4 chosen programs (connect + accept, IPv4 + IPv6) in the service's dynamic session; `cluckify-svc app block|unblock|list`, GUI buttons with a file picker and a confirmation that names the Safe Recovery consequence.
 - Path validation, elevated-only, journal with rollback, start-up loss report, mode rules (no Strict canary next to program blocks), scope check extended to chosen programs, GUI watchdog, audit checks (*verified* rules / *assumed* traffic).

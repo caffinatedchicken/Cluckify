@@ -68,9 +68,11 @@ type instance struct {
 
 // Gateway owns all endpoint instances. Safe for concurrent use.
 type Gateway struct {
-	Mon     *monitor.Monitor
-	Lookup  proxy.ProcessLookup
-	Adapter proxy.AdapterCheck // optional override (tests)
+	// ProgramBlocked is passed to every endpoint (see proxy.Server).
+	ProgramBlocked func(pid int) (path string, blocked bool)
+	Mon            *monitor.Monitor
+	Lookup         proxy.ProcessLookup
+	Adapter        proxy.AdapterCheck // optional override (tests)
 
 	// Lists provides blocklist data (CLUCKFILTER); may be nil.
 	Lists ListSource
@@ -302,6 +304,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 		if in == nil {
 			srv := proxy.New(g.Mon, nil)
 			srv.Lookup = g.Lookup
+			srv.ProgramBlocked = g.ProgramBlocked
 			if g.Adapter != nil {
 				srv.Adapter = g.Adapter
 			}
