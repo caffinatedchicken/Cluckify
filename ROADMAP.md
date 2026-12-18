@@ -74,6 +74,7 @@ Core rule: **documented protection, measurable effectiveness, open standards, no
 ## Long-term
 - **CLUCKCOMPANION** browser extension (Firefox + Chromium MV3): status, auto proxy config, tracking-parameter removal, WebRTC policy, diagnostics
 - Browser policy templates (Firefox `policies.json`, Chromium/Edge policies) generated for the user to apply
+- **Local system resolver (idea, owner 2026-12-18):** CLUCKDNS on 127.0.0.1:53 so programs that do not use the proxy get the same DoH + blocklists; opt-in, with auto-revert and an emergency restore of Windows' DNS settings, and a written decision on what happens to DNS when CLUCKIFY is not running (fail-closed vs. restore).
 - DNS over QUIC / DoH3 if needed; VPN-provided DNS detection; telemetry block profiles from licensed lists
 
 ## Experimental research (no commitment)
@@ -81,6 +82,7 @@ Core rule: **documented protection, measurable effectiveness, open standards, no
 - Fingerprinting and cookie isolation only via browser-native mechanisms; cosmetic filtering via established extensions
 
 ## 0.5+ – CLUCKBOX research
+- **First step – disposable browser profiles (idea, owner 2026-12-18):** CLUCKIFY starts a browser with a fresh, empty profile folder (Firefox `-profile`, Chromium/Edge `--user-data-dir`), locks it to a CLUCKIFY port (stage E, `socks5h` so names never reach Windows' DNS cache), keeps downloads inside the profile with a "save out" step, and deletes the profile when the **last** process using it has exited; after a crash the leftover profile is deleted at the next start (journal). Removes cookies, cache, history, localStorage/IndexedDB and service workers. **Not** covered and to be stated: Windows' own traces (recent files, jump lists, thumbnails). No driver, no admin.
 - Evaluate **AppContainer / LPAC** (no admin, Windows-native capability model) for isolated browser and app sessions
 - Evaluate **Windows Sandbox** (`.wsb` configs) for disposable sessions on Pro/Enterprise
 - Study Sandboxie Classic (GPLv3) design; do **not** build a custom security boundary without a written threat model and review
