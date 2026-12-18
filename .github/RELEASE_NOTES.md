@@ -1,8 +1,11 @@
-**CLUCKIFY 0.3.0-alpha.12 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.13 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.13
+- "Canary: remove" now reports the program blocks it lifted instead of "0 objects removed". **Reinstall the service.**
 
 ### What's new in 0.3.0-alpha.12
 - Fixed: "Block program …", "Unblock program …" and profile Import/Export opened no file dialog.

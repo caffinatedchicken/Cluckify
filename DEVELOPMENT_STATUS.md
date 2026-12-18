@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.13 – stage C checklist results + honest remove report
+**Windows test (alpha.12, 2026-12-18):**
+- Watchdog: block curl → kill the service at once → dashboard line and pop-up (once "Notifications" was not set to Off – it was, which silently suppressed the warning); after restart the service reports the loss in Danish with the program name and "crashed".
+- Refusals: cluckify.exe (own program), svchost.exe (critical Windows program), a non-existent file, Strict canary while a program is blocked, and a block from a non-elevated prompt – all refused.
+- GUI buttons: Block/Unblock program open the file dialog, block (4/4 filters, direct curl refused) and unblock (200 OK again).
+**Found:** `canary remove` with a blocked program said "0 CLUCKIFY object(s) removed" – the program's 4 dynamic filters vanish when the Safe Recovery session is closed, before the count. **Fix:** the event now says "Safe Recovery session closed: N filter(s) removed (block lifted: …); then …" (only recorded after Recover verified 0 objects remain).
+**Open:** stage C item 8 (cluckify-recover --remove with the service running).
+
 ## 0.3.0-alpha.12 – file dialog fix
 **Found on Windows:** "Block program …" (and profile import/export) opened no file dialog. The filter string contains NUL separators, and `syscall.UTF16FromString` returns nil for any string with a NUL, so the click panicked silently. **Fix:** the filter is encoded with `utf16.Encode` (NULs kept, double-NUL end); regression test `TestFilterUTF16KeepsNULsAndEndsDouble`.
 

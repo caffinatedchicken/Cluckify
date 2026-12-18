@@ -233,8 +233,18 @@ func (c *canaryMgr) remove() error {
 		return err
 	}
 	defer unlock()
+	// Safe Recovery objects disappear with the session, before Recover
+	// counts – so record what closing it removed, or the event would
+	// claim "0 removed" for a lifted program block.
+	closed, lifted := 0, []string(nil)
 	if c.safe != nil {
-		c.safe.Close() // Safe Recovery objects disappear with the session
+		if c.j != nil {
+			closed = len(canary.ExpectedFor(c.j))
+			for _, a := range c.j.Apps {
+				lifted = append(lifted, filepath.Base(a.Path))
+			}
+		}
+		c.safe.Close()
 		c.safe = nil
 	}
 	r := canary.Recover(canary.FileStore{Path: c.jPath}, wfpwrite.Live{}, false, time.Now(), "cluckify-svc canary remove")
@@ -244,6 +254,19 @@ func (c *canaryMgr) remove() error {
 	c.reload()
 	if r.Code != canary.RecoverOK {
 		return errors.New(strings.Join(r.Lines, " "))
+	}
+	if closed > 0 && c.j != nil {
+		// Recover verified that 0 CLUCKIFY objects remain, so these are gone.
+		ev := fmt.Sprintf("Safe Recovery session closed: %d filter(s) removed", closed)
+		if len(lifted) > 0 {
+			ev += " (block lifted: " + strings.Join(lifted, ", ") + ")"
+		}
+		ev += "; then " + c.j.LastEvent
+		c.j.LastEvent = ev
+		c.log.printf("canary remove: %s", ev)
+		if err := c.save(); err != nil {
+			c.log.printf("canary remove: could not record the event: %v", err)
+		}
 	}
 	return nil
 }
