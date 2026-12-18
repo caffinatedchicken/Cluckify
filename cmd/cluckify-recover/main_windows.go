@@ -13,6 +13,10 @@
 //	cluckify-recover --remove         show what would be removed, then ask for confirmation
 //	cluckify-recover --remove --yes   remove without asking (scripts)
 //	cluckify-recover --dry-run        show what --remove would delete, change nothing
+//	cluckify-recover --tamper-test    TEST ONLY: delete one CLUCKIFY Strict Lockdown
+//	                                  program-block filter WITHOUT updating the journal,
+//	                                  as unauthorized software would; the service must
+//	                                  detect and repair it (stage D integrity check)
 //
 // Removal (canary.Recover): the unlock is recorded in the service journal
 // FIRST (or the journal is moved aside if it cannot be written; if neither
@@ -55,12 +59,19 @@ func main() {
 		case "--dry-run":
 			remove, dryRun = true, true
 		case "--list":
+		case "--tamper-test":
+			tamper = true
 		default:
 			fmt.Println("unknown option", a)
 			os.Exit(1)
 		}
 	}
-	code := run(all, remove)
+	code := 0
+	if tamper {
+		code = tamperTest()
+	} else {
+		code = run(all, remove)
+	}
 	if pause {
 		fmt.Print("\nPress Enter to close this window.")
 		bufio.NewReader(os.Stdin).ReadString('\n')
@@ -68,7 +79,38 @@ func main() {
 	os.Exit(code)
 }
 
-var assumeYes, dryRun bool
+var assumeYes, dryRun, tamper bool
+
+// tamperTest simulates unauthorized software deleting one Strict Lockdown
+// filter. It touches only a CLUCKIFY-owned persistent program-block filter
+// and never the journal, so the service's integrity check must find the gap,
+// repair it and raise a critical warning. Test use only; asks first.
+func tamperTest() int {
+	fmt.Printf("cluckify-recover %s – TAMPER TEST (stage D integrity check)\n\n", version.Version)
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		fmt.Println("This needs administrator rights.")
+		return 2
+	}
+	fmt.Println("This deletes ONE CLUCKIFY Strict Lockdown program-block filter without telling the service,")
+	fmt.Println("as unauthorized software would. The blocked program may get network access in one direction")
+	fmt.Println("until the service repairs the filter (within about 30 seconds, or at its next start).")
+	fmt.Println("Only CLUCKIFY's own objects are touched.")
+	fmt.Print("\nType TAMPER (capital letters) and press Enter to continue: ")
+	if line, _ := bufio.NewReader(os.Stdin).ReadString('\n'); strings.TrimSpace(line) != "TAMPER" {
+		fmt.Println("Not confirmed – nothing was changed.")
+		return 3
+	}
+	key, err := wfpwrite.DeleteOneStrictAppFilter()
+	logf("tamper test: deleted %s (err %v)", key, err)
+	if err != nil {
+		fmt.Println("ERROR:", err)
+		return 1
+	}
+	fmt.Printf("Deleted filter {%s}. The journal was NOT changed.\n", key)
+	fmt.Println("Expected: within ~30 s the service repairs it, the dashboard shows a critical integrity warning,")
+	fmt.Println("and `cluckify-svc app list` shows all filters again plus an INTEGRITY line.")
+	return 0
+}
 
 func run(all, remove bool) int {
 	fmt.Printf("cluckify-recover %s – stage %s\n", version.Version, svcproto.Stage)

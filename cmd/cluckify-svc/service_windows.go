@@ -52,6 +52,26 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 	// Crash/restart/reboot check of the canary before accepting requests.
 	s.can.start()
 	go p.serve()
+	// Periodic integrity check of Strict Lockdown (stage D).
+	done := make(chan struct{})
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				s.log.printf("PANIC in the integrity check: %v", r)
+			}
+		}()
+		t := time.NewTicker(verifyEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				s.can.verify()
+				s.invalidate()
+			}
+		}
+	}()
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for c := range req {
 		switch c.Cmd {
@@ -59,6 +79,7 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 			st <- c.CurrentStatus
 		case svc.Stop, svc.Shutdown:
 			st <- svc.Status{State: svc.StopPending}
+			close(done)
 			p.stop()
 			s.can.stop()
 			s.log.printf("stop")
@@ -67,6 +88,10 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 	}
 	return false, 0
 }
+
+// verifyEvery is how often Strict Lockdown filters are checked (and
+// repaired if someone removed or disabled them).
+const verifyEvery = 30 * time.Second
 
 // status returns a cached status (WFP enumeration can take a moment).
 func (s *service) status() *svcproto.Status {
@@ -97,7 +122,11 @@ func (s *service) write(op, path string) error {
 	case svcproto.OpCanaryRemove:
 		return s.can.remove()
 	case svcproto.OpAppBlock:
-		return s.can.appBlock(path)
+		return s.can.appBlock(path, canary.ModeSafe)
+	case svcproto.OpAppBlockStrict:
+		return s.can.appBlock(path, canary.ModeStrict)
+	case svcproto.OpAck:
+		return s.can.ack()
 	case svcproto.OpAppUnblock:
 		return s.can.appUnblock(path)
 	}

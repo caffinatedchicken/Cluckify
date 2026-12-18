@@ -21,7 +21,9 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
+	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
+	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"github.com/caffinatedchicken/Cluckify/internal/winapi"
 )
@@ -142,7 +144,10 @@ type App struct {
 
 	// dashboard
 	dashTitle, dashNote HWND
-	dashAlert           HWND            // persistent "kill switch is blocking" line
+	dashAlert           HWND // unresolved critical warnings (kill switch, closed endpoints, service)
+	dashAck             HWND // acknowledge the service's loss / integrity warnings
+	alertRows           int  // text rows the alert needs (layout)
+	ackShown            bool
 	ksSeen              map[string]bool // endpoint ID → tripped, for one notification per change
 	trayTip             string
 	loading             chan struct{}     // closed when blocklists are loaded at start-up
@@ -175,8 +180,9 @@ type App struct {
 	pxLbls                                                        []HWND
 	pxProfile, pxName, pxNew, pxDel                               HWND
 	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter HWND
-	pxDNS, pxLAN, pxLog, pxRet, pxOmit, pxNotify, pxTray, pxAuto  HWND
+	pxDNS, pxLAN, pxLog, pxRet, pxOmit, pxTray, pxAuto            HWND
 	pxNotifyLbl, pxWinStart                                       HWND
+	pxNCat                                                        [4]HWND // info, blocked, security, critical
 	pxTheme, pxLang, pxApply, pxSaved                             HWND
 	pxImport, pxExport                                            HWND
 	bindNames, ksNames                                            []string
@@ -207,16 +213,14 @@ type App struct {
 	pxLearn, pxTplLearning, pxTplLockdown                     HWND
 	tplPolicy                                                 rules.Action // set by a template, saved on Apply
 
-	tray            NOTIFYICONDATAW
-	taskbarMsg      uint32
-	trayHintDone    bool
-	ticks           int
-	lastNotify      time.Time
-	lastLearnNotify time.Time
-	pendingBlock    int
-	lastEvent       string
-	quitting        bool
-	ready           bool
+	tray         NOTIFYICONDATAW
+	taskbarMsg   uint32
+	trayHintDone bool
+	ticks        int
+	notes        *notify.Grouper // pop-up categories, grouping and pacing
+	lastEvent    string
+	quitting     bool
+	ready        bool
 }
 
 var theApp *App
@@ -503,9 +507,13 @@ func (a *App) build() {
 	a.dashNote = a.label(T("dash.honesty"), roleMuted)
 	a.dashAlert = a.label("", roleBad)
 	a.dashStart = a.button(T("btn.start"), rolePrimary, a.toggleProxy)
+	a.dashAck = a.button(T("dash.ack"), roleButton, func() {
+		a.svcElevated(svcproto.ServiceExe, "ack --pause", "dash.ack.confirm")
+		a.svw.next = time.Time{} // re-check soon
+	})
 	a.dashCopy = a.button(T("btn.copy"), roleButton, func() {
 		if addrs := a.d.Gateway.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, strings.Join(addrs, ", ")) {
-			a.balloon(T("copied"), addrs[0], false)
+			a.notify(notify.Info, "copied", T("copied"), addrs[0], false)
 		}
 	})
 
@@ -644,7 +652,9 @@ func (a *App) build() {
 	a.pxRet = a.edit("", ES_NUMBER)
 	a.pxOmit = a.check(T("proxy.omithosts"), nil)
 	a.pxNotifyLbl = a.label(T("notify.level"), roleMuted)
-	a.pxNotify = a.combo([]string{T("notify.all"), T("notify.important"), T("notify.off")}, 0, nil)
+	for i, k := range []string{"notify.c.info", "notify.c.blocked", "notify.c.security", "notify.c.critical"} {
+		a.pxNCat[i] = a.check(T(k), nil)
+	}
 	a.pxTray = a.check(T("proxy.tray"), nil)
 	a.pxAuto = a.check(T("proxy.autostart"), nil)
 	a.pxWinStart = a.check(T("proxy.winstart"), func() {
@@ -745,8 +755,17 @@ func (a *App) layout() {
 	switch a.page {
 	case pgDash:
 		move(a.dashTitle, x0, y, cw, S(32))
-		move(a.dashAlert, x0, y+S(38), cw, S(44))
-		yy := y + S(88)
+		alertH := S(8)
+		if a.alertRows > 0 {
+			alertH = a.alertRows*S(19) + S(6)
+		}
+		move(a.dashAlert, x0, y+S(38), cw, alertH)
+		yy := y + S(38) + alertH
+		if a.watchAckable() {
+			move(a.dashAck, x0, yy, S(260), S(32))
+			yy += S(40)
+		}
+		yy += S(6)
 		for i := range a.dashKeys {
 			move(a.dashKeys[i], x0, yy, S(300), rowH)
 			move(a.dashVals[i], x0+S(310), yy, cw-S(310), rowH)
@@ -862,9 +881,13 @@ func (a *App) layout() {
 			yy += S(30)
 		}
 		yy += S(4)
-		move(a.pxNotifyLbl, rlx, yy+S(4), S(195), rowH)
-		move(a.pxNotify, rfx, yy, S(260), S(200))
-		yy += S(34)
+		move(a.pxNotifyLbl, rlx, yy+S(4), cw-(rlx-x0), rowH)
+		yy += S(30)
+		for _, c := range a.pxNCat {
+			move(c, rlx+S(16), yy, cw-(rlx-x0)-S(16), rowH)
+			yy += S(28)
+		}
+		yy += S(6)
 		yy += S(6)
 		move(a.pxLbls[8], rlx, yy+S(4), S(195), rowH)
 		move(a.pxTheme, rfx, yy, S(200), S(200))
@@ -938,6 +961,9 @@ func (a *App) showPage(p int) {
 	a.layout()
 	for _, h := range a.pages[p] {
 		show(h, true)
+	}
+	if p == pgDash {
+		show(a.dashAck, a.watchAckable())
 	}
 	for _, h := range a.nav {
 		pInvalidateRect.Call(h, 0, 1)
@@ -1186,7 +1212,7 @@ func wndProc(hwnd HWND, msg uint32, wp, lp uintptr) (ret uintptr) {
 			show(hwnd, false)
 			if !a.trayHintDone {
 				a.trayHintDone = true
-				a.balloon(version.Name, i18n.T("tray.hidden"), false)
+				a.notify(notify.Info, "tray.hidden", version.Name, i18n.T("tray.hidden"), false)
 			}
 			return 0
 		}
@@ -1522,7 +1548,7 @@ func (a *App) ruleFromConn(act rules.Action, byApp bool, dur time.Duration) {
 		r.Expires = &t
 	}
 	a.addRuleTo(c.Profile, r)
-	a.balloon(i18n.T("rule.added"), fmt.Sprintf(i18n.T("rule.addedto"), c.Profile), false)
+	a.notify(notify.Info, "rule.added", i18n.T("rule.added"), fmt.Sprintf(i18n.T("rule.addedto"), c.Profile), false)
 }
 
 // hardDenyFromConn adds the selected connection's host as a HARD DENY rule
@@ -1680,7 +1706,10 @@ func (a *App) loadProxyPage() {
 	setChecked(a.pxLog, c.Logging.Enabled)
 	setText(a.pxRet, fmt.Sprint(c.Logging.RetentionDays))
 	setChecked(a.pxOmit, c.Logging.OmitHosts)
-	send(a.pxNotify, CB_SETCURSEL, uintptr(map[string]int{config.NotifyAll: 0, config.NotifyImportant: 1, config.NotifyOff: 2}[c.UI.Notify()]), 0)
+	nc := c.UI.Categories()
+	for i, on := range []bool{nc.Info, nc.Blocked, nc.Security, nc.Critical} {
+		setChecked(a.pxNCat[i], on)
+	}
 	setChecked(a.pxTray, c.UI.MinimizeToTray)
 	setChecked(a.pxAuto, c.UI.StartProxy)
 	_, thisCopy := winapi.Autostart()
@@ -1774,8 +1803,26 @@ func (a *App) applyProxyPage() {
 			msgBox(a.hwnd, err.Error(), i18n.T("err"), MB_ICONERROR)
 		}
 	}
-	c.UI.NotifyLevel = []string{config.NotifyAll, config.NotifyImportant, config.NotifyOff}[max(comboSel(a.pxNotify), 0)]
-	c.UI.Notifications = c.UI.NotifyLevel == config.NotifyAll
+	nc := config.NotifyCats{Info: checked(a.pxNCat[0]), Blocked: checked(a.pxNCat[1]), Security: checked(a.pxNCat[2]), Critical: checked(a.pxNCat[3])}
+	if !nc.Critical && c.UI.Categories().Critical {
+		// Critical warnings are on by default; turning them off is allowed,
+		// but only knowingly. The dashboard keeps showing them either way.
+		if msgBox(a.hwnd, i18n.T("notify.critoff.confirm"), version.Name, MB_YESNO|MB_ICONINFO) != IDYES {
+			nc.Critical = true
+			setChecked(a.pxNCat[3], true)
+		}
+	}
+	c.UI.NotifyCats = &nc
+	// Keep the legacy level roughly in step for older versions.
+	switch {
+	case nc.Info && nc.Blocked && nc.Security:
+		c.UI.NotifyLevel = config.NotifyAll
+	case nc.Security:
+		c.UI.NotifyLevel = config.NotifyImportant
+	default:
+		c.UI.NotifyLevel = config.NotifyOff
+	}
+	c.UI.Notifications = nc.Blocked
 	c.UI.MinimizeToTray = checked(a.pxTray)
 	c.UI.StartProxy = checked(a.pxAuto)
 	oldTheme, oldLang := c.UI.Theme, c.UI.Language
@@ -2054,10 +2101,7 @@ func (a *App) tick() {
 		pInvalidateRect.Call(a.lp.list.h, 0, 0)
 	}
 
-	// Events → notifications (level: all / important / off).
-	lvl := a.cfg.UI.Notify()
-	important := lvl != config.NotifyOff
-	all := lvl == config.NotifyAll
+	// Events → notifications (each category on its own; repeats grouped).
 	for _, e := range a.d.Mon.DrainEvents() {
 		a.lastEvent = e.Time.Format("15:04:05") + "  " + e.Message
 		switch e.Kind {
@@ -2065,39 +2109,23 @@ func (a *App) tick() {
 			// Shown once per state change by killSwitchNotices (localized,
 			// with what to do); the raw event only goes to "last event".
 		case monitor.EventBan:
-			if important {
-				a.balloon(T("ban.notify"), a.banEventText(e.Message), true)
-			}
+			a.notify(notify.Security, "ban", T("ban.notify"), a.banEventText(e.Message), true)
 		case monitor.EventLearn:
-			if important && time.Since(a.lastLearnNotify) > 10*time.Second {
-				a.balloon(T("learn.notify"), e.Message, false)
-				a.lastLearnNotify = time.Now()
-			}
+			a.notify(notify.Security, "learn", T("learn.notify"), e.Message, false)
 		case monitor.EventBanWarn:
-			if all {
-				a.balloon(T("ban.warn.notify"), a.banEventText(e.Message), true)
-			}
+			a.notify(notify.Security, "banwarn", T("ban.warn.notify"), a.banEventText(e.Message), true)
 		case monitor.EventError:
-			if important {
-				a.balloon(version.Name, e.Message, true)
-			}
+			a.notify(notify.Security, "error", version.Name, e.Message, true)
 		case monitor.EventBlocked:
 			// Connections refused because a kill switch is tripped are not
 			// announced one by one – the single kill switch notice covers them.
-			if all && !strings.Contains(e.Message, "(kill switch)") {
-				if time.Since(a.lastNotify) > 5*time.Second {
-					msg := e.Message
-					if a.pendingBlock > 0 {
-						msg += fmt.Sprintf(" (+%d)", a.pendingBlock)
-					}
-					a.balloon(T("notify.blocked"), msg, false)
-					a.lastNotify = time.Now()
-					a.pendingBlock = 0
-				} else {
-					a.pendingBlock++
-				}
+			if !strings.Contains(e.Message, "(kill switch)") {
+				a.notify(notify.Blocked, "blocked", T("notify.blocked"), e.Message, false)
 			}
 		}
+	}
+	if n, ok := a.notifier().Next(time.Now()); ok {
+		a.balloon(n.Title, n.Text, n.Warn)
 	}
 
 	tip := version.Name + " – " + T("status.stopped")
@@ -2169,14 +2197,11 @@ func (a *App) killSwitchNotices() {
 		if e.Tripped {
 			lines = append(lines, fmt.Sprintf(T("ks.line"), e.Listen, e.Name, adapter))
 		}
-		if a.cfg.UI.Notify() == config.NotifyOff {
-			continue
-		}
 		switch {
 		case e.Tripped && (!known || !prev):
-			a.balloon(fmt.Sprintf(T("ks.title.block"), e.Listen), fmt.Sprintf(T("ks.body.block"), adapter, e.Name), true)
+			a.notify(notify.Critical, "ks:"+e.ID, fmt.Sprintf(T("ks.title.block"), e.Listen), fmt.Sprintf(T("ks.body.block"), adapter, e.Name), true)
 		case !e.Tripped && known && prev:
-			a.balloon(fmt.Sprintf(T("ks.title.ok"), e.Listen), fmt.Sprintf(T("ks.body.ok"), adapter), false)
+			a.notify(notify.Security, "ksok:"+e.ID, fmt.Sprintf(T("ks.title.ok"), e.Listen), fmt.Sprintf(T("ks.body.ok"), adapter), false)
 		}
 	}
 	// Endpoints kept closed (e.g. a required blocklist failed to load):
@@ -2190,18 +2215,31 @@ func (a *App) killSwitchNotices() {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf(T("ep.closed"), e.Name, e.Err))
-		if a.errSeen[e.ID] != e.Err && a.cfg.UI.Notify() != config.NotifyOff {
-			a.balloon(fmt.Sprintf(T("ep.closed.title"), e.Name), e.Err, true)
+		if a.errSeen[e.ID] != e.Err {
+			a.notify(notify.Critical, "ep:"+e.ID, fmt.Sprintf(T("ep.closed.title"), e.Name), e.Err, true)
 		}
 		a.errSeen[e.ID] = e.Err
 	}
 	lines = append(lines, a.watchLines()...)
+	rows := 0
 	if len(lines) > 0 {
-		setText(a.dashAlert, "⚠ "+strings.Join(lines, "\n⚠ "))
-		a.setTrayTip(version.Name + " – " + T("ks.tray"))
+		setText(a.dashAlert, fmt.Sprintf(T("dash.crit"), len(lines))+"\n⚠ "+strings.Join(lines, "\n⚠ "))
+		a.setTrayTip(fmt.Sprintf(T("crit.tray"), version.Name, len(lines)))
+		rows = 1
+		for _, l := range lines {
+			rows += 1 + len([]rune(l))/120 // long lines wrap
+		}
 	} else {
 		setText(a.dashAlert, "")
 		a.setTrayTip(version.Name)
+	}
+	ack := a.watchAckable()
+	if rows != a.alertRows || ack != a.ackShown {
+		a.alertRows, a.ackShown = rows, ack
+		if a.page == pgDash {
+			show(a.dashAck, ack)
+			a.layout()
+		}
 	}
 }
 

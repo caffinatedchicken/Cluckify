@@ -24,7 +24,7 @@ import (
 const Version = 1
 
 // Stage identifies what the service is allowed to do.
-const Stage = "C"
+const Stage = "D"
 
 // Names shared by the service, the recovery tool and the GUI.
 const (
@@ -76,6 +76,13 @@ const (
 	// Recovery, or lift the block. These are the only requests with a path.
 	OpAppBlock   = "app-block"
 	OpAppUnblock = "app-unblock"
+	// Stage D (elevated clients only): block one chosen program under
+	// Strict Lockdown (persistent + boot-time; survives crashes, service
+	// stops and reboots). Unblocking uses OpAppUnblock.
+	OpAppBlockStrict = "app-block-strict"
+	// OpAck acknowledges the unresolved loss / integrity warnings the
+	// service keeps (Lost, Tamper). Changes no WFP state, but the journal.
+	OpAck = "ack"
 )
 
 // MaxPathLen bounds the program path in a request.
@@ -84,14 +91,16 @@ const MaxPathLen = 1024
 // IsWriteOp reports whether op changes WFP state (requires elevation).
 func IsWriteOp(op string) bool {
 	switch op {
-	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock:
+	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock, OpAppBlockStrict, OpAck:
 		return true
 	}
 	return false
 }
 
 // needsPath reports whether op carries a program path.
-func needsPath(op string) bool { return op == OpAppBlock || op == OpAppUnblock }
+func needsPath(op string) bool {
+	return op == OpAppBlock || op == OpAppUnblock || op == OpAppBlockStrict
+}
 
 // Request is one client request (one JSON object per line).
 type Request struct {
@@ -131,7 +140,7 @@ func ParseRequest(b []byte) (Request, error) {
 		return r, fmt.Errorf("%w: protocol version %d", ErrBadRequest, r.V)
 	}
 	switch r.Op {
-	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock:
+	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock, OpAppBlockStrict, OpAck:
 		switch {
 		case needsPath(r.Op) && (r.Path == "" || len(r.Path) > MaxPathLen):
 			return r, fmt.Errorf("%w: %s needs a program path (max %d bytes)", ErrBadRequest, r.Op, MaxPathLen)
@@ -186,7 +195,13 @@ type CanaryStatus struct {
 	LostUnclean  bool        `json:"lostUnclean,omitempty"`
 	LostAt       time.Time   `json:"lostAt,omitempty"`
 	LastEvent    string      `json:"lastEvent,omitempty"`
-	Error        string      `json:"error,omitempty"`
+	// AppMode is the policy of the program blocks: "" / "safe" or "strict".
+	AppMode string `json:"appMode,omitempty"`
+	// Tamper is an unacknowledged integrity event: Strict Lockdown filters
+	// found missing or disabled, and what the service did about it.
+	Tamper   string    `json:"tamper,omitempty"`
+	TamperAt time.Time `json:"tamperAt,omitempty"`
+	Error    string    `json:"error,omitempty"`
 }
 
 // FirewallState is the Windows Firewall (Defender Firewall) profile state as

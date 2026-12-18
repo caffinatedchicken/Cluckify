@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/appblock"
-	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
@@ -27,7 +27,7 @@ type servicePage struct {
 	refresh, install, uninstall, rec HWND
 	canary                           HWND // canary state line
 	cSafe, cStrict, cRemove, rRemove HWND
-	aBlock, aUnblock                 HWND
+	aBlock, aBlockStrict, aUnblock   HWND
 	apps                             []svcproto.AppStatus
 	busy                             bool
 	done                             chan svcResult
@@ -69,22 +69,28 @@ func (a *App) buildService() {
 	p.cStrict = a.button(T("svc.c.strict"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary strict --pause", "svc.c.strict.confirm") })
 	p.cRemove = a.button(T("svc.c.remove"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary remove --pause", "") })
 	p.rRemove = a.button(T("svc.r.remove"), roleButton, func() { a.svcElevated(svcproto.RecoverExe, "--remove --pause", "svc.r.remove.confirm") })
-	p.aBlock = a.button(T("svc.a.block"), roleButton, a.svcAppBlock)
+	p.aBlock = a.button(T("svc.a.block"), roleButton, func() { a.svcAppBlock(false) })
+	p.aBlockStrict = a.button(T("svc.a.blockstrict"), roleButton, func() { a.svcAppBlock(true) })
 	p.aUnblock = a.button(T("svc.a.unblock"), roleButton, a.svcAppUnblock)
 }
 
-// svcAppBlock lets the user pick one program and blocks it (stage C, Safe
-// Recovery) through the elevated command line.
-func (a *App) svcAppBlock() {
+// svcAppBlock lets the user pick one program and blocks it under Safe
+// Recovery (stage C) or Strict Lockdown (stage D) through the elevated
+// command line (administrator approval).
+func (a *App) svcAppBlock(strict bool) {
 	T := i18n.T
 	path, ok := fileDialogFilter(a.hwnd, false, T("svc.a.pick"), "", "Programs (*.exe)\x00*.exe\x00", "exe")
 	if !ok {
 		return
 	}
-	if msgBox(a.hwnd, fmt.Sprintf(T("svc.a.confirm"), path), version.Name, MB_YESNO|MB_ICONINFO) != IDYES {
+	key, args := "svc.a.confirm", `app block "`+path+`" --pause`
+	if strict {
+		key, args = "svc.a.confirmstrict", `app block --strict "`+path+`" --pause`
+	}
+	if msgBox(a.hwnd, fmt.Sprintf(T(key), path), version.Name, MB_YESNO|MB_ICONINFO) != IDYES {
 		return
 	}
-	a.svcElevated(svcproto.ServiceExe, `app block "`+path+`" --pause`, "")
+	a.svcElevated(svcproto.ServiceExe, args, "")
 }
 
 func (a *App) svcAppUnblock() {
@@ -119,7 +125,7 @@ func (a *App) layoutService(x0, y, cw, ch int) {
 		bx += S(228)
 	}
 	bx = x0
-	for _, b := range []HWND{p.aBlock, p.aUnblock} {
+	for _, b := range []HWND{p.aBlock, p.aBlockStrict, p.aUnblock} {
 		move(b, bx, y+S(310), S(220), S(30))
 		bx += S(228)
 	}
@@ -274,8 +280,12 @@ func canaryText(c *svcproto.CanaryStatus) string {
 	if c.Disabled > 0 {
 		parts = append(parts, fmt.Sprintf(T("svc.c.disabled"), c.Disabled))
 	}
+	line := "svc.a.line"
+	if c.AppMode == "strict" {
+		line = "svc.a.linestrict"
+	}
 	for _, ap := range c.Apps {
-		parts = append(parts, fmt.Sprintf(T("svc.a.line"), filepath.Base(ap.Path), ap.Present, ap.Expected))
+		parts = append(parts, fmt.Sprintf(T(line), filepath.Base(ap.Path), ap.Present, ap.Expected))
 	}
 	if c.PathExists {
 		parts = append(parts, T("svc.c.exists"))
@@ -290,6 +300,9 @@ func canaryText(c *svcproto.CanaryStatus) string {
 	if c.Lost != "" {
 		parts = append(parts, "⚠ "+lostText(c))
 	}
+	if c.Tamper != "" {
+		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), c.Tamper))
+	}
 	if c.Error != "" {
 		parts = append(parts, T("err")+": "+c.Error)
 	} else if c.LastEvent != "" && c.Lost == "" {
@@ -300,20 +313,32 @@ func canaryText(c *svcproto.CanaryStatus) string {
 
 // --- watchdog ---------------------------------------------------------------
 
-// svcWatch keeps an eye on program blocks while CLUCKIFY runs: if the
-// service disappears while programs are blocked, or the service reports a
-// Safe Recovery loss, the user is told at once (one notice per event) and a
-// line stays on the dashboard. Called from tick; the query runs in the
-// background so the window never waits for it.
+// svcWatch keeps an eye on program blocks while CLUCKIFY runs and turns
+// what it finds into critical warnings: one pop-up per new event (if the
+// user allows critical pop-ups) and a line on the dashboard until the
+// condition is resolved or acknowledged. Called from tick; the query runs in
+// the background so the window never waits for it.
+//
+//   - Safe Recovery, service gone: the blocks ended – the programs have
+//     network access again (lost protection).
+//   - Strict Lockdown, service gone: Windows keeps enforcing the blocks, but
+//     nothing checks them until the service runs again (integrity).
+//   - Service reports a loss, an integrity event (filters removed or
+//     disabled by someone else), or a block that is not fully in place
+//     (failed enforcement).
 type svcWatch struct {
-	next    time.Time
-	busy    bool
-	done    chan svcResult
-	apps    []string // programs blocked (from the service journal)
-	journal *appblock.List
-	lost    string // unacknowledged loss reported by the service
-	gone    bool   // service stopped while programs were blocked
-	shown   string // last announced event
+	next       time.Time
+	busy       bool
+	done       chan svcResult
+	journal    *appblock.List
+	apps       []string // blocked programs (base names)
+	strict     bool     // the blocks are Strict Lockdown
+	gone       bool     // Safe Recovery blocks ended because the service is gone
+	unverified bool     // Strict Lockdown blocks while the service is not running
+	lost       string   // unacknowledged loss reported by the service
+	tamper     string   // unacknowledged integrity event reported by the service
+	broken     []string // blocks not fully in place
+	shown      map[string]bool
 }
 
 func (a *App) watchService() {
@@ -344,57 +369,93 @@ func (a *App) watchService() {
 	}()
 }
 
+type watchEvent struct{ key, title, text string }
+
 func (a *App) watchResult(r svcResult) {
 	T := i18n.T
 	w := &a.svw
 	switch {
 	case r.state == svcclient.NotInstalled:
-		w.apps, w.lost, w.gone = nil, "", false
+		w.apps, w.strict, w.gone, w.unverified, w.lost, w.tamper, w.broken = nil, false, false, false, "", "", nil
 	case r.state != svcclient.Running:
 		// The journal still lists the programs the service had blocked
-		// (it is only cleared at the next service start), so this works
-		// even if the service died before we ever asked it.
+		// (Safe blocks are only cleared at the next service start), so this
+		// works even if the service died before we ever asked it.
 		w.apps = w.apps[:0]
 		for _, p := range w.journal.Paths() {
 			w.apps = append(w.apps, filepath.Base(p))
 		}
-		w.gone = len(w.apps) > 0
+		w.strict = w.journal.Strict()
+		w.gone = len(w.apps) > 0 && !w.strict
+		w.unverified = len(w.apps) > 0 && w.strict
+		w.broken = nil
 	case r.err == nil && r.resp != nil && r.resp.Status != nil && r.resp.Status.Canary != nil:
 		c := r.resp.Status.Canary
-		w.apps = w.apps[:0]
+		w.apps, w.broken = w.apps[:0], nil
 		for _, ap := range c.Apps {
-			w.apps = append(w.apps, filepath.Base(ap.Path))
+			name := filepath.Base(ap.Path)
+			w.apps = append(w.apps, name)
+			if ap.Present < ap.Expected || ap.Disabled > 0 {
+				w.broken = append(w.broken, fmt.Sprintf(T("svc.w.broken"), name, ap.Present, ap.Expected, ap.Disabled))
+			}
 		}
-		w.lost, w.gone = lostText(c), false
-	}
-	ev := ""
-	switch {
-	case w.gone:
-		ev = "gone:" + strings.Join(w.apps, ",")
-	case w.lost != "":
-		ev = "lost:" + w.lost
-	}
-	if ev != "" && ev != w.shown && a.cfg.UI.Notify() != config.NotifyOff {
-		if w.gone {
-			a.balloon(T("svc.w.gone.title"), fmt.Sprintf(T("svc.w.gone"), strings.Join(w.apps, ", ")), true)
-		} else {
-			a.balloon(T("svc.w.lost.title"), w.lost, true)
+		w.strict = c.AppMode == "strict"
+		w.lost, w.gone, w.unverified = lostText(c), false, false
+		w.tamper = ""
+		if c.Tamper != "" {
+			w.tamper = fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), c.Tamper)
 		}
 	}
-	w.shown = ev
+	var evs []watchEvent
+	names := strings.Join(w.apps, ", ")
+	if w.gone {
+		evs = append(evs, watchEvent{"gone:" + names, T("svc.w.gone.title"), fmt.Sprintf(T("svc.w.gone"), names)})
+	}
+	if w.unverified {
+		evs = append(evs, watchEvent{"unverified:" + names, T("svc.w.unverified.title"), fmt.Sprintf(T("svc.w.unverified"), names)})
+	}
+	if w.lost != "" {
+		evs = append(evs, watchEvent{"lost:" + w.lost, T("svc.w.lost.title"), w.lost})
+	}
+	if w.tamper != "" {
+		evs = append(evs, watchEvent{"tamper:" + w.tamper, T("svc.w.tamper.title"), w.tamper})
+	}
+	for _, b := range w.broken {
+		evs = append(evs, watchEvent{"broken:" + b, T("svc.w.broken.title"), b})
+	}
+	now := map[string]bool{}
+	for _, e := range evs {
+		now[e.key] = true
+		if !w.shown[e.key] {
+			a.notify(notify.Critical, e.key, e.title, e.text, true)
+		}
+	}
+	w.shown = now // an event that ends and comes back is announced again
 }
 
 // watchLines returns the dashboard lines for the watchdog.
 func (a *App) watchLines() []string {
 	w := &a.svw
-	switch {
-	case w.gone:
-		return []string{fmt.Sprintf(i18n.T("svc.w.gone"), strings.Join(w.apps, ", "))}
-	case w.lost != "":
-		return []string{w.lost}
+	names := strings.Join(w.apps, ", ")
+	var out []string
+	if w.gone {
+		out = append(out, fmt.Sprintf(i18n.T("svc.w.gone"), names))
 	}
-	return nil
+	if w.unverified {
+		out = append(out, fmt.Sprintf(i18n.T("svc.w.unverified"), names))
+	}
+	if w.lost != "" {
+		out = append(out, w.lost)
+	}
+	if w.tamper != "" {
+		out = append(out, w.tamper)
+	}
+	return append(out, w.broken...)
 }
+
+// watchAckable reports whether the service keeps warnings that the user
+// can acknowledge (a loss or an integrity event).
+func (a *App) watchAckable() bool { return a.svw.lost != "" || a.svw.tamper != "" }
 
 // lostText is the Safe Recovery loss in the user's language when the
 // service reported it in structured form (programs + how), else its text.

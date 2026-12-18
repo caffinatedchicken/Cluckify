@@ -8,6 +8,7 @@ import (
 
 	"github.com/caffinatedchicken/Cluckify/internal/gateway"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 )
 
@@ -326,6 +327,6 @@ func (a *App) epCopy() {
 	}
 	addr := a.cfg.Endpoint(id).Listen
 	if copyToClipboard(a.hwnd, addr) {
-		a.balloon(i18n.T("copied"), addr, false)
+		a.notify(notify.Info, "copied", i18n.T("copied"), addr, false)
 	}
 }

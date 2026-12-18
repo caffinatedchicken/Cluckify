@@ -185,3 +185,21 @@ func TestBlocklistConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNotifyCategoriesMigrationKeepsCriticalOn(t *testing.T) {
+	for lvl, want := range map[string]NotifyCats{
+		NotifyAll:       {Info: true, Blocked: true, Security: true, Critical: true},
+		NotifyImportant: {Security: true, Critical: true},
+		NotifyOff:       {Critical: true},
+		"":              {Security: true, Critical: true},
+	} {
+		if got := (UI{NotifyLevel: lvl}).Categories(); got != want {
+			t.Errorf("level %q: %+v want %+v", lvl, got, want)
+		}
+	}
+	// An explicit choice is kept as it is – also critical off.
+	off := NotifyCats{}
+	if got := (UI{NotifyLevel: NotifyAll, NotifyCats: &off}).Categories(); got != off {
+		t.Errorf("explicit choice overridden: %+v", got)
+	}
+}

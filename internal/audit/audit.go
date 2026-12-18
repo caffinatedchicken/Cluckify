@@ -884,10 +884,23 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 			add("WFP program block", Failed, "%s: %d of %d filters missing – the program may have network access", ap.Path, ap.Expected-ap.Present, ap.Expected)
 		case ap.Disabled > 0:
 			add("WFP program block", NotProtected, "%s: %d filter(s) disabled by Windows", ap.Path, ap.Disabled)
+		case c.AppMode == "strict":
+			add("WFP program block", Verified, "%s: blocked in and out, IPv4 and IPv6 (%d filters, enumerated; Strict Lockdown – persistent + boot-time, stays through service stops and reboots)", ap.Path, ap.Present)
+			add("WFP program block", Assumed, "%s: that traffic is really stopped, and that the block holds during early boot, is not tested by the self-test – test it, also with the VPN connected and after a restart", ap.Path)
 		default:
 			add("WFP program block", Verified, "%s: blocked in and out, IPv4 and IPv6 (%d filters, enumerated; Safe Recovery – ends if the service stops)", ap.Path, ap.Present)
 			add("WFP program block", Assumed, "%s: that traffic is really stopped is not tested by the self-test (CLUCKIFY never starts the program) – test it, also with the VPN connected", ap.Path)
 		}
+	}
+	if c.Tamper != "" {
+		// Someone removed or disabled Strict Lockdown filters. The service
+		// repaired them (or says why it could not), but for a while the
+		// program was not protected.
+		lvl := NotProtected
+		if strings.Contains(c.Tamper, "FAILED") || strings.Contains(c.Tamper, "refused") {
+			lvl = Failed
+		}
+		add("WFP integrity", lvl, "%s (at %s) – unacknowledged", c.Tamper, c.TamperAt.Local().Format("2006-01-02 15:04"))
 	}
 	switch c.Mode {
 	case "safe", "strict":

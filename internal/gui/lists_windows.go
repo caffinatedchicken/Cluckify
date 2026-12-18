@@ -13,6 +13,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 )
 
@@ -249,11 +250,11 @@ func (a *App) pollLists() {
 			}
 			if r.err != nil {
 				a.lp.busy[r.id] = i18n.T("err") + ": " + r.err.Error()
-				a.balloon(name, i18n.T("err")+": "+r.err.Error(), true)
+				a.notify(notify.Security, "listerr:"+r.id, name, i18n.T("err")+": "+r.err.Error(), true)
 			} else {
 				delete(a.lp.busy, r.id)
 				a.applyRuntime() // swap the new set into every profile using it
-				a.balloon(name, fmt.Sprintf(i18n.T("lists.updated"), r.ver.Entries, r.ver.SHA256[:12]), false)
+				a.notify(notify.Info, "listok:"+r.id, name, fmt.Sprintf(i18n.T("lists.updated"), r.ver.Entries, r.ver.SHA256[:12]), false)
 			}
 			if a.page == pgLists {
 				a.refreshLists()
@@ -356,7 +357,7 @@ func (a *App) listRollback() {
 		return
 	}
 	a.applyRuntime()
-	a.balloon(l.Name, fmt.Sprintf(i18n.T("lists.rolledbackto"), v.Fetched.Local().Format("2006-01-02 15:04"), v.Entries), false)
+	a.notify(notify.Info, "listrb:"+l.ID, l.Name, fmt.Sprintf(i18n.T("lists.rolledbackto"), v.Fetched.Local().Format("2006-01-02 15:04"), v.Entries), false)
 	a.refreshLists()
 }
 
@@ -409,7 +410,7 @@ func (a *App) listToggleProfile() {
 		if on {
 			key = "lists.addedto"
 		}
-		a.balloon(l.Name, fmt.Sprintf(i18n.T(key), prof), false)
+		a.notify(notify.Info, "listuse:"+l.ID, l.Name, fmt.Sprintf(i18n.T(key), prof), false)
 		a.refreshLists()
 	}
 }

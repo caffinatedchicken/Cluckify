@@ -1,8 +1,15 @@
-**CLUCKIFY 0.3.0-alpha.14 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.15 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.15 – WFP stage D (test release)
+- **Strict Lockdown for a program you choose** (service, admin): persistent + boot-time filters – the block stays through service crashes, service stops and Windows restarts until you unblock it. Safe Recovery stays available as a separate policy; the two never mix.
+- The service checks Strict Lockdown filters every 30 s and at start; if they were removed or disabled, it puts them back and raises a critical warning.
+- Unblock in the GUI/CLI; the emergency tool `cluckify-recover --remove` always works, also with the service stopped, and the block is not re-created afterwards.
+- **Notifications:** four separate categories (information, blocked connections, security events, critical warnings). Critical warnings are on by default and independent of the others; repeats are grouped; unresolved critical warnings stay on the dashboard with an acknowledge button.
+- **Reinstall the service** from the extracted release folder. Test checklist: docs/WFP_STAGE_D_TEST.md. Stage E is not started until stage D has passed on Windows.
 
 ### What's new in 0.3.0-alpha.14
 - Unblocking the last program closes the WFP session, so uninstall no longer sees 2 leftover objects.

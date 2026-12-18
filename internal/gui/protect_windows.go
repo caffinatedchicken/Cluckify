@@ -10,6 +10,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
+	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 )
@@ -262,7 +263,7 @@ func (a *App) addHardDeny(r rules.Rule) {
 	}
 	if a.save() {
 		a.refreshProtect()
-		a.balloon(i18n.T("hd.added"), strings.TrimSpace(what), false)
+		a.notify(notify.Info, "hd.added", i18n.T("hd.added"), strings.TrimSpace(what), false)
 	}
 }
 
@@ -362,5 +363,5 @@ func (a *App) banRelease(whitelist bool) {
 		a.refreshProtect()
 	}
 	a.refreshQuarantine()
-	a.balloon(i18n.T("ban.released"), app, false)
+	a.notify(notify.Info, "ban.released", i18n.T("ban.released"), app, false)
 }

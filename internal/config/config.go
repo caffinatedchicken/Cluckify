@@ -291,6 +291,36 @@ type UI struct {
 	// "off". Empty = derived from Notifications (older configs).
 	NotifyLevel string `json:"notifyLevel,omitempty"`
 	StartProxy  bool   `json:"startProxy"`
+	// NotifyCats configures each notification category separately. nil =
+	// derived from NotifyLevel (older configs), with critical warnings on.
+	NotifyCats *NotifyCats `json:"notifyCats,omitempty"`
+}
+
+// NotifyCats says which notification categories may show pop-ups.
+// Critical warnings (lost protection, failed enforcement, integrity) are
+// independent of the others and on by default.
+type NotifyCats struct {
+	Info     bool `json:"info"`     // confirmations, list updates, hints
+	Blocked  bool `json:"blocked"`  // individual refused connections
+	Security bool `json:"security"` // quarantine, LEARNING, kill switch restored, errors
+	Critical bool `json:"critical"` // lost protection, failed enforcement, integrity
+}
+
+// Categories returns the effective notification categories. Older
+// configurations are translated from their level; critical warnings are
+// always on in that translation – the old "off" never covered them
+// knowingly.
+func (u UI) Categories() NotifyCats {
+	if u.NotifyCats != nil {
+		return *u.NotifyCats
+	}
+	switch u.Notify() {
+	case NotifyAll:
+		return NotifyCats{Info: true, Blocked: true, Security: true, Critical: true}
+	case NotifyOff:
+		return NotifyCats{Critical: true}
+	}
+	return NotifyCats{Security: true, Critical: true}
 }
 
 // Notification levels.

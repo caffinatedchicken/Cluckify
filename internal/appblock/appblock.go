@@ -1,5 +1,5 @@
 // Package appblock lets the unprivileged proxy honour the programs that the
-// CLUCKIFY service has blocked (WFP stage C).
+// CLUCKIFY service has blocked (WFP stage C/D).
 //
 // Why: measured on Windows (2026-12-18), a WFP program block stops direct
 // connections, but with ProtonVPN connected the blocked program could still
@@ -35,6 +35,7 @@ type List struct {
 	mod     time.Time
 	size    int64
 	set     map[string]string // lower-case path → path
+	strict  bool              // blocks are Strict Lockdown (persist without the service)
 	now     func() time.Time
 }
 
@@ -45,6 +46,7 @@ type journal struct {
 	Apps []struct {
 		Path string `json:"path"`
 	} `json:"apps"`
+	AppMode string `json:"appMode"`
 }
 
 func (l *List) refreshLocked() {
@@ -55,7 +57,7 @@ func (l *List) refreshLocked() {
 	l.checked = now
 	st, err := os.Stat(l.path)
 	if err != nil {
-		l.set, l.mod, l.size = map[string]string{}, time.Time{}, 0
+		l.set, l.mod, l.size, l.strict = map[string]string{}, time.Time{}, 0, false
 		return
 	}
 	if l.set != nil && st.ModTime().Equal(l.mod) && st.Size() == l.size {
@@ -75,7 +77,20 @@ func (l *List) refreshLocked() {
 			set[strings.ToLower(a.Path)] = a.Path
 		}
 	}
-	l.set, l.mod, l.size = set, st.ModTime(), st.Size()
+	l.set, l.mod, l.size, l.strict = set, st.ModTime(), st.Size(), j.AppMode == "strict"
+}
+
+// Strict reports whether the blocks are Strict Lockdown blocks: Windows
+// keeps enforcing them while the service is stopped, so a stopped service
+// does not mean the programs got network access again.
+func (l *List) Strict() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refreshLocked()
+	return l.strict
 }
 
 // Blocked reports whether exePath (the client's full image path) is blocked.

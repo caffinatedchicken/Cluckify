@@ -412,3 +412,39 @@ func TestProgramBlockAuditIsHonest(t *testing.T) {
 		}
 	}
 }
+
+func TestStrictBlockAndIntegrityAudit(t *testing.T) {
+	c := &svcproto.CanaryStatus{ScopeChecked: true, AppMode: "strict",
+		Apps: []svcproto.AppStatus{{Path: `C:\Windows\System32\curl.exe`, Expected: 6, Present: 6}}}
+	var detail string
+	for _, r := range canaryChecks(c, 8) {
+		if r.Key == "WFP program block" && r.Level == Verified {
+			detail = r.Detail
+		}
+		if r.Key == "WFP integrity" {
+			t.Fatal("integrity item without an event")
+		}
+	}
+	if !strings.Contains(detail, "Strict Lockdown") {
+		t.Fatalf("strict block not described as such: %q", detail)
+	}
+	c.Tamper, c.TamperAt = "Strict Lockdown (curl.exe): 6 of 6 filters missing – repaired at …", time.Now()
+	found := false
+	for _, r := range canaryChecks(c, 8) {
+		if r.Key == "WFP integrity" {
+			found = true
+			if r.Level != NotProtected {
+				t.Fatalf("repaired tamper level %v", r.Level)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("unacknowledged integrity event not audited")
+	}
+	c.Tamper = "Strict Lockdown (curl.exe): 6 of 6 filters missing – repair FAILED: …"
+	for _, r := range canaryChecks(c, 8) {
+		if r.Key == "WFP integrity" && r.Level != Failed {
+			t.Fatalf("failed repair level %v", r.Level)
+		}
+	}
+}

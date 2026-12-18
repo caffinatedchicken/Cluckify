@@ -75,7 +75,7 @@ func run(args []string) int {
 		fmt.Println(string(b))
 		return 0
 	case "version":
-		fmt.Printf("cluckify-svc %s – stage %s (canary test rules only)\n", version.Version, svcproto.Stage)
+		fmt.Printf("cluckify-svc %s – stage %s (canary test rules and chosen programs only)\n", version.Version, svcproto.Stage)
 		return 0
 	case "canary":
 		sub := ""
@@ -85,12 +85,18 @@ func run(args []string) int {
 		return canaryCmd(sub)
 	case "app":
 		return appCmd(args[1:])
+	case "ack":
+		return canaryCmd("ack")
 	}
-	fmt.Printf(`cluckify-svc %s – stage %s (canary test rules only)
-Stage C: the canary test rules (a non-existent executable) and blocking of up
-to 4 programs you choose, under Safe Recovery only: the blocks end when the
-service stops, and CLUCKIFY then warns that the programs were unblocked.
-Nothing system-wide is filtered.
+	fmt.Printf(`cluckify-svc %s – stage %s (canary test rules and chosen programs only)
+Stage D: the canary test rules (a non-existent executable) and blocking of up
+to 4 programs you choose, under ONE of two policies:
+  Safe Recovery   – the blocks end when the service stops or crashes, and
+                    CLUCKIFY then warns that the programs were unblocked.
+  Strict Lockdown – persistent + boot-time filters: the blocks stay through
+                    service crashes, stops and reboots until you unblock them
+                    (or use the emergency tool cluckify-recover --remove).
+The two policies never mix. Nothing system-wide is filtered.
 
   cluckify-svc install          install to %%ProgramFiles%%\CLUCKIFY and start (admin)
   cluckify-svc uninstall        stop and remove the service and its files (admin)
@@ -99,9 +105,11 @@ Nothing system-wide is filtered.
   cluckify-svc canary strict    apply the canary under Strict Lockdown (admin)
   cluckify-svc canary remove    remove all CLUCKIFY WFP objects (admin)
   cluckify-svc canary status    show the canary state
-  cluckify-svc app block "C:\path\program.exe"     block one program (Safe Recovery, admin)
-  cluckify-svc app unblock "C:\path\program.exe"   lift the block (admin)
-  cluckify-svc app list                             show blocked programs
+  cluckify-svc app block "C:\path\program.exe"            block one program (Safe Recovery, admin)
+  cluckify-svc app block --strict "C:\path\program.exe"   block one program (Strict Lockdown, admin)
+  cluckify-svc app unblock "C:\path\program.exe"          lift the block (admin)
+  cluckify-svc app list                                    show blocked programs
+  cluckify-svc ack              acknowledge loss / integrity warnings (admin)
   cluckify-svc version
 `, version.Version, svcproto.Stage)
 	return 1
@@ -109,7 +117,7 @@ Nothing system-wide is filtered.
 
 func canaryCmd(sub string) int {
 	op := map[string]string{"safe": svcproto.OpCanarySafe, "strict": svcproto.OpCanaryStrict,
-		"remove": svcproto.OpCanaryRemove, "status": svcproto.OpStatus}[sub]
+		"remove": svcproto.OpCanaryRemove, "status": svcproto.OpStatus, "ack": svcproto.OpAck}[sub]
 	if op == "" {
 		fmt.Println("usage: cluckify-svc canary safe|strict|remove|status")
 		return 1
@@ -167,12 +175,16 @@ func printCanary(c *svcproto.CanaryStatus) {
 	if len(c.Apps) == 0 {
 		fmt.Println("Blocked programs: none")
 	}
+	policy := "Safe Recovery"
+	if c.AppMode == "strict" {
+		policy = "Strict Lockdown – persistent + boot-time"
+	}
 	for _, a := range c.Apps {
 		state := fmt.Sprintf("%d of %d filters", a.Present, a.Expected)
 		if a.Disabled > 0 {
 			state += fmt.Sprintf(" (%d DISABLED)", a.Disabled)
 		}
-		fmt.Printf("Blocked program:  %s – %s (Safe Recovery, since %s)\n", a.Path, state, a.Applied.Local().Format("15:04:05"))
+		fmt.Printf("Blocked program:  %s – %s (%s, since %s)\n", a.Path, state, policy, a.Applied.Local().Format("2006-01-02 15:04:05"))
 	}
 	switch {
 	case !c.ScopeChecked:
@@ -186,7 +198,10 @@ func printCanary(c *svcproto.CanaryStatus) {
 		}
 	}
 	if c.Lost != "" {
-		fmt.Printf("WARNING:          %s (at %s) – acknowledge with: cluckify-svc canary remove\n", c.Lost, c.LostAt.Local().Format("2006-01-02 15:04:05"))
+		fmt.Printf("WARNING:          %s (at %s) – acknowledge with: cluckify-svc ack\n", c.Lost, c.LostAt.Local().Format("2006-01-02 15:04:05"))
+	}
+	if c.Tamper != "" {
+		fmt.Printf("INTEGRITY:        %s (at %s) – acknowledge with: cluckify-svc ack\n", c.Tamper, c.TamperAt.Local().Format("2006-01-02 15:04:05"))
 	}
 	if c.LastEvent != "" {
 		fmt.Println("Last event:      ", c.LastEvent)
@@ -219,11 +234,20 @@ func appCmd(args []string) int {
 		fmt.Println(`usage: cluckify-svc app block|unblock "C:\path\program.exe"  |  cluckify-svc app list`)
 		return 1
 	}
-	if len(args) < 2 {
+	strict := false
+	rest := args[1:]
+	if len(rest) > 0 && strings.EqualFold(rest[0], "--strict") {
+		if sub != "block" {
+			fmt.Println("--strict is only for app block (unblock works for both policies)")
+			return 1
+		}
+		strict, rest = true, rest[1:]
+	}
+	if len(rest) < 1 {
 		fmt.Println("give the full path of the program's .exe file")
 		return 1
 	}
-	path := strings.Join(args[1:], " ") // tolerate an unquoted path with spaces
+	path := strings.Join(rest, " ") // tolerate an unquoted path with spaces
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
@@ -232,8 +256,11 @@ func appCmd(args []string) int {
 		return 2
 	}
 	op := svcproto.OpAppBlock
-	if sub == "unblock" {
+	switch {
+	case sub == "unblock":
 		op = svcproto.OpAppUnblock
+	case strict:
+		op = svcproto.OpAppBlockStrict
 	}
 	resp, err := svcclient.QueryPath(op, path)
 	if err != nil {
@@ -245,7 +272,11 @@ func appCmd(args []string) int {
 		fmt.Println("FAILED:", resp.Error)
 		code = 1
 	} else {
-		fmt.Printf("OK: %sed %s\n", sub, path)
+		how := ""
+		if strict {
+			how = " under Strict Lockdown – the block stays through crashes, service stops and reboots until you unblock it"
+		}
+		fmt.Printf("OK: %sed %s%s\n", sub, path, how)
 	}
 	if resp.Status != nil {
 		printCanary(resp.Status.Canary)

@@ -99,3 +99,21 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+func TestStageDOps(t *testing.T) {
+	if !IsWriteOp(OpAppBlockStrict) || !IsWriteOp(OpAck) {
+		t.Fatal("strict block and ack must need elevation")
+	}
+	if _, err := ParseRequest(EncodeRequestPath(OpAppBlockStrict, `C:\x\a.exe`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseRequest(EncodeRequest(OpAppBlockStrict)); err == nil {
+		t.Fatal("strict block without a path accepted")
+	}
+	if _, err := ParseRequest(EncodeRequest(OpAck)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseRequest(EncodeRequestPath(OpAck, `C:\x\a.exe`)); err == nil {
+		t.Fatal("ack with a path accepted")
+	}
+}

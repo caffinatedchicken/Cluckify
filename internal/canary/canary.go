@@ -190,8 +190,18 @@ type Journal struct {
 	LostUnclean bool      `json:"lostUnclean,omitempty"`
 	LostAt      time.Time `json:"lostAt,omitempty"`
 	LastEvent   string    `json:"lastEvent,omitempty"`
-	// Apps blocked under Safe Recovery (stage C). Never persistent.
-	Apps []AppRule `json:"apps,omitempty"`
+	// Apps are programs blocked by CLUCKIFY, all under the same policy:
+	// AppMode "" / "safe" = Safe Recovery (stage C, dynamic, dies with the
+	// service); "strict" = Strict Lockdown (stage D, persistent + boot-time,
+	// survives crashes, service stops and reboots).
+	Apps    []AppRule `json:"apps,omitempty"`
+	AppMode Mode      `json:"appMode,omitempty"`
+	// Tamper is the last integrity event: Strict Lockdown filters found
+	// missing or disabled while the journal says they must exist (and what
+	// the service did about it). Not part of the hash; shown as a critical
+	// warning until the user acknowledges it.
+	Tamper   string    `json:"tamper,omitempty"`
+	TamperAt time.Time `json:"tamperAt,omitempty"`
 }
 
 // AppRule is one program blocked by CLUCKIFY.
@@ -216,25 +226,37 @@ func HashFor(m Mode, appID string, apps ...AppRule) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (j *Journal) hash() string { return HashFor(j.Mode, j.AppID, j.Apps...) }
+func (j *Journal) hash() string {
+	h := HashFor(j.Mode, j.AppID, j.Apps...)
+	if j.AppMode == ModeStrict {
+		// Only Strict program blocks change the hash, so stage B/C journals
+		// keep theirs. A journal edited from Strict to Safe would otherwise
+		// make the service skip the repair of removed persistent filters.
+		sum := sha256.Sum256([]byte(h + "\nappmode strict"))
+		return hex.EncodeToString(sum[:])
+	}
+	return h
+}
 
 func (j *Journal) needsHash() bool { return j.Mode != ModeNone || len(j.Apps) > 0 }
 
-// MaxApps bounds how many programs stage C may block at once.
+// MaxApps bounds how many programs may be blocked at once (stage C and D).
 const MaxApps = 4
+
+func nameKey(ns, appID, layer string) string {
+	sum := sha256.Sum256([]byte(ns + "|" + strings.ToLower(appID) + "|" + layer))
+	b := sum[:16]
+	b[6] = (b[6] & 0x0f) | 0x50 // name-based (version 5 layout)
+	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
+	x := hex.EncodeToString(b)
+	return x[0:8] + "-" + x[8:12] + "-" + x[12:16] + "-" + x[16:20] + "-" + x[20:32]
+}
 
 // AppKeys returns the four deterministic filter keys for a program
 // (connect and accept, IPv4 and IPv6). Deterministic keys make adding
 // idempotent and removal exact.
 func AppKeys(appID string) [4]FilterSpec {
-	key := func(layer string) string {
-		sum := sha256.Sum256([]byte("cluckify-app|" + strings.ToLower(appID) + "|" + layer))
-		b := sum[:16]
-		b[6] = (b[6] & 0x0f) | 0x50 // name-based (version 5 layout)
-		b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
-		x := hex.EncodeToString(b)
-		return x[0:8] + "-" + x[8:12] + "-" + x[12:16] + "-" + x[16:20] + "-" + x[20:32]
-	}
+	key := func(layer string) string { return nameKey("cluckify-app", appID, layer) }
 	return [4]FilterSpec{
 		{key(LayerConnectV4), LayerConnectV4, false, false},
 		{key(LayerConnectV6), LayerConnectV6, false, false},
@@ -243,14 +265,108 @@ func AppKeys(appID string) [4]FilterSpec {
 	}
 }
 
+// StrictAppKeys returns the six Strict Lockdown filters for a program:
+// persistent connect + accept for IPv4 and IPv6 (enforced whenever BFE
+// runs), and boot-time connect for IPv4 and IPv6 (enforced from early boot
+// until BFE has loaded the persistent filters). Same pattern as the Strict
+// canary verified in stage B. Keys differ from the Safe ones, so a block can
+// never be mistaken for the other policy.
+func StrictAppKeys(appID string) [6]FilterSpec {
+	key := func(kind, layer string) string { return nameKey("cluckify-app-strict-"+kind, appID, layer) }
+	return [6]FilterSpec{
+		{key("p", LayerConnectV4), LayerConnectV4, true, false},
+		{key("p", LayerConnectV6), LayerConnectV6, true, false},
+		{key("p", LayerRecvV4), LayerRecvV4, true, false},
+		{key("p", LayerRecvV6), LayerRecvV6, true, false},
+		{key("b", LayerConnectV4), LayerConnectV4, false, true},
+		{key("b", LayerConnectV6), LayerConnectV6, false, true},
+	}
+}
+
+// KeysFor returns a blocked program's filters under the journal's policy.
+func (j *Journal) KeysFor(appID string) []FilterSpec {
+	if j.AppMode == ModeStrict {
+		k := StrictAppKeys(appID)
+		return k[:]
+	}
+	k := AppKeys(appID)
+	return k[:]
+}
+
 // ExpectedFor returns every filter the journal says should be active.
 func ExpectedFor(j *Journal) []FilterSpec {
 	exp := Expected(j.Mode)
 	for _, a := range j.Apps {
-		k := AppKeys(a.AppID)
-		exp = append(exp, k[:]...)
+		exp = append(exp, j.KeysFor(a.AppID)...)
 	}
 	return exp
+}
+
+// Class is the persistence class in use: ModeSafe if anything (canary or
+// programs) runs under Safe Recovery, ModeStrict if anything runs under
+// Strict Lockdown, ModeNone otherwise. The two never mix: they share the
+// provider and sublayer, which are either dynamic or persistent.
+func (j *Journal) Class() Mode {
+	switch {
+	case j.Mode == ModeStrict || (len(j.Apps) > 0 && j.AppMode == ModeStrict):
+		return ModeStrict
+	case j.Mode == ModeSafe || len(j.Apps) > 0:
+		return ModeSafe
+	}
+	return ModeNone
+}
+
+// Bound is one filter together with the app ID it must match.
+type Bound struct {
+	Spec  FilterSpec
+	AppID string
+	App   bool // a chosen program (false: the canary)
+}
+
+// StrictSet is the complete persistent + boot-time rule set the journal
+// requires (Strict canary and Strict program blocks). It is always applied
+// as a whole, in one transaction.
+func StrictSet(j *Journal) []Bound {
+	var out []Bound
+	if j.Mode == ModeStrict {
+		for _, s := range Expected(ModeStrict) {
+			out = append(out, Bound{s, j.AppID, false})
+		}
+	}
+	if j.AppMode == ModeStrict {
+		for _, a := range j.Apps {
+			for _, s := range StrictAppKeys(a.AppID) {
+				out = append(out, Bound{s, a.AppID, true})
+			}
+		}
+	}
+	return out
+}
+
+// CheckAppBlock decides whether a program may be blocked under target.
+// Safe and Strict never mix and there is no direct switching: the user
+// unblocks everything under one policy before using the other.
+func CheckAppBlock(j *Journal, target Mode, strictObjects int) error {
+	if len(j.Apps) >= MaxApps {
+		return fmt.Errorf("at most %d programs can be blocked", MaxApps)
+	}
+	class := j.Class()
+	switch target {
+	case ModeSafe:
+		if class == ModeStrict {
+			return errors.New("Strict Lockdown is active (canary or programs) – Safe Recovery blocks are not available until it is removed; direct switching is disabled")
+		}
+		if strictObjects > 0 {
+			return errors.New("persistent CLUCKIFY filters exist that the journal does not record – check them with cluckify-recover --list")
+		}
+	case ModeStrict:
+		if class == ModeSafe {
+			return errors.New("Safe Recovery is active (canary or programs) – unblock or remove it first; direct switching to Strict Lockdown is disabled")
+		}
+	default:
+		return fmt.Errorf("unknown mode %q", target)
+	}
+	return nil
 }
 
 // AllowedIDs returns the app IDs CLUCKIFY filters may target.
@@ -336,7 +452,7 @@ func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 	// service process. Report loudly – the programs had unrestricted network
 	// access from then on – and never re-apply them silently.
 	var appsLost string
-	if len(j.Apps) > 0 {
+	if len(j.Apps) > 0 && j.AppMode != ModeStrict {
 		var names []string
 		for _, a := range j.Apps {
 			names = append(names, a.Path)
@@ -346,7 +462,7 @@ func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 			how = "the service process ended uncleanly (crash or kill)"
 		}
 		appsLost = "program block(s) removed because " + how + " – these programs had unrestricted network access from then on and are NOT blocked again automatically: " + strings.Join(names, ", ")
-		j.Apps = nil
+		j.Apps, j.AppMode = nil, ModeNone
 		j.LostApps, j.LostUnclean = names, unclean
 		j.Lost, j.LostAt, j.LastEvent = appsLost, now, appsLost
 	}
@@ -364,27 +480,61 @@ func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 	return act, msg
 }
 
+// strictWhat names what Strict Lockdown protects, for messages.
+func strictWhat(j *Journal) string {
+	var parts []string
+	if j.Mode == ModeStrict {
+		parts = append(parts, "canary")
+	}
+	if j.AppMode == ModeStrict {
+		for _, a := range j.Apps {
+			parts = append(parts, filepath.Base(a.Path))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// CheckStrict compares the live filters with the journal's Strict set.
+// repair is true if any are missing or disabled (a disabled filter enforces
+// nothing, so it does not count as intact).
+func CheckStrict(j *Journal, live []Filter) (repair bool, msg string) {
+	if j.Class() != ModeStrict {
+		return false, ""
+	}
+	var exp []FilterSpec
+	for _, b := range StrictSet(j) {
+		exp = append(exp, b.Spec)
+	}
+	p := CompareSpecs(exp, live)
+	what := strictWhat(j)
+	switch {
+	case len(p.Missing) > 0 && p.Disabled > 0:
+		return true, fmt.Sprintf("Strict Lockdown (%s): %d of %d filters missing and %d DISABLED", what, len(p.Missing), p.Expected, p.Disabled)
+	case len(p.Missing) > 0:
+		return true, fmt.Sprintf("Strict Lockdown (%s): %d of %d filters missing", what, len(p.Missing), p.Expected)
+	case p.Disabled > 0:
+		return true, fmt.Sprintf("Strict Lockdown (%s): %d of %d filters DISABLED by Windows", what, p.Disabled, p.Expected)
+	}
+	return false, fmt.Sprintf("Strict Lockdown (%s): all %d filters present and enabled", what, p.Expected)
+}
+
 func onStartCanary(j *Journal, live []Filter, now time.Time, unclean bool) (StartAction, string) {
-	switch j.Mode {
-	case ModeStrict:
-		p := Compare(ModeStrict, live)
-		if p.Disabled > 0 {
-			// Disabled filters enforce nothing: this is not "intact".
-			msg := fmt.Sprintf("Strict Lockdown canary: %d of %d filters DISABLED by Windows at service start – repairing", p.Disabled, p.Expected)
+	if j.Class() == ModeStrict {
+		repair, msg := CheckStrict(j, live)
+		if repair {
+			msg += " at service start – repairing"
 			j.LastEvent = msg
+			j.Tamper, j.TamperAt = msg, now
 			return StartRepair, msg
 		}
-		if len(p.Missing) == 0 {
-			msg := "Strict Lockdown canary intact after service start"
-			if unclean {
-				msg += " (previous service process ended uncleanly)"
-			}
-			j.LastEvent = msg
-			return StartVerifyOK, msg
+		msg = strings.Replace(msg, ": all ", " intact after service start: all ", 1)
+		if unclean {
+			msg += " (previous service process ended uncleanly)"
 		}
-		msg := fmt.Sprintf("Strict Lockdown canary: %d of %d filters missing at service start – repairing", len(p.Missing), p.Expected)
 		j.LastEvent = msg
-		return StartRepair, msg
+		return StartVerifyOK, msg
+	}
+	switch j.Mode {
 	case ModeSafe:
 		how := "service was stopped"
 		if unclean {

@@ -45,3 +45,20 @@ func TestBlockedFollowsJournal(t *testing.T) {
 		t.Fatal("nil/empty list blocks")
 	}
 }
+
+func TestStrictFollowsJournal(t *testing.T) {
+	p := filepath.Join(t.TempDir(), JournalName)
+	clock := time.Now()
+	l := New(p)
+	l.now = func() time.Time { return clock }
+	os.WriteFile(p, []byte(`{"appMode":"strict","apps":[{"path":"C:\\Windows\\System32\\curl.exe","appId":"x"}]}`), 0o600)
+	if !l.Strict() || !l.Blocked(`C:\Windows\System32\curl.exe`) {
+		t.Fatal("strict block not seen")
+	}
+	os.WriteFile(p, []byte(`{"apps":[{"path":"C:\\Windows\\System32\\curl.exe","appId":"x"}]}`), 0o600)
+	os.Chtimes(p, clock.Add(time.Minute), clock.Add(time.Minute))
+	clock = clock.Add(2 * time.Second)
+	if l.Strict() {
+		t.Fatal("safe block reported as strict")
+	}
+}

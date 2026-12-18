@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.15 – WFP stage D: Strict Lockdown for chosen programs + notification policy (awaiting Windows verification)
+- **Strict Lockdown program blocks:** six filters per program (persistent connect + accept v4/v6, boot-time connect v4/v6), applied as the complete set in one transaction; block = journal first, unblock = filters first (every interruption ends in "blocked"); start-up and 30-s integrity check with repair and a critical *tamper* warning until acknowledged (`cluckify-svc ack` / dashboard). Safe and Strict never mix; no direct switching.
+- **Emergency recovery** unchanged (records the unlock first, clears Strict program blocks so they are not re-created). New test option `cluckify-recover --tamper-test` deletes one Strict filter behind the service's back.
+- **GUI:** separate *Block program – Safe Recovery / Strict Lockdown* buttons; watchdog distinguishes a Safe block that ended (lost protection) from a Strict block whose service is not running (still enforced, cannot be checked); integrity events and blocks not fully in place are critical warnings; proxy keeps refusing blocked programs.
+- **Notification policy:** categories info / blocked / security / critical with separate check boxes; critical on by default, independent, confirmation to turn off; old levels translated with critical on; grouping (1 min per key, summary "repeated N times"), pacing (≥ 4 s), critical first and never dropped; dashboard section *Uløste kritiske advarsler* + acknowledge button; tray tooltip shows the count.
+- **Tests:** canary (Strict keys, hash incl. app mode, class/mixing rules, StrictSet, start-up repair and tamper record, CheckStrict, recovery clears Strict blocks – mutation-checked), notify (grouping, pacing, critical first/never dropped, independent prefs), config migration, appblock Strict, svcproto ops, audit Strict + integrity.
+- **Not yet verified on Windows:** everything above – see docs/WFP_STAGE_D_TEST.md. Stage E is not started.
+
 ## ✅ Stage C complete on Windows – 2026-12-18 (alpha.14)
 Final run with alpha.14 installed from the release folder: emergency tool installed; curl.exe blocked (4/4) → `cluckify-recover --remove` with the service running removed 6 objects, verified 0 remain → **blocking curl again in the same service session worked (4/4)** (fix 2 confirmed) → `canary remove` reported "Safe Recovery session closed: 4 filter(s) removed (block lifted: curl.exe)" → `uninstall` found no CLUCKIFY objects and removed the service. All stage C checklist items (direct/established/UDP/proxy-detour blocking with and without ProtonVPN, crash and stop handling, watchdog warning, refusals, GUI buttons, emergency tool with the service running) passed on real Windows. The one unexplained alpha.8 service crash was not seen again (crash.log in place).
 Stage D (Strict Lockdown for a real program) is **not started** – it needs explicit approval.

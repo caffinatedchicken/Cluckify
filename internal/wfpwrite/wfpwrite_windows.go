@@ -289,7 +289,7 @@ func (ss *SafeSession) AddApp(appID string) error {
 	return ss.change(func() error {
 		for _, sp := range canary.AppKeys(appID) {
 			r := ruleFor(sp, appID)
-			r.Name = "CLUCKIFY program block (stage C)"
+			r.Name = "CLUCKIFY program block (Safe Recovery)"
 			r.Description = "Blocks the program chosen by the user (Safe Recovery)"
 			if err := ss.s.AddRule(r); err != nil {
 				return fmt.Errorf("add filter %s (%s): %w", sp.Key, sp.Layer, err)
@@ -337,9 +337,21 @@ func AppIDOf(path string) (string, error) {
 	return strings.ToLower(id), nil
 }
 
-// ApplyStrict replaces CLUCKIFY's objects with the persistent and boot-time
-// canary set in one transaction (used for first application and repair).
-func ApplyStrict(appID string) error {
+// ApplyStrictSet replaces ALL of CLUCKIFY's objects with the given Strict
+// Lockdown set (canary and/or program blocks, persistent + boot-time) in one
+// transaction: either the complete new set is in place, or nothing changed
+// and the previous set is still enforced. An empty set removes every
+// CLUCKIFY object (unlock). Used for applying, unblocking and repair.
+// Only CLUCKIFY-owned objects are deleted; other providers are never touched.
+func ApplyStrictSet(set []canary.Bound) error {
+	for _, b := range set {
+		if !b.Spec.Persistent && !b.Spec.BootTime {
+			return fmt.Errorf("filter %s is not persistent or boot-time – refusing", b.Spec.Key)
+		}
+		if b.AppID == "" {
+			return fmt.Errorf("filter %s has no app ID – refusing (it would be system-wide)", b.Spec.Key)
+		}
+	}
 	s, err := wf.New(&wf.Options{Name: "CLUCKIFY Strict Lockdown", Description: "Adds persistent CLUCKIFY objects", TransactionStartTimeout: txWait})
 	if err != nil {
 		return fmt.Errorf("open WFP session: %w", err)
@@ -353,15 +365,23 @@ func ApplyStrict(appID string) error {
 		if err := deleteOwned(s, raw, nil); err != nil {
 			return err
 		}
+		if len(set) == 0 {
+			return nil
+		}
 		if err := s.AddProvider(provider(true)); err != nil {
 			return fmt.Errorf("add provider: %w", err)
 		}
 		if err := s.AddSublayer(sublayer(true)); err != nil {
 			return fmt.Errorf("add sublayer: %w", err)
 		}
-		for _, sp := range canary.Expected(canary.ModeStrict) {
-			if err := s.AddRule(ruleFor(sp, appID)); err != nil {
-				return fmt.Errorf("add filter %s (persistent=%v boot-time=%v): %w", sp.Key, sp.Persistent, sp.BootTime, err)
+		for _, b := range set {
+			r := ruleFor(b.Spec, b.AppID)
+			if b.App {
+				r.Name = "CLUCKIFY program block (Strict Lockdown, stage D)"
+				r.Description = "Blocks the program chosen by the user; persists across service stops and reboots until unblocked"
+			}
+			if err := s.AddRule(r); err != nil {
+				return fmt.Errorf("add filter %s (persistent=%v boot-time=%v): %w", b.Spec.Key, b.Spec.Persistent, b.Spec.BootTime, err)
 			}
 		}
 		return nil
@@ -470,4 +490,32 @@ func (Live) Owned() (int, error) {
 func (Live) Remove() (int, error) {
 	done, err := RemoveOwned()
 	return len(done), err
+}
+
+// DeleteOneStrictAppFilter deletes one persistent CLUCKIFY Strict Lockdown
+// program-block filter and nothing else – the journal is not touched. Test
+// use only (cluckify-recover --tamper-test): it simulates unauthorized
+// software removing a rule, so the service's integrity check can be
+// verified on real Windows.
+func DeleteOneStrictAppFilter() (string, error) {
+	s, err := wf.New(&wf.Options{Name: "CLUCKIFY tamper test", Description: "Deletes one CLUCKIFY filter to test the integrity check", TransactionStartTimeout: txWait})
+	if err != nil {
+		return "", fmt.Errorf("open WFP session: %w", err)
+	}
+	defer s.Close()
+	rules, err := s.Rules()
+	if err != nil {
+		return "", fmt.Errorf("enumerate filters: %w", err)
+	}
+	for _, r := range rules {
+		if !wfpread.IsCluckify(r.Provider) || !r.Persistent || !strings.Contains(r.Name, "Strict Lockdown") {
+			continue
+		}
+		k := key(windows.GUID(r.ID))
+		if err := s.DeleteRule(r.ID); err != nil {
+			return k, fmt.Errorf("delete filter %s: %w", k, err)
+		}
+		return k, nil
+	}
+	return "", errors.New("no CLUCKIFY Strict Lockdown program-block filter found – block a program with --strict first")
 }
