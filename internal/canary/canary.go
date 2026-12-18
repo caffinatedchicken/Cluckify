@@ -177,15 +177,19 @@ func CompareSpecs(exp []FilterSpec, fs []Filter) Presence {
 
 // Journal is the service's on-disk record of what should be active.
 type Journal struct {
-	Mode      Mode      `json:"mode"`
-	AppPath   string    `json:"appPath,omitempty"`
-	AppID     string    `json:"appId,omitempty"`
-	Applied   time.Time `json:"applied,omitempty"`
-	Hash      string    `json:"hash,omitempty"` // of mode+appId+expected keys
-	Running   bool      `json:"running"`        // service marker: true while running
-	Lost      string    `json:"lost,omitempty"` // unacknowledged Safe-Recovery loss
-	LostAt    time.Time `json:"lostAt,omitempty"`
-	LastEvent string    `json:"lastEvent,omitempty"`
+	Mode    Mode      `json:"mode"`
+	AppPath string    `json:"appPath,omitempty"`
+	AppID   string    `json:"appId,omitempty"`
+	Applied time.Time `json:"applied,omitempty"`
+	Hash    string    `json:"hash,omitempty"` // of mode+appId+expected keys
+	Running bool      `json:"running"`        // service marker: true while running
+	Lost    string    `json:"lost,omitempty"` // unacknowledged Safe Recovery loss
+	// LostApps / LostUnclean describe a lost program block in structured
+	// form, so the GUI can show it in the user's language.
+	LostApps    []string  `json:"lostApps,omitempty"`
+	LostUnclean bool      `json:"lostUnclean,omitempty"`
+	LostAt      time.Time `json:"lostAt,omitempty"`
+	LastEvent   string    `json:"lastEvent,omitempty"`
 	// Apps blocked under Safe Recovery (stage C). Never persistent.
 	Apps []AppRule `json:"apps,omitempty"`
 }
@@ -343,6 +347,7 @@ func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 		}
 		appsLost = "program block(s) removed because " + how + " – these programs had unrestricted network access from then on and are NOT blocked again automatically: " + strings.Join(names, ", ")
 		j.Apps = nil
+		j.LostApps, j.LostUnclean = names, unclean
 		j.Lost, j.LostAt, j.LastEvent = appsLost, now, appsLost
 	}
 	act, msg := onStartCanary(j, live, now, unclean)

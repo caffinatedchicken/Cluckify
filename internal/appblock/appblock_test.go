@@ -20,6 +20,9 @@ func TestBlockedFollowsJournal(t *testing.T) {
 	if !l.Blocked(`c:\windows\system32\CURL.EXE`) || l.Blocked(`C:\x\other.exe`) || l.Count() != 1 {
 		t.Fatal("block not seen")
 	}
+	if ps := l.Paths(); len(ps) != 1 || ps[0] != `C:\Windows\System32\curl.exe` {
+		t.Fatalf("paths %v", ps)
+	}
 	// Unblocked (journal rewritten): allowed again after the next check.
 	os.WriteFile(p, []byte(`{"mode":""}`), 0o600)
 	os.Chtimes(p, clock.Add(time.Minute), clock.Add(time.Minute))

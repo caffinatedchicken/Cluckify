@@ -17,6 +17,7 @@ package appblock
 import (
 	"encoding/json"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -98,4 +99,20 @@ func (l *List) Count() int {
 	defer l.mu.Unlock()
 	l.refreshLocked()
 	return len(l.set)
+}
+
+// Paths returns the blocked program paths (sorted).
+func (l *List) Paths() []string {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refreshLocked()
+	out := make([]string, 0, len(l.set))
+	for _, p := range l.set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }

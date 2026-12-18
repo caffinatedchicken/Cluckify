@@ -113,7 +113,8 @@ func TestOnStartReportsLostApps(t *testing.T) {
 	now := time.Now()
 	j := &Journal{Running: true, Apps: []AppRule{{Path: `C:\Windows\System32\curl.exe`, AppID: curlID}}}
 	a, msg := OnStart(j, nil, now)
-	if a != StartReportLost || len(j.Apps) != 0 || !strings.Contains(msg, "curl.exe") || !strings.Contains(msg, "NOT blocked again") || !strings.Contains(msg, "uncleanly") {
+	if a != StartReportLost || len(j.Apps) != 0 || !strings.Contains(msg, "curl.exe") || !strings.Contains(msg, "NOT blocked again") || !strings.Contains(msg, "uncleanly") ||
+		len(j.LostApps) != 1 || !j.LostUnclean {
 		t.Fatal(a, msg)
 	}
 	// With the Safe canary as well: both are reported.

@@ -398,6 +398,7 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 	}
 	st.Mode, st.AppID, st.Applied = string(c.j.Mode), c.j.AppID, c.j.Applied
 	st.Lost, st.LostAt, st.LastEvent = c.j.Lost, c.j.LostAt, c.j.LastEvent
+	st.LostApps, st.LostUnclean = c.j.LostApps, c.j.LostUnclean
 	if raw == nil {
 		return st
 	}

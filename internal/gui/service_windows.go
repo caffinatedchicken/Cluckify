@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/caffinatedchicken/Cluckify/internal/appblock"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
@@ -287,7 +288,7 @@ func canaryText(c *svcproto.CanaryStatus) string {
 		parts = append(parts, T("svc.c.scope.bad")+" "+strings.Join(c.Scope, "; "))
 	}
 	if c.Lost != "" {
-		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.c.lost"), c.LostAt.Local().Format("15:04:05"), c.Lost))
+		parts = append(parts, "⚠ "+lostText(c))
 	}
 	if c.Error != "" {
 		parts = append(parts, T("err")+": "+c.Error)
@@ -305,13 +306,14 @@ func canaryText(c *svcproto.CanaryStatus) string {
 // line stays on the dashboard. Called from tick; the query runs in the
 // background so the window never waits for it.
 type svcWatch struct {
-	next  time.Time
-	busy  bool
-	done  chan svcResult
-	apps  []string // programs blocked at the last good answer
-	lost  string   // unacknowledged loss reported by the service
-	gone  bool     // service stopped while programs were blocked
-	shown string   // last announced event
+	next    time.Time
+	busy    bool
+	done    chan svcResult
+	apps    []string // programs blocked (from the service journal)
+	journal *appblock.List
+	lost    string // unacknowledged loss reported by the service
+	gone    bool   // service stopped while programs were blocked
+	shown   string // last announced event
 }
 
 func (a *App) watchService() {
@@ -329,6 +331,9 @@ func (a *App) watchService() {
 		return
 	}
 	w.busy, w.next = true, time.Now().Add(15*time.Second)
+	if w.journal == nil {
+		w.journal = appblock.New(filepath.Join(os.Getenv("ProgramData"), "CLUCKIFY", appblock.JournalName))
+	}
 	go func() {
 		st, _ := svcclient.ServiceState()
 		r := svcResult{state: st}
@@ -346,16 +351,21 @@ func (a *App) watchResult(r svcResult) {
 	case r.state == svcclient.NotInstalled:
 		w.apps, w.lost, w.gone = nil, "", false
 	case r.state != svcclient.Running:
-		if len(w.apps) > 0 {
-			w.gone = true
+		// The journal still lists the programs the service had blocked
+		// (it is only cleared at the next service start), so this works
+		// even if the service died before we ever asked it.
+		w.apps = w.apps[:0]
+		for _, p := range w.journal.Paths() {
+			w.apps = append(w.apps, filepath.Base(p))
 		}
+		w.gone = len(w.apps) > 0
 	case r.err == nil && r.resp != nil && r.resp.Status != nil && r.resp.Status.Canary != nil:
 		c := r.resp.Status.Canary
 		w.apps = w.apps[:0]
 		for _, ap := range c.Apps {
 			w.apps = append(w.apps, filepath.Base(ap.Path))
 		}
-		w.lost, w.gone = c.Lost, false
+		w.lost, w.gone = lostText(c), false
 	}
 	ev := ""
 	switch {
@@ -384,4 +394,24 @@ func (a *App) watchLines() []string {
 		return []string{w.lost}
 	}
 	return nil
+}
+
+// lostText is the Safe Recovery loss in the user's language when the
+// service reported it in structured form (programs + how), else its text.
+func lostText(c *svcproto.CanaryStatus) string {
+	if c == nil || c.Lost == "" {
+		return ""
+	}
+	if len(c.LostApps) == 0 {
+		return c.Lost
+	}
+	var names []string
+	for _, p := range c.LostApps {
+		names = append(names, filepath.Base(p))
+	}
+	key := "svc.lost.stop"
+	if c.LostUnclean {
+		key = "svc.lost.crash"
+	}
+	return fmt.Sprintf(i18n.T(key), strings.Join(names, ", "), c.LostAt.Local().Format("15:04"))
 }

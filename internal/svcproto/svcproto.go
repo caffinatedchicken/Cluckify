@@ -182,6 +182,8 @@ type CanaryStatus struct {
 	ScopeChecked bool        `json:"scopeChecked"`
 	Apps         []AppStatus `json:"apps,omitempty"` // stage C program blocks
 	Lost         string      `json:"lost,omitempty"` // unacknowledged Safe Recovery loss
+	LostApps     []string    `json:"lostApps,omitempty"`
+	LostUnclean  bool        `json:"lostUnclean,omitempty"`
 	LostAt       time.Time   `json:"lostAt,omitempty"`
 	LastEvent    string      `json:"lastEvent,omitempty"`
 	Error        string      `json:"error,omitempty"`

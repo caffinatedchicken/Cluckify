@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.11 – stage C results + watchdog fix
+**Windows test (alpha.10, 2026-12-18), ProtonVPN connected unless noted:** blocked curl.exe → direct connection refused; via the proxy refused by the proxy (SOCKS5 reply 2, alpha.9 fix confirmed); an **established** 200 kB/s download was reset the moment the block was applied (`Recv failure: Connection was reset`); **UDP** (nslookup.exe → 9.9.9.9) timed out while blocked and answered after unblocking; 6 block/unblock rounds and the exact earlier crash sequence (stop/start → canary remove → app block) did not reproduce the alpha.8 crash (crash.log stayed empty); `taskkill` of the service → direct connection works again at once while the proxy keeps refusing curl until the service restarts; restart → loss reported (*uncleanly*), dashboard line shown.
+**Found:** no pop-up after the kill – the watchdog only knew the blocked programs from its last 15-s status poll, so a service that died within 15 s of a block was never noticed. The dashboard loss text was English in the Danish UI.
+**Fix:** the watchdog reads the blocked programs from the service journal (same source as the proxy), so it knows them even if the service never answered; the service reports a loss in structured form (programs + crash/stop) and the GUI shows it in the user's language. Pop-ups also need Windows notifications allowed for CLUCKIFY (Settings → System → Notifications, not in Do not disturb).
+
 ## 0.3.0-alpha.10 – service crash diagnostics
 - **Found in the stage C test (2026-12-18 09:56):** `app block curl.exe` made the service process exit (1067) right after logging the request; no error was written because a Windows service has no console. The same sequence had worked twice before in the previous service process, so the cause is not deterministic; it is not guessed at.
 - **Diagnostics:** Go's crash output (fatal errors such as access violations and unrecovered panics, all goroutine stacks) now goes to `%ProgramData%\CLUCKIFY\crash.log`. A panic while handling one request is recovered, logged with its stack in service.log and answered with an error, instead of taking the service down (WFP transactions and locks are released by their deferred calls).
