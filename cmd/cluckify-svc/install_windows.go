@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
+	"golang.org/x/sys/windows/registry"
 	"io"
 	"os"
 	"path/filepath"
@@ -144,6 +145,10 @@ func install() error {
 		return fmt.Errorf("prepare %s: %w", ddir, err)
 	}
 
+	// A delete-at-next-boot left by an earlier uninstall would remove the
+	// binaries we are about to install (seen on Windows 2026-12-18).
+	clearPendingDeletes([]string{filepath.Join(dir, svcproto.ServiceExe), filepath.Join(dir, svcproto.RecoverExe)})
+
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("service manager: %w", err)
@@ -190,6 +195,10 @@ func install() error {
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,
 		SidType:      windows.SERVICE_SID_TYPE_UNRESTRICTED,
+		// The service reads and repairs WFP at start: start after the Base
+		// Filtering Engine. (Strict Lockdown filters do not need the
+		// service – BFE enforces them on its own.)
+		Dependencies: []string{"BFE"},
 	}
 	s, err := m.OpenService(svcproto.ServiceName)
 	if err == nil {
@@ -260,10 +269,18 @@ func uninstall() error {
 			continue
 		}
 		if strings.EqualFold(filepath.Clean(p), filepath.Clean(self)) {
-			// A running program cannot delete itself; remove it at next boot.
-			pp, _ := windows.UTF16PtrFromString(p)
+			// A running program cannot delete itself, but it can be renamed.
+			// Move it aside first and schedule only the renamed copy for
+			// deletion at next boot, so a later install to this path is never
+			// deleted by that boot.
+			aside := fmt.Sprintf("%s.del-%d", p, os.Getpid())
+			if err := os.Rename(p, aside); err != nil {
+				fmt.Println("warning: could not move the running", name, "aside:", err, "– it stays in place (delete it after a restart)")
+				continue
+			}
+			pp, _ := windows.UTF16PtrFromString(aside)
 			windows.MoveFileEx(pp, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
-			fmt.Println("Will be deleted at next restart:", p)
+			fmt.Println("Will be deleted at next restart:", aside)
 			continue
 		}
 		if err := os.Remove(p); err != nil {
@@ -302,4 +319,38 @@ func waitState(s *mgr.Service, want svc.State, d time.Duration) error {
 func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
+}
+
+// clearPendingDeletes cancels delete-at-next-boot operations that target
+// CLUCKIFY's own binaries (left by older uninstalls run from the install
+// folder). Only those entries are removed from PendingFileRenameOperations;
+// every other entry is kept exactly as it was.
+func clearPendingDeletes(ours []string) {
+	const path = `SYSTEM\CurrentControlSet\Control\Session Manager`
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	ops, _, err := k.GetStringsValue("PendingFileRenameOperations")
+	if err != nil {
+		return // none pending
+	}
+	kept, dropped := dropPendingDeletes(ops, ours)
+	if len(dropped) == 0 {
+		return
+	}
+	if len(kept) == 0 {
+		err = k.DeleteValue("PendingFileRenameOperations")
+	} else {
+		err = k.SetStringsValue("PendingFileRenameOperations", kept)
+	}
+	if err != nil {
+		fmt.Println("WARNING: a pending delete-at-restart of CLUCKIFY's files could not be cancelled:", err)
+		fmt.Println("         after the next restart, check that cluckify-svc.exe still exists and install again if not.")
+		return
+	}
+	for _, d := range dropped {
+		fmt.Println("Cancelled a pending delete-at-restart left by an earlier uninstall:", d)
+	}
 }

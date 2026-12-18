@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.16 – stage D Windows results so far + install fix
+**Windows test (alpha.15, 2026-12-18):**
+- Notifications: four categories shown, old "all" migrated to all four; with only *critical* on, a proxy refusal and *Copy* gave no pop-up; turning critical off asks for confirmation. Grouping seen live: first refusal one pop-up, repeats within a minute silent, then one "(repeated 3 times)".
+- Strict block of curl.exe: 6 of 6 filters (4 persistent, 2 boot-time), provider/sublayer persistent with no service name; direct curl and curl via the proxy refused (VPN on and off; with the VPN off the loopback connection to the proxy is reset by WFP, with it on the proxy refuses); dx.bi and other programs unaffected.
+- `taskkill` of the service → curl still blocked; restart → "intact … ended uncleanly". Clean stop → still blocked. Service set to *disabled* → filters stay enabled, curl blocked; restart → "intact".
+- **Windows restart:** curl blocked right after login **while the service was not running at all** – Strict Lockdown is enforced by Windows alone. The dashboard said so correctly ("not running – Windows still enforces … cannot check it").
+**Found:** after the restart the service did not start: *file not found*. An uninstall run from the install folder (14:02) had scheduled `cluckify-svc.exe` for deletion at next boot; later installs to the same path did not cancel it, so the restart deleted the new alpha.15 binary (also explains a failed start at 12:53). **Fix:** uninstall renames the running binary aside (`…exe.del-<pid>`) and schedules only that copy; install cancels pending delete-at-boot operations that target CLUCKIFY's own binaries (only those entries; regression test). The service now depends on BFE (starts after the Base Filtering Engine).
+
 ## 0.3.0-alpha.15 – WFP stage D: Strict Lockdown for chosen programs + notification policy (awaiting Windows verification)
 - **Strict Lockdown program blocks:** six filters per program (persistent connect + accept v4/v6, boot-time connect v4/v6), applied as the complete set in one transaction; block = journal first, unblock = filters first (every interruption ends in "blocked"); start-up and 30-s integrity check with repair and a critical *tamper* warning until acknowledged (`cluckify-svc ack` / dashboard). Safe and Strict never mix; no direct switching.
 - **Emergency recovery** unchanged (records the unlock first, clears Strict program blocks so they are not re-created). New test option `cluckify-recover --tamper-test` deletes one Strict filter behind the service's back.

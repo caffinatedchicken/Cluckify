@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.15 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.16 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.16
+- Fixed: an uninstall run from the install folder made Windows delete the service at the next restart – also a newer version installed afterwards. Installing now cancels such leftovers (only for CLUCKIFY's own files), and uninstall no longer leaves one. **Reinstall the service** from the extracted release folder.
+- The service starts after the Windows Base Filtering Engine.
 
 ### What's new in 0.3.0-alpha.15 – WFP stage D (test release)
 - **Strict Lockdown for a program you choose** (service, admin): persistent + boot-time filters – the block stays through service crashes, service stops and Windows restarts until you unblock it. Safe Recovery stays available as a separate policy; the two never mix.

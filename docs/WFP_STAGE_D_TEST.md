@@ -16,7 +16,7 @@ Order of operations (fails towards *blocked*): blocking writes the journal first
 **Test program:** `C:\Windows\System32\curl.exe` (TCP) and `nslookup.exe` (UDP). Nothing else depends on them. Note anything that only worked on a second try (*unstable*).
 
 ## 0. Install
-- [ ] Unpack alpha.15 and install **from that folder** (admin cmd): `cluckify-svc install` → first line *CLUCKIFY service 0.3.0-alpha.15 – stage D*, *Installed the emergency tool cluckify-recover.exe*, no warning.
+- [ ] Unpack the release and install **from that folder** (admin cmd): `cluckify-svc install` → first line *CLUCKIFY service 0.3.0-alpha.16 – stage D* (alpha.15 had an install bug: see DEVELOPMENT_STATUS), *Installed the emergency tool cluckify-recover.exe*, no warning.
 - [ ] Start the new CLUCKIFY (GUI) and check the version.
 - [ ] Baseline: `curl -sI https://example.com` → 200; `nslookup example.com 9.9.9.9` → answer; `cluckify-svc app list` → none.
 - [ ] Note `cluckify-recover --list --all`: the filter counts of ProtonVPN and Windows Firewall (to compare at the end).
@@ -40,7 +40,7 @@ Order of operations (fails towards *blocked*): blocking writes the journal first
 - [ ] **Crash:** `taskkill /f /im cluckify-svc.exe` → `curl -sSI https://example.com` **still fails**. Within ~15 s: critical pop-up and dashboard line *CLUCKIFY-tjenesten kører ikke – Windows håndhæver stadig Strict Lockdown-blokeringen af curl.exe …* (not "the block has ended").
 - [ ] `sc start CluckifyService` → `cluckify-svc app list` → 6 of 6; *Last event … intact after service start … (previous service process ended uncleanly)*; dashboard line gone.
 - [ ] **Clean stop:** `sc stop CluckifyService` → curl still fails. `sc start CluckifyService` → 6 of 6.
-- [ ] **Windows restart** with the block active → log in → `curl -sSI https://example.com` fails **immediately** (try it as the first thing, even before CLUCKIFY's window opens) → `cluckify-svc app list` → 6 of 6, intact.
+- [ ] **Windows restart** with the block active → log in → `curl -sSI https://example.com` fails **immediately** (try it as the first thing, even before CLUCKIFY's window opens) → `sc query CluckifyService` → RUNNING → `cluckify-svc app list` → 6 of 6, intact.
 - [ ] Service-disable side effect (stage B finding): `sc config CluckifyService start= disabled` → `cluckify-recover --list` → filters **not** disabled; curl still fails. `sc config CluckifyService start= auto` afterwards.
 
 ## 4. Integrity (unauthorized rule change)
