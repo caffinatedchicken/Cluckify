@@ -60,7 +60,8 @@ function Result($name, $status, $detail) {
 
 # curl: returnerer @{Code=exit; Text=output}
 function CurlRun([string[]]$a) {
-    $o = & $Curl @a 2>&1 | Out-String
+    # ToString() gives curl's own message, not PowerShell's NativeCommandError block.
+    $o = (& $Curl @a 2>&1 | ForEach-Object { $_.ToString() }) -join ' '
     return @{ Code = $LASTEXITCODE; Text = $o.Trim() }
 }
 function CurlHead([string[]]$extra) {
@@ -179,6 +180,14 @@ if ($AfterRestart) {
 
 # ---------------------------------------------------------------- 0. udgangspunkt
 Head '0. Udgangspunkt (intet låst af testen endnu)'
+# Målt 2026-12-18: med Proxifier kørende kom en låst curl.exe direkte på nettet –
+# Proxifiers driver tager forbindelsen, før CLUCKIFYs filtre spørges.
+$redir = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(Proxifier|AdguardSvc|Adguard|IDMan|WinDivert)$' } | Select-Object -ExpandProperty ProcessName -Unique
+if ($redir) {
+    Log ('ADVARSEL: ' + ($redir -join ', ') + ' kører. Software med egen netværksdriver kan lade låste programmer gå uden om låsen.')
+    if (-not (Ask 'Fortsæt alligevel? (Anbefalet: luk dem først – svar nej, luk dem, og start scriptet igen.)')) { exit 1 }
+    Log ('Testen kører med: ' + ($redir -join ', '))
+}
 FindMantra
 if ($script:mantra) {
     Log ('MANTRA er låst til ' + $script:mantra.EP + ' – den bevares og låses igen til sidst.')

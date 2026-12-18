@@ -355,6 +355,7 @@ type svcWatch struct {
 	lost       string   // unacknowledged loss reported by the service
 	tamper     string   // unacknowledged integrity event reported by the service
 	broken     []string // blocks not fully in place
+	redirect   string   // redirecting software active while programs are locked
 	shown      map[string]bool
 }
 
@@ -418,6 +419,14 @@ func (a *App) watchResult(r svcResult) {
 		}
 		w.strict = c.AppMode == "strict"
 		w.lost, w.gone, w.unverified = lostText(c), false, false
+		w.redirect = ""
+		locks := false
+		for _, ap := range c.Apps {
+			locks = locks || ap.Kind == "proxy"
+		}
+		if active, _ := r.resp.Status.WFP.Redirectors(); locks && len(active) > 0 {
+			w.redirect = fmt.Sprintf(T("bind.redirect"), strings.Join(active, ", "))
+		}
 		w.tamper = ""
 		if c.Tamper != "" {
 			w.tamper = fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), c.Tamper)
@@ -439,6 +448,9 @@ func (a *App) watchResult(r svcResult) {
 	}
 	for _, b := range w.broken {
 		evs = append(evs, watchEvent{"broken:" + b, T("svc.w.broken.title"), b})
+	}
+	if w.redirect != "" {
+		evs = append(evs, watchEvent{"redirect:" + w.redirect, T("bind.redirect.title"), w.redirect})
 	}
 	now := map[string]bool{}
 	for _, e := range evs {
@@ -467,7 +479,11 @@ func (a *App) watchLines() []string {
 	if w.tamper != "" {
 		out = append(out, w.tamper)
 	}
-	return append(out, w.broken...)
+	out = append(out, w.broken...)
+	if w.redirect != "" {
+		out = append(out, w.redirect)
+	}
+	return out
 }
 
 // watchAckable reports whether the service keeps warnings that the user

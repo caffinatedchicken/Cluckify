@@ -67,6 +67,9 @@ For the Windows restart test it stops on purpose with the Strict lock in place; 
 - [ ] Service page: **Lås program til en proxyport (admin) …** with the file picker → same menu.
 - [ ] Refused: `app bind 0.0.0.0:3686 …`, `app bind 192.168.1.2:3686 …`, `app bind 127.0.0.1:3686 C:\Windows\System32\svchost.exe`, binding cluckify.exe, a Safe lock while a Strict rule exists, non-admin.
 
+## 8b. Known limitation: software that redirects connections
+Measured 2026-12-18: **with Proxifier running, a program locked to a CLUCKIFY port still reached the internet directly**; with Proxifier closed the lock held. Proxifier's driver takes the connection before CLUCKIFY's soft WFP blocks are consulted. The same can apply to AdGuard (with its network driver active), WinDivert-based tools, download managers and traffic shapers. CLUCKIFY never overrides or changes other software, so it **detects and reports** it (self-test, dashboard, script pre-check). Make sure such software does not handle locked programs, or close it – then verify with the script.
+
 ## 8a. Troubleshooting: what did WFP block?
 Windows can log every connection WFP blocks (event 5157: program, destination, port, filter). Enable it only while testing (admin cmd; the GUID works on every Windows language):
 ```

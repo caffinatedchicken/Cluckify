@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.21 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.22 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.22
+- **Found in testing:** with Proxifier running, a program locked to a CLUCKIFY port could still reach the internet directly – Proxifier's driver takes the connection first. CLUCKIFY now warns about this (self-test, dashboard, test script) whenever programs are locked while Proxifier, AdGuard, WinDivert or similar software is active. It never changes that software itself.
+- The stage E test script checks for such software before it starts and logs curl's errors cleanly.
 
 ### What's new in 0.3.0-alpha.21
 - Guided stage E test script `stage-e-test.ps1`: runs the repetitive curl/nslookup tests, asks before every administrative step, cleans up and writes a result file to the desktop.

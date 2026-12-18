@@ -98,6 +98,10 @@ type ServiceInfo struct {
 	// are locked to a CLUCKIFY port (stage E), keyed by lower-case path.
 	// nil = not observed.
 	Observed map[string]Observation
+	// Redirectors: software with its own network driver that can take a
+	// locked program's connections before CLUCKIFY's WFP blocks apply.
+	// Active = has WFP filters now; idle = installed, no filters now.
+	Redirectors, IdleRedirectors []string
 }
 
 const auditBanner = "cluckify-audit-ok\n"
@@ -859,6 +863,7 @@ func serviceChecks(si *ServiceInfo) []Result {
 		default:
 			r = append(r, canaryChecks(c, si.CluckifyObjects)...)
 			r = append(r, lockChecks(c, si.Observed)...)
+			r = append(r, redirectorChecks(c, si.Redirectors, si.IdleRedirectors)...)
 		}
 		if si.ProtonVPN {
 			add("WFP objects", Info, "ProtonVPN WFP filters detected – CLUCKIFY will never change them")
@@ -1014,4 +1019,30 @@ func baseName(p string) string {
 		return p[i+1:]
 	}
 	return p
+}
+
+// redirectorChecks warns when software that redirects connections with its
+// own driver runs while programs are locked to a CLUCKIFY port. Measured on
+// Windows: Proxifier let a locked curl.exe reach the internet directly.
+// CLUCKIFY never overrides other software (soft filters, no hard actions),
+// so the lock cannot be guaranteed while such software handles the program.
+func redirectorChecks(c *svcproto.CanaryStatus, active, idle []string) []Result {
+	locks := 0
+	for _, ap := range c.Apps {
+		if ap.Kind == "proxy" {
+			locks++
+		}
+	}
+	if locks == 0 {
+		return nil
+	}
+	var r []Result
+	add := func(check string, l Level, f string, a ...any) { r = append(r, result("—", check, l, f, a...)) }
+	if len(active) > 0 {
+		add("WFP proxy lock and redirecting software", NotProtected, "%s is active: software with its own network driver can take a locked program's connections before CLUCKIFY's filters apply (measured with Proxifier) – make sure it does not handle locked programs, or close it, and verify with the stage E test script", strings.Join(active, ", "))
+	}
+	if len(idle) > 0 {
+		add("WFP proxy lock and redirecting software", Info, "%s installed but without filters right now – if it is started, check that it does not handle locked programs", strings.Join(idle, ", "))
+	}
+	return r
 }

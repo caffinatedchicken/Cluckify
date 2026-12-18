@@ -184,6 +184,7 @@ func queryServiceInfo() *audit.ServiceInfo {
 	if w := resp.Status.WFP; w != nil {
 		si.CluckifyObjects = w.CluckifyObjects
 		si.ProtonVPN = w.Has(svcproto.KindProtonVPN)
+		si.Redirectors, si.IdleRedirectors = w.Redirectors()
 	} else {
 		si.Err = strings.Join(resp.Status.Errors, "; ")
 	}

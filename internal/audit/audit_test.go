@@ -528,3 +528,14 @@ func TestRecoveryLineIsStructured(t *testing.T) {
 		t.Fatal("loss not audited")
 	}
 }
+
+func TestRedirectorWarningOnlyWithLocks(t *testing.T) {
+	lock := &svcproto.CanaryStatus{Apps: []svcproto.AppStatus{{Path: `C:\x\a.exe`, Kind: "proxy", Endpoint: "127.0.0.1:3686"}}}
+	if r := redirectorChecks(&svcproto.CanaryStatus{}, []string{"Proxifier Provider"}, nil); r != nil {
+		t.Fatal("warning without locks")
+	}
+	r := redirectorChecks(lock, []string{"Proxifier Provider"}, []string{"Adguard Provider"})
+	if len(r) != 2 || r[0].Level != NotProtected || r[1].Level != Info {
+		t.Fatalf("%+v", r)
+	}
+}

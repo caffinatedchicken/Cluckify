@@ -430,3 +430,35 @@ type AppStatus struct {
 	Endpoint        string `json:"endpoint,omitempty"`
 	IdentityChanged bool   `json:"identityChanged,omitempty"`
 }
+
+// knownRedirectors are programs with their own network drivers that take
+// over other programs' connections (proxy forcing, download managers,
+// packet diverters). Measured on Windows (2026-12-18): with Proxifier
+// running, a program locked to a CLUCKIFY port still reached the internet
+// directly – Proxifier's driver took the connection before CLUCKIFY's soft
+// WFP blocks were consulted. CLUCKIFY never changes other software, so it
+// detects and reports this instead.
+var knownRedirectors = []string{"proxifier", "windivert", "adguard", "internet download manager", "netfilter", "netlimiter", "glasswire"}
+
+// Redirectors returns the WFP providers of software that can redirect
+// other programs' connections, and whether each has filters right now.
+func (w *WFPSummary) Redirectors() (active, idle []string) {
+	if w == nil {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	for _, p := range w.Providers {
+		n := strings.ToLower(p.Name)
+		for _, r := range knownRedirectors {
+			if strings.Contains(n, r) && !seen[p.Name] {
+				seen[p.Name] = true
+				if p.Filters > 0 {
+					active = append(active, p.Name)
+				} else {
+					idle = append(idle, p.Name)
+				}
+			}
+		}
+	}
+	return active, idle
+}

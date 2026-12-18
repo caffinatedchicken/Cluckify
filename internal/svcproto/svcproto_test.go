@@ -117,3 +117,11 @@ func TestStageDOps(t *testing.T) {
 		t.Fatal("ack with a path accepted")
 	}
 }
+
+func TestRedirectors(t *testing.T) {
+	w := &WFPSummary{Providers: []ProviderInfo{{Name: "Proxifier Provider", Filters: 8}, {Name: "Adguard Provider"}, {Name: "ProtonVPN Dynamic Provider", Filters: 34}, {Name: "WinDivert"}}}
+	a, i := w.Redirectors()
+	if len(a) != 1 || a[0] != "Proxifier Provider" || len(i) != 2 {
+		t.Fatalf("active %v idle %v", a, i)
+	}
+}

@@ -183,6 +183,9 @@ var da = map[string]string{
 	"unacknowledged: the block/lock of %s ended at %s because %s – not re-applied automatically": "ikke kvitteret: blokeringen/låsen af %s ophørte kl. %s, fordi %s – genanvendes ikke automatisk",
 	"the service was stopped":                     "tjenesten blev stoppet",
 	"the service ended uncleanly (crash or kill)": "tjenesten stoppede uventet (nedbrud eller dræbt)",
-	"WFP integrity":                               "WFP-integritet",
-	"%s (at %s) – unacknowledged":                 "%s (kl. %s) – ikke kvitteret",
+	"WFP proxy lock and redirecting software":     "WFP-proxylås og omdirigerende software",
+	"%s is active: software with its own network driver can take a locked program's connections before CLUCKIFY's filters apply (measured with Proxifier) – make sure it does not handle locked programs, or close it, and verify with the stage E test script": "%s er aktiv: software med egen netværksdriver kan tage et låst programs forbindelser, før CLUCKIFYs filtre gælder (målt med Proxifier) – sørg for, at den ikke håndterer låste programmer, eller luk den, og bekræft med testscriptet til stadie E",
+	"%s installed but without filters right now – if it is started, check that it does not handle locked programs":                                                                                                                                              "%s er installeret, men har ingen filtre lige nu – hvis den startes, så tjek, at den ikke håndterer låste programmer",
+	"WFP integrity":               "WFP-integritet",
+	"%s (at %s) – unacknowledged": "%s (kl. %s) – ikke kvitteret",
 }
