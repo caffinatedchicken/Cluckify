@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.20 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.21 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.21
+- Guided stage E test script `stage-e-test.ps1`: runs the repetitive curl/nslookup tests, asks before every administrative step, cleans up and writes a result file to the desktop.
+- *Acknowledge warnings* also clears the list of ended Safe rules. Reinstall the service.
 
 ### What's new in 0.3.0-alpha.20
 - The self-test judges a locked program from what it did during the last 30 minutes (sampled every 5 s while CLUCKIFY runs), not only from a short snapshot – programs that fetch quickly and then work from a cache are no longer missed.

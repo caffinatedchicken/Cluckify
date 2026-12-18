@@ -12,6 +12,12 @@ This is **enforcement, not routing**: the program must itself be set to use its 
 
 Safe Recovery and Strict Lockdown work as in stage D (one policy at a time, no mixing with blocks of the other policy). Safe rules that ended with the service can be **re-applied on request** (button / `cluckify-svc app reapply`), never automatically, and only if the program file is unchanged.
 
+**Guided script (recommended):** `tools/stage-e-test.ps1` runs the repetitive curl/nslookup tests of §1–§7 and §9, asks before every administrative change (type JA), keeps an existing MANTRA lock (temporarily unlocked only with approval, re-locked afterwards), always cleans up, and writes `Desktop\cluckify-stage-e-results.txt` (PASS / FAIL / N/A / BEGRÆNSNING per test). Run it from an admin prompt:
+```
+powershell -ExecutionPolicy Bypass -File stage-e-test.ps1
+```
+For the Windows restart test it stops on purpose with the Strict lock in place; after the restart run it again with `-AfterRestart`.
+
 **Test program:** `curl.exe` – it can be told exactly which proxy to use. Two CLUCKIFY ports are assumed: **3686** (Default) and **3687** (Default copy). Note anything that only worked on a second try (*unstable*).
 
 ## 0. Install and baseline

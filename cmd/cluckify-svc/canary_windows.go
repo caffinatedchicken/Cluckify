@@ -269,10 +269,13 @@ func (c *canaryMgr) ack() error {
 	if c.err != nil {
 		return fmt.Errorf("journal unusable: %w", c.err)
 	}
-	if c.j.Lost == "" && c.j.Tamper == "" {
+	if c.j.Lost == "" && c.j.Tamper == "" && len(c.j.LostRules) == 0 {
 		return nil
 	}
+	// Acknowledging a loss accepts it: the ended Safe rules are dropped too,
+	// so a later "re-apply" cannot bring back rules the user has let go.
 	c.j.Lost, c.j.LostApps, c.j.LostUnclean, c.j.LostAt = "", nil, false, time.Time{}
+	c.j.LostRules = nil
 	c.j.Tamper, c.j.TamperAt = "", time.Time{}
 	c.j.LastEvent = "warnings acknowledged at " + time.Now().UTC().Format(time.RFC3339)
 	c.log.printf("ack: loss/integrity warnings acknowledged")

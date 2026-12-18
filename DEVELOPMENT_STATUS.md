@@ -2,6 +2,10 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.21 – guided stage E validation script
+- `tools/stage-e-test.ps1` (also attached to the release): baseline (IPv6/LAN reachability, HTTP/3 support, third-party WFP counts), Safe lock of curl (allowed SOCKS5/HTTP, direct, other port, IPv6, LAN, QUIC or N/A, DNS through Windows' client as a documented limitation, established connection reset), nslookup locked (UDP and TCP DNS), file fingerprint change, Safe crash, Strict lock (allowed/direct/other port, crash, tamper repair, ack), emergency recovery (not re-created after 40 s), Windows restart (`-AfterRestart`), third-party WFP counts compared. Every administrative step needs a typed JA; cleanup always runs (except when stopping on purpose for the restart); MANTRA's lock is kept or re-locked.
+- Acknowledging warnings now also clears the list of ended Safe rules, so a later re-apply cannot bring back rules the user has let go (e.g. the test's curl).
+
 ## 0.3.0-alpha.20 – observation over time
 **Windows result (alpha.20, 2026-12-18 18:10):** MANTRA locked (Safe) to 127.0.0.1:3687, streaming from the seedbox – self-test **0 failed**; *WFP proxy lock: verified* (rules) and **WFP proxy enforcement: verified – observed 2 connection(s), all to 127.0.0.1:3687 and none elsewhere**. Systemmonitor showed the same two connections ("Via CLUCKPROXY"). First real application with enforcement verified by observation. Stage E still needs the curl checklist (bypass attempts, Strict, crash/restart, tamper, identity, recovery) before approval.
 **Windows test (alpha.19, 2026-12-18):** self-test 0 failed; MANTRA's lock rules *verified*; but *no connections observed* even while MANTRA streamed – MANTRA fetches a track from the seedbox in seconds and then plays from its cache, so a ~3-s snapshot taken ~10 s into the self-test missed it. AdGuard paused: the earlier *forwarding unstable* on 3686 became *verified* (one run – to be repeated with AdGuard on/off before drawing a conclusion).
