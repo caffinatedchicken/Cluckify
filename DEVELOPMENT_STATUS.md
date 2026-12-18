@@ -2,6 +2,18 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## ✅ Stage D complete on Windows – 2026-12-18 (alpha.16) + alpha.17 fix
+All items of docs/WFP_STAGE_D_TEST.md passed on real Windows (ProtonVPN, Windows Firewall and ESET present):
+- **Persistence:** the Strict Lockdown block of curl.exe held through a service crash, a clean stop, the service set to disabled, and two Windows restarts (once with the service binary missing – Windows alone enforced it); after the alpha.16 install fix the service starts by itself after a restart and reports "intact".
+- **Integrity:** `cluckify-recover --tamper-test` deleted one filter; the periodic check found it and repaired it within 30 s ("1 of 6 filters missing … repaired at 15:49:47"), shown as INTEGRITY in the CLI and as a critical warning.
+- **Unlock:** GUI and CLI unblock → curl 200 OK at once, no CLUCKIFY objects left.
+- **Emergency recovery:** service stopped and running – 8 objects removed, verified; the block was not re-created at service start nor by the integrity check after 40 s.
+- **Refusals:** Safe block or Safe canary while Strict is active, svchost.exe, cluckify.exe, uninstall with objects present, non-admin – all refused.
+- **Third-party policies:** after the whole stage, ProtonVPN (34), Windows Firewall (150/48/10), ESET (60) and the total (389) were unchanged; ProtonVPN reconnected normally with a Strict block active; dx.bi and other programs unaffected.
+- **Notifications:** categories independent (no pop-up from ordinary categories when off, critical still shown), confirmation before turning critical off, grouping seen live ("repeated 3 times"), dashboard section *Uløste kritiske advarsler*.
+**Found:** the emergency tool (and `canary remove`) wrote a fresh journal and so dropped an unacknowledged integrity warning. **Fix (alpha.17):** unacknowledged loss and integrity warnings are kept; they are only cleared by an explicit acknowledgement (`cluckify-svc ack` / dashboard button). Regression test added.
+Stage E is **not started** – it needs explicit approval.
+
 ## 0.3.0-alpha.16 – stage D Windows results so far + install fix
 **Windows test (alpha.15, 2026-12-18):**
 - Notifications: four categories shown, old "all" migrated to all four; with only *critical* on, a proxy refusal and *Copy* gave no pop-up; turning critical off asks for confirmation. Grouping seen live: first refusal one pop-up, repeats within a minute silent, then one "(repeated 3 times)".

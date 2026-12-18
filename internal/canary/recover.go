@@ -87,6 +87,10 @@ func Recover(st Store, w WFP, dryRun bool, now time.Time, actor string) RecoverR
 	intent := &Journal{Mode: ModeNone, LastEvent: "removal by " + actor + " started " + ts}
 	if prev != nil && perr == nil {
 		intent.Running = prev.Running // keep the service's crash marker
+		// Keep unacknowledged warnings: an emergency removal lifts rules,
+		// it does not acknowledge a loss or an integrity event.
+		intent.Lost, intent.LostApps, intent.LostUnclean, intent.LostAt = prev.Lost, prev.LostApps, prev.LostUnclean, prev.LostAt
+		intent.Tamper, intent.TamperAt = prev.Tamper, prev.TamperAt
 	}
 	discarded := false
 	if err := st.Save(intent); err != nil {

@@ -200,3 +200,20 @@ func TestRecoverClearsStrictApps(t *testing.T) {
 		t.Fatal("emergency recovery must clear Strict program blocks, or the service would re-create them")
 	}
 }
+
+func TestRecoverKeepsUnacknowledgedWarnings(t *testing.T) {
+	at := time.Date(2026, 12, 18, 14, 49, 47, 0, time.UTC)
+	j := strictAppsJournal()
+	j.Tamper, j.TamperAt = "Strict Lockdown (curl.exe): 1 of 6 filters missing – repaired", at
+	j.Lost, j.LostApps, j.LostAt = "earlier loss", []string{`C:\x\a.exe`}, at
+	st := &fakeStore{j: j}
+	if r := Recover(st, &fakeWFP{n: 8}, false, time.Now(), "test"); r.Code != RecoverOK {
+		t.Fatalf("code %d %v", r.Code, r.Lines)
+	}
+	if st.j.Tamper == "" || !st.j.TamperAt.Equal(at) || st.j.Lost == "" || len(st.j.LostApps) != 1 {
+		t.Fatalf("warnings dropped by emergency removal: %+v", st.j)
+	}
+	if len(st.j.Apps) != 0 || st.j.Class() != ModeNone {
+		t.Fatal("rules must still be cleared")
+	}
+}

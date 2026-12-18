@@ -71,7 +71,7 @@ const (
 	// Stage B write operations (elevated clients only).
 	OpCanarySafe   = "canary-safe"   // apply the canary under Safe Recovery
 	OpCanaryStrict = "canary-strict" // apply the canary under Strict Lockdown
-	OpCanaryRemove = "canary-remove" // remove the canary (and acknowledge a Safe loss)
+	OpCanaryRemove = "canary-remove" // remove all CLUCKIFY objects (warnings are kept; acknowledge with OpAck)
 	// Stage C (elevated clients only): block one chosen program under Safe
 	// Recovery, or lift the block. These are the only requests with a path.
 	OpAppBlock   = "app-block"

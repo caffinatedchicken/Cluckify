@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.16 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.17 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.17 – WFP stage D verified on Windows
+- Strict Lockdown for chosen programs passed all stage D tests on real Windows (crash, stop, disabled service, restarts, tamper repair, unlock, emergency recovery, ProtonVPN and Windows Firewall untouched).
+- Fixed: the emergency tool and "Canary: remove" no longer drop unacknowledged loss / integrity warnings; only *Acknowledge warnings* clears them. **Reinstall the service** to get this fix.
 
 ### What's new in 0.3.0-alpha.16
 - Fixed: an uninstall run from the install folder made Windows delete the service at the next restart – also a newer version installed afterwards. Installing now cancels such leftovers (only for CLUCKIFY's own files), and uninstall no longer leaves one. **Reinstall the service** from the extracted release folder.
