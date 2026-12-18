@@ -2,6 +2,10 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## ✅ Stage C complete on Windows – 2026-12-18 (alpha.14)
+Final run with alpha.14 installed from the release folder: emergency tool installed; curl.exe blocked (4/4) → `cluckify-recover --remove` with the service running removed 6 objects, verified 0 remain → **blocking curl again in the same service session worked (4/4)** (fix 2 confirmed) → `canary remove` reported "Safe Recovery session closed: 4 filter(s) removed (block lifted: curl.exe)" → `uninstall` found no CLUCKIFY objects and removed the service. All stage C checklist items (direct/established/UDP/proxy-detour blocking with and without ProtonVPN, crash and stop handling, watchdog warning, refusals, GUI buttons, emergency tool with the service running) passed on real Windows. The one unexplained alpha.8 service crash was not seen again (crash.log in place).
+Stage D (Strict Lockdown for a real program) is **not started** – it needs explicit approval.
+
 ## 0.3.0-alpha.14 – stage C item 8 + three fixes
 **Windows test (2026-12-18):** with the service running and curl.exe blocked, `cluckify-recover --remove` removed the 6 CLUCKIFY objects (4 program-block filters + the session's sublayer and provider), verified 0 remain, the journal reads "none", and curl reaches example.com again. Stage C item 8 passed.
 **Found in the same log:**
