@@ -512,3 +512,19 @@ func TestProgramRulesAreNotUnexplainedObjects(t *testing.T) {
 		t.Fatal("unexplained objects not reported")
 	}
 }
+
+func TestRecoveryLineIsStructured(t *testing.T) {
+	c := &svcproto.CanaryStatus{ScopeChecked: true, Lost: "program block(s) removed because …", LostApps: []string{`C:\x\MANTRA.exe`}, LostAt: time.Now()}
+	found := false
+	for _, r := range canaryChecks(c, 0) {
+		if r.Key == "WFP recovery" {
+			found = true
+			if !strings.Contains(r.Detail, "MANTRA.exe") || strings.Contains(r.Detail, `C:\x`) || strings.Contains(r.Detail, "program block(s) removed") {
+				t.Fatalf("detail %q", r.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("loss not audited")
+	}
+}

@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.20 – observation over time
+**Windows test (alpha.19, 2026-12-18):** self-test 0 failed; MANTRA's lock rules *verified*; but *no connections observed* even while MANTRA streamed – MANTRA fetches a track from the seedbox in seconds and then plays from its cache, so a ~3-s snapshot taken ~10 s into the self-test missed it. AdGuard paused: the earlier *forwarding unstable* on 3686 became *verified* (one run – to be repeated with AdGuard on/off before drawing a conclusion).
+**Changes:**
+- **Background observer:** while CLUCKIFY runs, locked programs' established TCP connections are sampled every 5 s and kept for 30 minutes; the self-test judges enforcement from that record plus live samples ("observed N connection(s) during the self-test and the last 30 minutes, all to … / that do not go to …").
+- Locking a program again removes its entry from the *ended Safe rules* list (it no longer shows "Ended (Safe) … re-apply" next to an active lock).
+- The audit's recovery line is built from the structured loss (program names, time, stopped / ended uncleanly) and translated, instead of the service's English text.
+
 ## 0.3.0-alpha.19 – first real application locked (MANTRA) + audit fixes
 **Windows test (alpha.18, 2026-12-18):**
 - curl locked (Safe) to 127.0.0.1:3687: through the port 200 OK, direct refused – the WFP permit works and the blocks hold.

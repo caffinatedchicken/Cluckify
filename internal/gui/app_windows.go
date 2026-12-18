@@ -2097,6 +2097,13 @@ func (a *App) tick() {
 	}
 	a.pollService()
 	a.watchService()
+	// Background observation of locked programs (stage E): every 5 s, so
+	// the self-test can judge enforcement from real use, not a 3-s snapshot.
+	if a.ticks%5 == 0 && a.svw.journal != nil {
+		if b := a.svw.journal.Bindings(); len(b) > 0 {
+			go lockObserver.sample(b)
+		}
+	}
 	if a.page == pgProtect && a.ticks%2 == 0 {
 		a.refreshQuarantine()
 		pInvalidateRect.Call(a.pp.hdList.h, 0, 0)

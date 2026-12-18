@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.19 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.20 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.20
+- The self-test judges a locked program from what it did during the last 30 minutes (sampled every 5 s while CLUCKIFY runs), not only from a short snapshot – programs that fetch quickly and then work from a cache are no longer missed.
+- Locking a program again clears its "ended (Safe)" entry; the recovery line in the self-test is in your language. Reinstall the service to get the first part.
 
 ### What's new in 0.3.0-alpha.19
 - Self-test: a program locked to a port is no longer reported as "unexplained WFP objects"; an idle locked program is "no connections observed" instead of "not running"; connections are sampled over a few seconds.

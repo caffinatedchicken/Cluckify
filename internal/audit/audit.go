@@ -942,7 +942,19 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 		}
 	}
 	if c.Lost != "" {
-		add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", c.Lost)
+		if len(c.LostApps) > 0 {
+			var names []string
+			for _, p := range c.LostApps {
+				names = append(names, baseName(p))
+			}
+			how := "the service was stopped"
+			if c.LostUnclean {
+				how = "the service ended uncleanly (crash or kill)"
+			}
+			add("WFP recovery", NotProtected, "unacknowledged: the block/lock of %s ended at %s because %s – not re-applied automatically", strings.Join(names, ", "), c.LostAt.Local().Format("2006-01-02 15:04"), tr(how))
+		} else {
+			add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", c.Lost)
+		}
 	}
 	return r
 }
@@ -980,9 +992,9 @@ func lockChecks(c *svcproto.CanaryStatus, obs map[string]Observation) []Result {
 		case obs == nil:
 			add("WFP proxy enforcement", Info, "%s: connections were not observed in this run", ap.Path)
 		case len(o.Other) > 0:
-			add("WFP proxy enforcement", Failed, "%s: observed TCP connection(s) that do not go to %s: %s – the lock is NOT holding", ap.Path, ap.Endpoint, strings.Join(o.Other, ", "))
+			add("WFP proxy enforcement", Failed, "%s: observed TCP connection(s) during the self-test and the last 30 minutes that do not go to %s: %s – the lock is NOT holding", ap.Path, ap.Endpoint, strings.Join(o.Other, ", "))
 		case o.ToEndpoint > 0:
-			add("WFP proxy enforcement", Verified, "%s: observed %d connection(s), all to %s and none elsewhere (Windows TCP table)", ap.Path, o.ToEndpoint, ap.Endpoint)
+			add("WFP proxy enforcement", Verified, "%s: observed %d connection(s) during the self-test and the last 30 minutes, all to %s and none elsewhere (Windows TCP table)", ap.Path, o.ToEndpoint, ap.Endpoint)
 		case seen && o.Running:
 			add("WFP proxy enforcement", Info, "%s: running, but no TCP connections right now – use it and run the self-test again", ap.Path)
 		default:
@@ -994,4 +1006,12 @@ func lockChecks(c *svcproto.CanaryStatus, obs map[string]Observation) []Result {
 		add("WFP proxy enforcement", Assumed, "%s: UDP/QUIC and direct DNS are blocked by the rules but cannot be observed here; names the program asks Windows to resolve are looked up by the Windows DNS client, not by the program – use remote DNS through the proxy (SOCKS5 with remote DNS)", ap.Path)
 	}
 	return r
+}
+
+// baseName returns the file name of a Windows or Unix path.
+func baseName(p string) string {
+	if i := strings.LastIndexAny(p, `\\/`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }

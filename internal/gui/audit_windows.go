@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/audit"
@@ -189,10 +190,11 @@ func queryServiceInfo() *audit.ServiceInfo {
 	return si
 }
 
-// observeLocked reads Windows' TCP connection table for the programs that
-// are locked to a CLUCKIFY port, so the audit can judge real enforcement:
-// any TCP connection to something other than the program's port is a
-// bypass. nil = could not be observed.
+// observeLocked returns what was observed for the programs that are locked
+// to a CLUCKIFY port: the background observer's record (sampled every 5 s
+// while CLUCKIFY runs, last 30 minutes) plus a few live samples now. Any
+// established TCP connection to something other than the program's port is
+// a bypass. nil = nothing could be observed.
 func observeLocked(c *svcproto.CanaryStatus) map[string]audit.Observation {
 	if c == nil {
 		return nil
@@ -206,61 +208,110 @@ func observeLocked(c *svcproto.CanaryStatus) map[string]audit.Observation {
 	if len(want) == 0 {
 		return nil
 	}
-	// Sample the table several times over a few seconds: programs that
-	// stream or fetch in short requests are easily missed by one snapshot.
-	out := map[string]audit.Observation{}
-	paths := map[int]string{}
-	seenConn := map[string]bool{}
-	ok := false
 	for i := 0; i < 8; i++ {
 		if i > 0 {
 			time.Sleep(400 * time.Millisecond)
 		}
-		conns, err := winapi.Connections(false)
-		if err != nil {
-			continue
-		}
-		ok = true
-		observeOnce(conns, want, paths, seenConn, out)
+		lockObserver.sample(want)
 	}
-	if !ok {
-		return nil
-	}
-	return out
+	return lockObserver.result(want)
 }
 
-func observeOnce(conns []winapi.Endpoint, want map[string]string, paths map[int]string, seenConn map[string]bool, out map[string]audit.Observation) {
+// lockObs is the background record of locked programs' connections.
+type lockObs struct {
+	mu    sync.Mutex
+	ok    bool
+	paths map[int]string
+	seen  map[string]time.Time            // connection id → last seen
+	conns map[string]map[string]time.Time // path → remote → last seen
+	alive map[string]time.Time            // path → last seen with any connection
+}
+
+var lockObserver = &lockObs{}
+
+const lockObsWindow = 30 * time.Minute
+
+// sample records one snapshot of Windows' TCP table for the wanted programs.
+func (o *lockObs) sample(want map[string]string) {
+	conns, err := winapi.Connections(false)
+	if err != nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.paths == nil || len(o.paths) > 4096 {
+		o.paths, o.seen = map[int]string{}, map[string]time.Time{}
+	}
+	if o.conns == nil {
+		o.conns, o.alive = map[string]map[string]time.Time{}, map[string]time.Time{}
+	}
+	o.ok = true
+	now := time.Now()
 	for _, e := range conns {
-		p, ok := paths[e.PID]
+		p, ok := o.paths[e.PID]
 		if !ok {
 			_, p = winapi.ProcessName(e.PID)
 			p = strings.ToLower(p)
-			paths[e.PID] = p
+			o.paths[e.PID] = p
 		}
-		ep, locked := want[p]
-		if !locked {
+		if _, locked := want[p]; !locked {
 			continue
 		}
-		o := out[p]
-		o.Running = true
+		o.alive[p] = now
 		// Only established connections count: a TIME_WAIT left from before
 		// the lock must not be reported as a bypass.
 		if e.RemoteIP == nil || e.RemoteIP.IsUnspecified() || e.State != "ESTABLISHED" {
-			out[p] = o
 			continue
 		}
 		remote := net.JoinHostPort(e.RemoteIP.String(), strconv.Itoa(e.RemotePort))
-		id := strconv.Itoa(e.PID) + "|" + strconv.Itoa(e.LocalPort) + "|" + remote
-		if seenConn[id] { // the same connection in a later sample
-			out[p] = o
-			continue
+		id := p + "|" + strconv.Itoa(e.PID) + "|" + strconv.Itoa(e.LocalPort) + "|" + remote
+		if o.conns[p] == nil {
+			o.conns[p] = map[string]time.Time{}
 		}
-		seenConn[id] = true
-		if remote == ep {
-			o.ToEndpoint++
-		} else {
-			o.Other = append(o.Other, remote)
-		}
-		out[p] = o
+		o.conns[p][id] = now
+		o.seen[id] = now
 	}
+	// Forget what is older than the window.
+	for p, m := range o.conns {
+		for id, t := range m {
+			if now.Sub(t) > lockObsWindow {
+				delete(m, id)
+				delete(o.seen, id)
+			}
+		}
+		if len(m) == 0 {
+			delete(o.conns, p)
+		}
+	}
+}
+
+// result summarises the window for the wanted programs.
+func (o *lockObs) result(want map[string]string) map[string]audit.Observation {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.ok {
+		return nil
+	}
+	out := map[string]audit.Observation{}
+	now := time.Now()
+	for p, ep := range want {
+		var ob audit.Observation
+		if t, ok := o.alive[p]; ok && now.Sub(t) <= lockObsWindow {
+			ob.Running = true
+		}
+		others := map[string]bool{}
+		for id := range o.conns[p] {
+			remote := id[strings.LastIndex(id, "|")+1:]
+			if remote == ep {
+				ob.ToEndpoint++
+			} else if !others[remote] {
+				others[remote] = true
+				ob.Other = append(ob.Other, remote)
+			}
+		}
+		if ob.Running || ob.ToEndpoint > 0 || len(ob.Other) > 0 {
+			out[p] = ob
+		}
+	}
+	return out
 }

@@ -517,6 +517,14 @@ func (c *canaryMgr) appAdd(path string, mode canary.Mode, endpoint string) error
 		return fmt.Errorf("existing CLUCKIFY objects fail the scope check – remove them first: %s", strings.Join(probs, "; "))
 	}
 	rule := canary.AppRule{Path: clean, AppID: appID, Applied: time.Now().UTC()}
+	// A new rule for this program supersedes an ended Safe rule for it.
+	kept := c.j.LostRules[:0]
+	for _, r := range c.j.LostRules {
+		if !strings.EqualFold(r.Path, clean) {
+			kept = append(kept, r)
+		}
+	}
+	c.j.LostRules = kept
 	what := "program blocked"
 	if endpoint != "" {
 		// Record the program's identity: WFP matches the path only, so a
