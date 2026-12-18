@@ -3,6 +3,7 @@
 _Last updated: 2026-12-17 · version 0.2.0_
 
 ## 0.3.0-alpha.20 – observation over time
+**Windows result (alpha.20, 2026-12-18 18:10):** MANTRA locked (Safe) to 127.0.0.1:3687, streaming from the seedbox – self-test **0 failed**; *WFP proxy lock: verified* (rules) and **WFP proxy enforcement: verified – observed 2 connection(s), all to 127.0.0.1:3687 and none elsewhere**. Systemmonitor showed the same two connections ("Via CLUCKPROXY"). First real application with enforcement verified by observation. Stage E still needs the curl checklist (bypass attempts, Strict, crash/restart, tamper, identity, recovery) before approval.
 **Windows test (alpha.19, 2026-12-18):** self-test 0 failed; MANTRA's lock rules *verified*; but *no connections observed* even while MANTRA streamed – MANTRA fetches a track from the seedbox in seconds and then plays from its cache, so a ~3-s snapshot taken ~10 s into the self-test missed it. AdGuard paused: the earlier *forwarding unstable* on 3686 became *verified* (one run – to be repeated with AdGuard on/off before drawing a conclusion).
 **Changes:**
 - **Background observer:** while CLUCKIFY runs, locked programs' established TCP connections are sampled every 5 s and kept for 30 minutes; the self-test judges enforcement from that record plus live samples ("observed N connection(s) during the self-test and the last 30 minutes, all to … / that do not go to …").
