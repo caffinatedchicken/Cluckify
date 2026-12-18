@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.19 – first real application locked (MANTRA) + audit fixes
+**Windows test (alpha.18, 2026-12-18):**
+- curl locked (Safe) to 127.0.0.1:3687: through the port 200 OK, direct refused – the WFP permit works and the blocks hold.
+- **MANTRA** (the user's music player, WinHTTP) locked to 3687: first "connection failed". WFP's own block log (event 5157) showed why: with MANTRA's *ChickenShield* adapter binding active, it resolves names itself over TCP 53 to the VPN's DNS (10.2.0.1) on the VPN adapter and never uses a proxy – correctly blocked (direct DNS). With the adapter preference cleared and MANTRA restarted, it uses WinHTTP with Windows' proxy (set to 127.0.0.1:3687) and **plays and caches through CLUCKIFY while locked**.
+- Not covered by the lock: MANTRA's Living Lyrics runs in WebView2 (`msedgewebview2.exe`, a shared runtime path) – a child process with its own network access (CLUCKTREE, stage F). MANTRA 0.57 plans a fixed proxy setting (no system proxy, no fallback), native lyrics fetching and a WebView2 request filter.
+**Found (audit):** (1) *WFP canary: failed – objects exist but no rule set* although the objects were MANTRA's lock (the stage B check ignored program rules); (2) *not running* for a program that was only idle (playing from cache) – the connection table only shows processes with open connections. **Fix:** program rules count as recorded rules; the wording is "no connections observed (not running, or idle)", and the table is sampled 8× over ~3 s, each connection counted once. Also: clearer message when a program already has a rule.
+
 ## 0.3.0-alpha.18 – WFP stage E: application proxy enforcement (awaiting Windows verification)
 - **Proxy bindings:** `cluckify-svc app bind [--strict] 127.0.0.1:PORT "program.exe"`, GUI from the file picker or the Systemmonitor (menu of CLUCKIFY ports × Safe/Strict), unbind, re-apply ended Safe rules on request. WFP: blocks for everything + one soft permit (TCP to exactly the port), Strict adds boot-time blocks; scope check accepts only that exact permit (mutation-tested).
 - **Proxy-side identity:** every port refuses programs bound to another port (process image path, not the port); covers VPN hard permits on loopback.

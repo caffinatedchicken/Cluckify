@@ -933,7 +933,9 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 			add("WFP canary", Failed, "%d unexpected CLUCKIFY filter(s)", len(c.Extra))
 		}
 	default:
-		if objects > 0 {
+		// Program blocks and proxy locks are active rules too: only objects
+		// with nothing at all recorded are unexplained.
+		if objects > 0 && len(c.Apps) == 0 {
 			add("WFP canary", Failed, "%d CLUCKIFY WFP object(s) exist but the journal records no active rule set", objects)
 		} else {
 			add("WFP canary", Info, "not active")
@@ -984,7 +986,10 @@ func lockChecks(c *svcproto.CanaryStatus, obs map[string]Observation) []Result {
 		case seen && o.Running:
 			add("WFP proxy enforcement", Info, "%s: running, but no TCP connections right now – use it and run the self-test again", ap.Path)
 		default:
-			add("WFP proxy enforcement", Info, "%s: not running – start it, use it and run the self-test again to observe its connections", ap.Path)
+			// The connection table only shows processes with open
+			// connections: an idle program (e.g. playing from its cache)
+			// looks the same as one that is not running.
+			add("WFP proxy enforcement", Info, "%s: no connections observed during the self-test (not running, or idle) – use it while the self-test runs to observe its connections", ap.Path)
 		}
 		add("WFP proxy enforcement", Assumed, "%s: UDP/QUIC and direct DNS are blocked by the rules but cannot be observed here; names the program asks Windows to resolve are looked up by the Windows DNS client, not by the program – use remote DNS through the proxy (SOCKS5 with remote DNS)", ap.Path)
 	}

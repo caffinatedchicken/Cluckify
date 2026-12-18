@@ -1,8 +1,12 @@
-**CLUCKIFY 0.3.0-alpha.18 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.19 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.19
+- Self-test: a program locked to a port is no longer reported as "unexplained WFP objects"; an idle locked program is "no connections observed" instead of "not running"; connections are sampled over a few seconds.
+- Clearer message when a program already has a rule. Reinstall the service to get it.
 
 ### What's new in 0.3.0-alpha.18 – WFP stage E: application proxy enforcement (test release)
 - **Lock a program to one CLUCKIFY port** (service, admin; Safe Recovery or Strict Lockdown): it may then only connect to that port. Direct internet, the local network, direct DNS, UDP/QUIC, IPv6 and other CLUCKIFY ports are blocked; the proxy also refuses it on every other port (identity = the program, not the port).

@@ -61,6 +61,15 @@ Safe Recovery and Strict Lockdown work as in stage D (one policy at a time, no m
 - [ ] Service page: **Lås program til en proxyport (admin) …** with the file picker → same menu.
 - [ ] Refused: `app bind 0.0.0.0:3686 …`, `app bind 192.168.1.2:3686 …`, `app bind 127.0.0.1:3686 C:\Windows\System32\svchost.exe`, binding cluckify.exe, a Safe lock while a Strict rule exists, non-admin.
 
+## 8a. Troubleshooting: what did WFP block?
+Windows can log every connection WFP blocks (event 5157: program, destination, port, filter). Enable it only while testing (admin cmd; the GUID works on every Windows language):
+```
+auditpol /set /subcategory:{0CCE9226-69AE-11D9-BED3-505054503030} /failure:enable
+powershell -c "Get-WinEvent -FilterHashtable @{LogName='Security';Id=5157} -MaxEvents 300 | ? Message -match 'PROGRAM' | select -First 5 | fl TimeCreated,Message"
+auditpol /set /subcategory:{0CCE9226-69AE-11D9-BED3-505054503030} /failure:disable
+```
+Found this way with MANTRA (2026-12-18): with its own *ChickenShield* adapter binding active, MANTRA resolves names itself over **TCP 53 to the VPN's DNS server** (10.2.0.1) on the VPN adapter and never uses a proxy – the lock correctly blocked it. With the adapter preference cleared (and MANTRA fully restarted), MANTRA uses WinHTTP with Windows' proxy setting and works through its port.
+
 ## 9. Recovery and clean-up
 - [ ] With a Strict lock: `cluckify-recover --remove` (service running and stopped) → all CLUCKIFY objects removed, curl direct works, the lock is not re-created.
 - [ ] `cluckify-recover --list --all` → third-party counts as in §0.

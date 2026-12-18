@@ -206,12 +206,30 @@ func observeLocked(c *svcproto.CanaryStatus) map[string]audit.Observation {
 	if len(want) == 0 {
 		return nil
 	}
-	conns, err := winapi.Connections(false)
-	if err != nil {
-		return nil
-	}
+	// Sample the table several times over a few seconds: programs that
+	// stream or fetch in short requests are easily missed by one snapshot.
 	out := map[string]audit.Observation{}
 	paths := map[int]string{}
+	seenConn := map[string]bool{}
+	ok := false
+	for i := 0; i < 8; i++ {
+		if i > 0 {
+			time.Sleep(400 * time.Millisecond)
+		}
+		conns, err := winapi.Connections(false)
+		if err != nil {
+			continue
+		}
+		ok = true
+		observeOnce(conns, want, paths, seenConn, out)
+	}
+	if !ok {
+		return nil
+	}
+	return out
+}
+
+func observeOnce(conns []winapi.Endpoint, want map[string]string, paths map[int]string, seenConn map[string]bool, out map[string]audit.Observation) {
 	for _, e := range conns {
 		p, ok := paths[e.PID]
 		if !ok {
@@ -232,6 +250,12 @@ func observeLocked(c *svcproto.CanaryStatus) map[string]audit.Observation {
 			continue
 		}
 		remote := net.JoinHostPort(e.RemoteIP.String(), strconv.Itoa(e.RemotePort))
+		id := strconv.Itoa(e.PID) + "|" + strconv.Itoa(e.LocalPort) + "|" + remote
+		if seenConn[id] { // the same connection in a later sample
+			out[p] = o
+			continue
+		}
+		seenConn[id] = true
 		if remote == ep {
 			o.ToEndpoint++
 		} else {
@@ -239,5 +263,4 @@ func observeLocked(c *svcproto.CanaryStatus) map[string]audit.Observation {
 		}
 		out[p] = o
 	}
-	return out
 }

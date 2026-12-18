@@ -495,3 +495,20 @@ func TestLockAuditJudgesObservedTraffic(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramRulesAreNotUnexplainedObjects(t *testing.T) {
+	c := &svcproto.CanaryStatus{ScopeChecked: true, Apps: []svcproto.AppStatus{{Path: `C:\x\MANTRA.exe`, Kind: "proxy", Endpoint: "127.0.0.1:3687", Expected: 5, Present: 5}}}
+	for _, r := range canaryChecks(c, 7) {
+		if r.Key == "WFP canary" && r.Level == Failed {
+			t.Fatalf("lock reported as unexplained objects: %s", r.Detail)
+		}
+	}
+	// Objects with nothing recorded are still a failure.
+	failed := false
+	for _, r := range canaryChecks(&svcproto.CanaryStatus{ScopeChecked: true}, 7) {
+		failed = failed || (r.Key == "WFP canary" && r.Level == Failed)
+	}
+	if !failed {
+		t.Fatal("unexplained objects not reported")
+	}
+}
