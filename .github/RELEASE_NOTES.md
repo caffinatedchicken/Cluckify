@@ -1,8 +1,11 @@
-**CLUCKIFY 0.3.0-rc.1 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-rc.2 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.0-rc.2
+- The dashboard's integrity warnings are now headed "Integrity warning" – before, every one said "Strict Lockdown filters were missing or disabled", even a changed-file warning for a Safe lock. Only `Cluckify.exe` changed; the service from rc.1 can stay.
 
 ### 0.3.0-rc.1 – release candidate for 0.3
 Stages A–E of the optional WFP service are verified on Windows (with ProtonVPN, Windows Firewall, ESET and AdGuard): block programs you choose, or **lock a program to one CLUCKIFY port**, under Safe Recovery or Strict Lockdown. First app verified end to end: MANTRA 0.57 locked to 127.0.0.1:3687. **New user guide:** [docs/GUIDE.md](https://github.com/caffinatedchicken/Cluckify/blob/main/docs/GUIDE.md) · [dansk](https://github.com/caffinatedchicken/Cluckify/blob/main/docs/GUIDE_DA.md) – including known limits. The system-wide kill switch and CLUCKTREE (stage F) come in a later release.

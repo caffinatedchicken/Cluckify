@@ -6,6 +6,7 @@ _Last updated: 2026-12-17 · version 0.2.0_
 Decision (user, 2026-12-18): release 0.3 with stages A–E; stage F (CLUCKTREE, system kill switch) in a later release.
 - Pre-release fixes: unbind rewrites a pending identity warning ("binding has since been removed"); service integrity/recovery texts translated for the Danish UI (`audit.TranslateEvent`, test); Re-apply greyed out unless Safe rules ended; Strict bind log wording; test script flushes the DNS cache, warns on 127.x answers, reports slow (>1 s) connect refusals as N/A.
 - User guide `docs/GUIDE.md` + `docs/GUIDE_DA.md`.
+- Found on Windows (rc.1 GUI, 20:44): the dashboard headed every integrity warning "Strict Lockdown filters were missing or disabled" – also a file-identity warning for a Safe binding (MANTRA.exe was briefly missing while the user swapped in a new build; the 30-s check caught that gap correctly). Heading is now the neutral "Integrity warning"; the text after it says what happened. Translation of the event text itself confirmed working on Windows.
 - **Before stable 0.3.0:** a few days of everyday use with MANTRA locked (Safe) without a service crash; one upgrade from an alpha and one clean install/uninstall.
 
 ## 0.3.0-alpha.24 – crash fix in the WFP library; honest direct tests
