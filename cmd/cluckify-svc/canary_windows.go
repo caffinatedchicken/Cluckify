@@ -403,6 +403,12 @@ func (c *canaryMgr) appUnblock(path string) error {
 		return fmt.Errorf("unblocked, but the journal could not be written (%v) – the next service start may report the program as lost", err)
 	}
 	c.log.printf("app: unblocked %s", p)
+	// With nothing left to enforce, close the session so its provider and
+	// sublayer go too (otherwise uninstall sees 2 leftover objects).
+	if c.j.Mode == canary.ModeNone && len(c.j.Apps) == 0 {
+		c.safe.Close()
+		c.safe = nil
+	}
 	return nil
 }
 

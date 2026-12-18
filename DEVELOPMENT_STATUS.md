@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.14 – stage C item 8 + three fixes
+**Windows test (2026-12-18):** with the service running and curl.exe blocked, `cluckify-recover --remove` removed the 6 CLUCKIFY objects (4 program-block filters + the session's sublayer and provider), verified 0 remain, the journal reads "none", and curl reaches example.com again. Stage C item 8 passed.
+**Found in the same log:**
+1. After unblocking the last program the session stayed open, so its provider + sublayer (2 objects) made `uninstall` refuse. **Fix:** the session is closed when nothing is left to enforce.
+2. After the emergency tool removed the objects of the still-open session, the service would have tried to add new filters to a sublayer that no longer existed (block would fail). **Fix:** each change checks that the sublayer is still there and re-adds provider + sublayer if not.
+3. Installing from the install folder itself tried to copy cluckify-recover.exe onto itself ("Access is denied"). **Fix:** detected and reported; the install banner now shows the version.
+
 ## 0.3.0-alpha.13 – stage C checklist results + honest remove report
 **Windows test (alpha.12, 2026-12-18):**
 - Watchdog: block curl → kill the service at once → dashboard line and pop-up (once "Notifications" was not set to Off – it was, which silently suppressed the warning); after restart the service reports the loss in Danish with the program name and "crashed".

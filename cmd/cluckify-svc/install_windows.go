@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"io"
 	"os"
 	"path/filepath"
@@ -133,7 +134,7 @@ func install() error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("CLUCKIFY service – stage", svcproto.Stage)
+	fmt.Println("CLUCKIFY service", version.Version, "– stage", svcproto.Stage)
 	fmt.Println("Stage C: the service reads the Windows Filtering Platform, runs the canary tests and can block")
 	fmt.Println("up to 4 programs YOU choose (Safe Recovery). Nothing else is filtered.")
 	if err := protectDir(dir, svcproto.InstallDirSDDL); err != nil {
@@ -162,8 +163,14 @@ func install() error {
 	}
 	// The emergency tool must be installed too: it is what works when
 	// everything else has failed. Never skip it silently.
-	if rec := filepath.Join(filepath.Dir(self), svcproto.RecoverExe); fileExists(rec) {
-		if err := copyFile(rec, filepath.Join(dir, svcproto.RecoverExe)); err != nil {
+	recDst := filepath.Join(dir, svcproto.RecoverExe)
+	if rec := filepath.Join(filepath.Dir(self), svcproto.RecoverExe); fileExists(rec) && strings.EqualFold(filepath.Clean(rec), filepath.Clean(recDst)) {
+		// Installing from the install folder itself: the tool is already
+		// in place (copying a file onto itself fails on Windows).
+		os.Remove(recDst + ".new")
+		fmt.Println("The emergency tool", svcproto.RecoverExe, "is already in place (installing from the install folder – make sure it is from the same release).")
+	} else if fileExists(rec) {
+		if err := copyFile(rec, recDst); err != nil {
 			fmt.Println("WARNING: could not install", svcproto.RecoverExe+":", err)
 		} else {
 			fmt.Println("Installed the emergency tool", svcproto.RecoverExe)

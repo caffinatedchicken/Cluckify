@@ -232,6 +232,14 @@ func (ss *SafeSession) change(f func() error) error {
 	if ss == nil || ss.s == nil {
 		return errors.New("Safe Recovery session is closed")
 	}
+	// The emergency tool may have deleted our provider and sublayer while
+	// the session stayed open; then they must be added again, or every
+	// new filter would fail with a missing sublayer.
+	if ss.base {
+		if present, err := ss.sublayerPresent(); err == nil && !present {
+			ss.base = false
+		}
+	}
 	added := false
 	err := inTx(ss.s, func() error {
 		if !ss.base {
@@ -249,6 +257,19 @@ func (ss *SafeSession) change(f func() error) error {
 		ss.base = true
 	}
 	return err
+}
+
+func (ss *SafeSession) sublayerPresent() (bool, error) {
+	sls, err := ss.s.Sublayers(ProviderID())
+	if err != nil {
+		return false, err
+	}
+	for _, sl := range sls {
+		if sl.ID == SublayerID() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // AddCanary adds the two Safe canary filters.
