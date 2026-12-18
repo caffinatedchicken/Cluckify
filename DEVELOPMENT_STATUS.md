@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.23 – redirector warning only while the program runs
+**Windows (alpha.22, 18:51):** the dashboard warned *Proxifier Provider, Internet Download Manager Provider are running* although Proxifier had been closed: their WFP filters stay registered after the program exits, and the measurement showed the lock HOLDS with Proxifier closed and its 8 filters still present. **Fix:** a redirecting provider counts as active only while its program runs (Proxifier.exe, IDMan.exe, AdGuard, NetLimiter, GlassWire – Toolhelp process snapshot, standard library); providers without a known program (WinDivert, NetFilter SDK) count while they have filters. Otherwise *info: installed*. Whether IDM bypasses a lock is not measured – if it runs, the warning stays until tested.
+
 ## 0.3.0-alpha.22 – stage E script run: Proxifier bypass found
 **Windows run of tools/stage-e-test.ps1 (alpha.21, 2026-12-18 18:29, AdGuard paused, ProtonVPN connected, Proxifier running):**
 - PASS: allowed path via the bound port (SOCKS5 and HTTP proxy); other CLUCKIFY port refused (WFP or the proxy: *program is bound to another CLUCKIFY endpoint*); UDP DNS and TCP DNS of a locked nslookup blocked; changed program file detected (*PROGRAM FILE CHANGED*, SHA-256 shown); Safe crash: lock ends, the proxy still refuses the other port, *Ended (Safe)* reported at start; Strict: 7/7, allowed path works also with the service killed, intact after service restart; tamper: deleted block repaired and reported within 45 s; emergency recovery (service running): 9 objects removed, not re-created after 40 s, journal empty.

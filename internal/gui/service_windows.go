@@ -15,6 +15,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
+	"github.com/caffinatedchicken/Cluckify/internal/winapi"
 )
 
 // servicePage shows the optional privileged service (WFP 0.3). Stage A is
@@ -35,9 +36,10 @@ type servicePage struct {
 }
 
 type svcResult struct {
-	state svcclient.State
-	resp  *svcproto.Response
-	err   error
+	state   svcclient.State
+	resp    *svcproto.Response
+	err     error
+	running map[string]bool // running image names (watchdog only)
 }
 
 func (a *App) buildService() {
@@ -382,6 +384,7 @@ func (a *App) watchService() {
 		r := svcResult{state: st}
 		if st == svcclient.Running {
 			r.resp, r.err = svcclient.Query(svcproto.OpStatus)
+			r.running = winapi.RunningImages()
 		}
 		w.done <- r
 	}()
@@ -424,7 +427,7 @@ func (a *App) watchResult(r svcResult) {
 		for _, ap := range c.Apps {
 			locks = locks || ap.Kind == "proxy"
 		}
-		if active, _ := r.resp.Status.WFP.Redirectors(); locks && len(active) > 0 {
+		if active, _ := r.resp.Status.WFP.RedirectorsRunning(r.running); locks && len(active) > 0 {
 			w.redirect = fmt.Sprintf(T("bind.redirect"), strings.Join(active, ", "))
 		}
 		w.tamper = ""

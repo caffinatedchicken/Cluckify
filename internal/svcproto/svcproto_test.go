@@ -125,3 +125,15 @@ func TestRedirectors(t *testing.T) {
 		t.Fatalf("active %v idle %v", a, i)
 	}
 }
+
+func TestRedirectorsRunning(t *testing.T) {
+	w := &WFPSummary{Providers: []ProviderInfo{{Name: "Proxifier Provider", Filters: 8}, {Name: "Internet Download Manager Provider", Filters: 8}, {Name: "WinDivert", Filters: 2}}}
+	// Proxifier closed (filters still registered), IDM running, WinDivert in use.
+	a, i := w.RedirectorsRunning(map[string]bool{"idman.exe": true})
+	if len(a) != 2 || a[0] != "Internet Download Manager Provider" || a[1] != "WinDivert" || len(i) != 1 || i[0] != "Proxifier Provider" {
+		t.Fatalf("active %v idle %v", a, i)
+	}
+	if a, _ := w.RedirectorsRunning(map[string]bool{"proxifier.exe": true}); len(a) != 2 || a[0] != "Proxifier Provider" {
+		t.Fatalf("running Proxifier not active: %v", a)
+	}
+}

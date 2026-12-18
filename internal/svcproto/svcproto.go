@@ -440,6 +440,55 @@ type AppStatus struct {
 // detects and reports this instead.
 var knownRedirectors = []string{"proxifier", "windivert", "adguard", "internet download manager", "netfilter", "netlimiter", "glasswire"}
 
+// redirectorImages maps a redirecting provider to the program that does the
+// redirecting. Its WFP filters can stay registered after the program is
+// closed – measured with Proxifier: closed, filters still present, the lock
+// held. So only a RUNNING program counts as active. Providers without a
+// known program (WinDivert, NetFilter SDK) count as active while they have
+// filters (they only have filters while in use).
+var redirectorImages = map[string][]string{
+	"proxifier":                 {"proxifier.exe"},
+	"internet download manager": {"idman.exe"},
+	"adguard":                   {"adguard.exe", "adguardsvc.exe"},
+	"netlimiter":                {"nlclientapp.exe", "nlsvc.exe"},
+	"glasswire":                 {"glasswire.exe", "gwctlsrv.exe"},
+}
+
+// RedirectorsRunning is Redirectors refined by the running programs
+// (lower-case image names): a provider whose program is not running is
+// reported idle even if its filters are still registered.
+func (w *WFPSummary) RedirectorsRunning(running map[string]bool) (active, idle []string) {
+	a, i := w.Redirectors()
+	idle = i
+	for _, name := range a {
+		imgs := imagesFor(name)
+		if len(imgs) == 0 {
+			active = append(active, name)
+			continue
+		}
+		on := false
+		for _, img := range imgs {
+			on = on || running[img]
+		}
+		if on {
+			active = append(active, name)
+		} else {
+			idle = append(idle, name)
+		}
+	}
+	return active, idle
+}
+
+func imagesFor(provider string) []string {
+	n := strings.ToLower(provider)
+	for k, v := range redirectorImages {
+		if strings.Contains(n, k) {
+			return v
+		}
+	}
+	return nil
+}
+
 // Redirectors returns the WFP providers of software that can redirect
 // other programs' connections, and whether each has filters right now.
 func (w *WFPSummary) Redirectors() (active, idle []string) {
