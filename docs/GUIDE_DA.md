@@ -1,0 +1,56 @@
+# Lås et program til CLUCKIFY – brugervejledning (0.3)
+
+*English version: [GUIDE.md](GUIDE.md)*
+
+Den her vejledning er til daglig brug. Det tekniske design står i [WFP_PLAN.md](WFP_PLAN.md).
+
+## Hvad den gør – og hvad den ikke gør
+
+CLUCKIFY kan **låse et program til én CLUCKIFY-port** (fx MANTRA → `127.0.0.1:3687`). Et låst program kan så kun tale med den port: intet direkte internet, ingen andre porte, intet eget DNS, ingen UDP/QUIC, ingen IPv6, intet lokalnetværk.
+
+Det er **håndhævelse, ikke omdirigering**. CLUCKIFY sender ikke programmet nogen steder hen; programmet skal selv være sat til at bruge proxyen (SOCKS5 med fjern-DNS, eller HTTP). Er det ikke det, har det simpelthen intet net. Der er **ingen stille reserve**: kører CLUCKIFY eller proxyen ikke, får programmet ingen forbindelse – det falder ikke tilbage til direkte internet.
+
+## Før du starter
+
+1. Installer tjenesten én gang (kommandoprompt som administrator, i den udpakkede mappe): `cluckify-svc install`.
+2. Start CLUCKIFY, og sørg for at porten, du vil bruge, kører (siden Profiler).
+3. Sæt programmet til at bruge den port som proxy.
+
+**Efter en genstart af Windows skal CLUCKIFY startes igen.** Tjenesten og låsen starter selv, men proxyen, programmet taler med, bor i selve CLUCKIFY. Uden den har det låste program intet net (sikkert, men irriterende). Tip: læg en genvej til `Cluckify.exe` i `shell:startup`.
+
+## Lås et program
+
+Siden **Tjeneste (WFP)** → **Lås program til en proxyport (admin) …** → vælg programmet fra listen over kørende programmer eller find dets `.exe` → vælg porten → vælg politik:
+
+| | Safe Recovery | Strict Lockdown |
+|---|---|---|
+| Hvis CLUCKIFY-tjenesten stopper eller går ned | låsen ophører, med en **kritisk advarsel** | låsen **bliver** |
+| Efter genstart af Windows | væk (genanvendes i hånden) | aktiv fra tidlig opstart |
+| God til | at prøve ting af, programmer der opdateres tit | programmer der aldrig må gå på nettet uden CLUCKIFY |
+
+Safe og Strict kan ikke blandes samtidig; fjern den ene, før du bruger den anden. Op til 4 programmer.
+
+**Når et program opdateres,** ændres dets fil. CLUCKIFY opdager det (den tjekker filens SHA-256) og viser en integritetsadvarsel. Lås den nye fil igen for at godkende den. Er programmet flyttet til en ny mappe, så fjern den gamle lås og lås den nye sti.
+
+## Tjek at det virker
+
+Kør **selvtesten**, mens programmet er i brug. Se efter *WFP-proxyhåndhævelse – verificeret: observerede N forbindelse(r) … alle til 127.0.0.1:PORT*. Siden **Forbindelser** viser hver forbindelse, programmet laver gennem CLUCKIFY.
+
+## Hvis noget går galt
+
+- **Programmet har intet net:** Kører CLUCKIFY, og er programmet sat til den rigtige port? Peger en gammel lås på en slettet fil (selvtest → WFP-integritet)?
+- **Fjern en lås:** Siden **Tjeneste (WFP)** → *Fjern blokering / lås (admin) …*, eller `cluckify-svc app unbind "<sti>"`.
+- **Nødsituation – CLUCKIFY selv vil ikke samarbejde:** kommandoprompt som administrator → `"C:\Program Files\CLUCKIFY\cluckify-recover" --remove` → skriv `REMOVE`. Det sletter **kun CLUCKIFYs egne** filtre (aldrig ProtonVPN's, Windows Firewalls eller andres) og virker også, når tjenesten er stoppet. `--list` viser, hvad der er, uden at ændre noget.
+- **Advarsler bliver stående, til du kvitterer** (knap på oversigten, eller `cluckify-svc ack`). Det er med vilje: en tabt lås må ikke forsvinde i stilhed.
+
+## Kendte begrænsninger (målt eller ikke målt – sagt ærligt)
+
+- Software med **egen netværksdriver, der omdirigerer trafik** (målt: Proxifier, mens den kører), kan tage et låst programs forbindelser, før CLUCKIFYs filtre bliver spurgt. Oversigten advarer, mens sådan et program kører. Proxifier kan også efterlade falske `127.x`-adresser i Windows' DNS-cache, efter den er lukket; `ipconfig /flushdns` fjerner dem.
+- Med `socks5://` (lokalt navneopslag) slår Windows' DNS-klient navnet op, ikke programmet, og det kan ikke blokeres pr. program. Brug `socks5h://` eller HTTP-proxy.
+- Blokering af **IPv6, LAN og QUIC** er bygget ind, men blev ikke målt på test-pc'en (intet IPv6, ingen router, ingen curl med HTTP/3).
+- **Indlejrede browsere (WebView2)** kører som en fælles `msedgewebview2.exe` og dækkes ikke af en lås pr. program (planlagt: CLUCKTREE).
+- Et program, der starter **et andet program**, giver det andet program sin egen, ulåste netadgang.
+
+## Windows SmartScreen
+
+CLUCKIFY er ikke kodesigneret (et gratis open source-projekt uden budget til et certifikat). SmartScreen kan advare første gang. Hver udgivelse på GitHub viser SHA-256 for hver fil, så du kan tjekke, hvad du har hentet.

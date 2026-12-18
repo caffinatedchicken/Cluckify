@@ -2,6 +2,12 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-rc.1 – release candidate (2026-12-18)
+Decision (user, 2026-12-18): release 0.3 with stages A–E; stage F (CLUCKTREE, system kill switch) in a later release.
+- Pre-release fixes: unbind rewrites a pending identity warning ("binding has since been removed"); service integrity/recovery texts translated for the Danish UI (`audit.TranslateEvent`, test); Re-apply greyed out unless Safe rules ended; Strict bind log wording; test script flushes the DNS cache, warns on 127.x answers, reports slow (>1 s) connect refusals as N/A.
+- User guide `docs/GUIDE.md` + `docs/GUIDE_DA.md`.
+- **Before stable 0.3.0:** a few days of everyday use with MANTRA locked (Safe) without a service crash; one upgrade from an alpha and one clean install/uninstall.
+
 ## 0.3.0-alpha.24 – crash fix in the WFP library; honest direct tests
 **Second script run (alpha.23, 2026-12-18 18:59; Proxifier closed, AdGuard and IDM running):**
 - **The service crashed** while locking nslookup (`app bind` → `SafeSession.AddApp` → `wf.Session.AddRule` → `toFilter0`, `runtime.throw` in `bulkBarrierPreWrite`). Cause: tailscale/wf's arena allocator (`malloc.go`) does not align allocations; after an odd-sized string a struct with pointers can land on a misaligned address, and the Go runtime throws when the GC write barrier is active – intermittent. This also explains the unexplained alpha.8 crash during `app block`. **Fix:** 8-byte alignment of every arena allocation (local fix, documented in third_party/README.md and THIRD_PARTY_NOTICES.md).

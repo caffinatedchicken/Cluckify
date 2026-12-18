@@ -216,3 +216,17 @@ func TestIdentityChanged(t *testing.T) {
 		t.Fatal("missing file not reported")
 	}
 }
+
+func TestMarkBindingRemoved(t *testing.T) {
+	w := IdentityWarning("MANTRA.exe", "127.0.0.1:3687", "program file cannot be read")
+	got := MarkBindingRemoved(w, `C:\Users\x\Desktop\234\MANTRA-0.55\MANTRA.exe`)
+	if strings.Contains(got, "still applies") || !strings.Contains(got, "has since been removed") || !strings.Contains(got, "cannot be read") {
+		t.Fatalf("not rewritten: %q", got)
+	}
+	if MarkBindingRemoved(w, `C:\other\curl.exe`) != w {
+		t.Fatal("warning for another program was changed")
+	}
+	if MarkBindingRemoved("filter deleted", `C:\x\MANTRA.exe`) != "filter deleted" {
+		t.Fatal("unrelated warning was changed")
+	}
+}

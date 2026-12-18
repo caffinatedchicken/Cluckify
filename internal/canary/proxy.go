@@ -221,3 +221,27 @@ func short(s string) string {
 	}
 	return s
 }
+
+// identityStillApplies is the clause of an identity warning that stops
+// being true once the binding is removed.
+const identityStillApplies = "the binding still applies to this path; bind again to confirm the new file, or unbind"
+
+// IdentityWarning is the integrity warning for a bound program whose file
+// changed (name = file name, why = what changed).
+func IdentityWarning(name, endpoint, why string) string {
+	return "Proxy binding " + name + " → " + endpoint + ": " + why + " – " + identityStillApplies
+}
+
+// MarkBindingRemoved rewrites an unacknowledged identity warning for the
+// program at path after its binding was removed, so the warning no longer
+// claims the binding still applies. Other warnings are returned unchanged.
+func MarkBindingRemoved(tamper, path string) string {
+	name := path
+	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
+		name = path[i+1:]
+	}
+	if !strings.HasPrefix(tamper, "Proxy binding "+name+" → ") || !strings.Contains(tamper, identityStillApplies) {
+		return tamper
+	}
+	return strings.Replace(tamper, identityStillApplies, "the binding has since been removed", 1)
+}

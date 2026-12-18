@@ -82,10 +82,19 @@ function ExpectDirect($name, [string[]]$extra, [bool]$ok) {
 }
 
 # Forventer adgang (ok=$true) eller afvisning (ok=$false).
+# A WFP refusal is immediate (measured 10–50 ms). A refusal that takes
+# seconds came from something else (dead network, fake DNS address), so it
+# proves nothing about the lock and is reported N/A, never PASS.
 function Expect($name, [string[]]$extra, [bool]$ok) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
     $r = CurlHead $extra
+    $ms = $sw.ElapsedMilliseconds
     $got = ($r.Code -eq 0)
     $txt = ('exit ' + $r.Code + ': ' + ($r.Text -replace '\s+', ' '))
+    if (-not $ok -and -not $got -and $r.Code -eq 7 -and $ms -gt 1000) {
+        Result $name 'N/A' ($txt + ' – afvisningen tog ' + $ms + ' ms; CLUCKIFYs filtre afviser på under 100 ms, så noget andet stoppede forbindelsen (dødt net eller falsk DNS-adresse)')
+        return
+    }
     if ($got -eq $ok) { Result $name 'PASS' $txt } else { Result $name 'FAIL' $txt }
 }
 
@@ -207,6 +216,16 @@ if ($script:mantra) {
 }
 foreach ($p in @($Curl, $NsLook)) {
     if (HasRule $p) { Log ('BEMÆRK: ' + $p + ' har allerede en regel – den fjernes først.'); [void](Unbind $p) }
+}
+# Software like Proxifier can leave fake loopback addresses in Windows' DNS
+# cache after it is closed (measured 2026-12-18: example.com -> 127.211.0.48).
+# Clearing the cache only drops cached answers; nothing else is changed.
+& ipconfig /flushdns | Out-Null
+Log 'Windows DNS-cache tømt (ipconfig /flushdns).'
+$host0 = ([uri]$Url).Host
+$fake = @(Resolve-DnsName -Name $host0 -Type A -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -like '127.*' } | ForEach-Object { $_.IPAddress })
+if ($fake.Count -gt 0) {
+    Log ('ADVARSEL: ' + $host0 + ' slås op til ' + ($fake -join ', ') + ' (loopback). Et omdirigeringsprogram (fx Proxifier) giver falske adresser – luk det, og start scriptet igen.')
 }
 $b0 = CurlHead @($Url)
 if ($b0.Code -eq 0) { Result 'curl direkte (udgangspunkt)' 'PASS' 'exit 0' }

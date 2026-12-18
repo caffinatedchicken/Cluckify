@@ -921,7 +921,7 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 		if strings.Contains(c.Tamper, "FAILED") || strings.Contains(c.Tamper, "refused") {
 			lvl = Failed
 		}
-		add("WFP integrity", lvl, "%s (at %s) – unacknowledged", c.Tamper, c.TamperAt.Local().Format("2006-01-02 15:04"))
+		add("WFP integrity", lvl, "%s (at %s) – unacknowledged", TranslateEvent(c.Tamper), c.TamperAt.Local().Format("2006-01-02 15:04"))
 	}
 	switch c.Mode {
 	case "safe", "strict":
@@ -958,7 +958,7 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 			}
 			add("WFP recovery", NotProtected, "unacknowledged: the block/lock of %s ended at %s because %s – not re-applied automatically", strings.Join(names, ", "), c.LostAt.Local().Format("2006-01-02 15:04"), tr(how))
 		} else {
-			add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", c.Lost)
+			add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", TranslateEvent(c.Lost))
 		}
 	}
 	return r

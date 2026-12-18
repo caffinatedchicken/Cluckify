@@ -4,6 +4,7 @@ package gui
 
 import (
 	"fmt"
+	"github.com/caffinatedchicken/Cluckify/internal/audit"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,6 +181,9 @@ func (a *App) showService(r svcResult) {
 	p := &a.sv
 	var rows []svcproto.ProviderInfo
 	setText(p.canary, "")
+	// Re-apply is only meaningful when Safe rules ended with the service;
+	// otherwise it is greyed out so it is not mistaken for "lock".
+	enable(p.bReapply, r.state == svcclient.Running && r.err == nil && r.resp != nil && r.resp.Status != nil && r.resp.Status.Canary != nil && len(r.resp.Status.Canary.Reapply) > 0)
 	switch {
 	case r.state == svcclient.NotInstalled:
 		setText(p.state, T("svc.st.notinstalled"))
@@ -320,12 +324,12 @@ func canaryText(c *svcproto.CanaryStatus) string {
 		parts = append(parts, "⚠ "+lostText(c))
 	}
 	if c.Tamper != "" {
-		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), c.Tamper))
+		parts = append(parts, "⚠ "+fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), audit.TranslateEvent(c.Tamper)))
 	}
 	if c.Error != "" {
 		parts = append(parts, T("err")+": "+c.Error)
 	} else if c.LastEvent != "" && c.Lost == "" {
-		parts = append(parts, T("svc.c.last")+" "+c.LastEvent)
+		parts = append(parts, T("svc.c.last")+" "+audit.TranslateEvent(c.LastEvent))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -432,7 +436,7 @@ func (a *App) watchResult(r svcResult) {
 		}
 		w.tamper = ""
 		if c.Tamper != "" {
-			w.tamper = fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), c.Tamper)
+			w.tamper = fmt.Sprintf(T("svc.w.tamper"), c.TamperAt.Local().Format("2006-01-02 15:04"), audit.TranslateEvent(c.Tamper))
 		}
 	}
 	var evs []watchEvent
@@ -500,7 +504,7 @@ func lostText(c *svcproto.CanaryStatus) string {
 		return ""
 	}
 	if len(c.LostApps) == 0 {
-		return c.Lost
+		return audit.TranslateEvent(c.Lost)
 	}
 	var names []string
 	for _, p := range c.LostApps {

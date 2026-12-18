@@ -203,7 +203,7 @@ func (c *canaryMgr) checkIdentityLocked() bool {
 		}
 		if ch, why := canary.IdentityChanged(*a); ch {
 			a.IdentityChanged = true
-			msg := fmt.Sprintf("Proxy binding %s → %s: %s – the binding still applies to this path; bind again to confirm the new file, or unbind", filepath.Base(a.Path), a.Endpoint, why)
+			msg := canary.IdentityWarning(filepath.Base(a.Path), a.Endpoint, why)
 			c.j.Tamper, c.j.TamperAt, c.j.LastEvent = msg, time.Now().UTC(), msg
 			c.log.printf("integrity: %s", msg)
 			changed = true
@@ -601,7 +601,11 @@ func (c *canaryMgr) blockStrictLocked(rule canary.AppRule) error {
 		}
 		return fmt.Errorf("Strict Lockdown block failed – nothing was changed: %w", err)
 	}
-	c.log.printf("app: blocked %s (%s) under Strict Lockdown (persistent + boot-time)", rule.Path, rule.AppID)
+	if rule.Kind == canary.KindProxy {
+		c.log.printf("app: bound %s (%s) to %s under Strict Lockdown (persistent + boot-time)", rule.Path, rule.AppID, rule.Endpoint)
+	} else {
+		c.log.printf("app: blocked %s (%s) under Strict Lockdown (persistent + boot-time)", rule.Path, rule.AppID)
+	}
 	return nil
 }
 
@@ -648,6 +652,7 @@ func (c *canaryMgr) appUnblock(path string) error {
 		return err
 	}
 	c.j.RemoveApp(appID)
+	c.j.Tamper = canary.MarkBindingRemoved(c.j.Tamper, p)
 	c.j.LastEvent = "program unblocked / unbound: " + p
 	if err := c.save(); err != nil {
 		return fmt.Errorf("unblocked, but the journal could not be written (%v) – the next service start may report the program as lost", err)
@@ -680,6 +685,7 @@ func (c *canaryMgr) unblockStrictLocked(appID, p string) error {
 	if err := wfpwrite.ApplyStrictSet(canary.StrictSet(&next)); err != nil {
 		return fmt.Errorf("unblock failed – the block is still in place: %w", err)
 	}
+	next.Tamper = canary.MarkBindingRemoved(next.Tamper, p)
 	next.LastEvent = "program unblocked (Strict Lockdown lifted): " + p
 	*c.j = next
 	if err := c.save(); err != nil {
