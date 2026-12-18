@@ -1,8 +1,15 @@
-**CLUCKIFY 0.3.0-alpha.17 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-alpha.18 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### What's new in 0.3.0-alpha.18 – WFP stage E: application proxy enforcement (test release)
+- **Lock a program to one CLUCKIFY port** (service, admin; Safe Recovery or Strict Lockdown): it may then only connect to that port. Direct internet, the local network, direct DNS, UDP/QUIC, IPv6 and other CLUCKIFY ports are blocked; the proxy also refuses it on every other port (identity = the program, not the port).
+- This is **enforcement, not routing**: set the program to use its port (SOCKS5 with remote DNS, or HTTP). Otherwise, or when the port is stopped, it has no network access – no fallback, with a clear warning.
+- From the Systemmonitor (select a connection → *Lock selected program …*) or Service → *Lock program …*; the program file is fingerprinted and a change raises a critical warning.
+- The self-test reports enforcement from what the program actually does (Windows' connection table), not just from the rules.
+- **Reinstall the service** from the extracted release folder. Checklist: docs/WFP_STAGE_E_TEST.md. Stage F is not started until stage E has passed on Windows.
 
 ### What's new in 0.3.0-alpha.17 – WFP stage D verified on Windows
 - Strict Lockdown for chosen programs passed all stage D tests on real Windows (crash, stop, disabled service, restarts, tamper repair, unlock, emergency recovery, ProtonVPN and Windows Firewall untouched).

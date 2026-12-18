@@ -94,7 +94,10 @@ func ServiceState() (State, uint32) {
 func Query(op string) (*svcproto.Response, error) { return QueryPath(op, "") }
 
 // QueryPath sends a request that carries a program path (stage C app ops).
-func QueryPath(op, path string) (*svcproto.Response, error) {
+func QueryPath(op, path string) (*svcproto.Response, error) { return QueryBind(op, path, "") }
+
+// QueryBind sends a request with a program path and an endpoint (stage E).
+func QueryBind(op, path, endpoint string) (*svcproto.Response, error) {
 	st, pid := ServiceState()
 	switch st {
 	case NotInstalled:
@@ -126,7 +129,7 @@ func QueryPath(op, path string) (*svcproto.Response, error) {
 		return nil, ErrImposter
 	}
 	var n uint32
-	req := svcproto.EncodeRequestPath(op, path)
+	req := svcproto.EncodeRequestBind(op, path, endpoint)
 	if err := syscall.WriteFile(h, req, &n, nil); err != nil {
 		return nil, fmt.Errorf("write: %w", err)
 	}

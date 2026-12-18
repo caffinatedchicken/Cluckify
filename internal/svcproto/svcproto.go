@@ -24,7 +24,7 @@ import (
 const Version = 1
 
 // Stage identifies what the service is allowed to do.
-const Stage = "D"
+const Stage = "E"
 
 // Names shared by the service, the recovery tool and the GUI.
 const (
@@ -83,6 +83,14 @@ const (
 	// OpAck acknowledges the unresolved loss / integrity warnings the
 	// service keeps (Lost, Tamper). Changes no WFP state, but the journal.
 	OpAck = "ack"
+	// Stage E (elevated clients only): bind a program to a CLUCKIFY
+	// endpoint – it may then only reach that endpoint (TCP, loopback);
+	// everything else is blocked. Path + Endpoint. Unbinding uses
+	// OpAppUnblock. OpAppReapply re-applies Safe Recovery rules that ended
+	// with the service (explicitly, never automatically).
+	OpAppBind       = "app-bind"
+	OpAppBindStrict = "app-bind-strict"
+	OpAppReapply    = "app-reapply"
 )
 
 // MaxPathLen bounds the program path in a request.
@@ -91,7 +99,8 @@ const MaxPathLen = 1024
 // IsWriteOp reports whether op changes WFP state (requires elevation).
 func IsWriteOp(op string) bool {
 	switch op {
-	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock, OpAppBlockStrict, OpAck:
+	case OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock, OpAppBlockStrict, OpAck,
+		OpAppBind, OpAppBindStrict, OpAppReapply:
 		return true
 	}
 	return false
@@ -99,14 +108,20 @@ func IsWriteOp(op string) bool {
 
 // needsPath reports whether op carries a program path.
 func needsPath(op string) bool {
-	return op == OpAppBlock || op == OpAppUnblock || op == OpAppBlockStrict
+	return op == OpAppBlock || op == OpAppUnblock || op == OpAppBlockStrict || op == OpAppBind || op == OpAppBindStrict
 }
+
+func needsEndpoint(op string) bool { return op == OpAppBind || op == OpAppBindStrict }
+
+// MaxEndpointLen bounds the endpoint in a request ("[::1]:65535").
+const MaxEndpointLen = 64
 
 // Request is one client request (one JSON object per line).
 type Request struct {
-	V    int    `json:"v"`
-	Op   string `json:"op"`
-	Path string `json:"path,omitempty"` // only for app-block / app-unblock
+	V        int    `json:"v"`
+	Op       string `json:"op"`
+	Path     string `json:"path,omitempty"`     // only for app operations
+	Endpoint string `json:"endpoint,omitempty"` // only for app-bind
 }
 
 // Response is the service's answer.
@@ -140,8 +155,13 @@ func ParseRequest(b []byte) (Request, error) {
 		return r, fmt.Errorf("%w: protocol version %d", ErrBadRequest, r.V)
 	}
 	switch r.Op {
-	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock, OpAppBlockStrict, OpAck:
+	case OpPing, OpStatus, OpCanarySafe, OpCanaryStrict, OpCanaryRemove, OpAppBlock, OpAppUnblock, OpAppBlockStrict, OpAck,
+		OpAppBind, OpAppBindStrict, OpAppReapply:
 		switch {
+		case needsEndpoint(r.Op) && (r.Endpoint == "" || len(r.Endpoint) > MaxEndpointLen):
+			return r, fmt.Errorf("%w: %s needs an endpoint (max %d bytes)", ErrBadRequest, r.Op, MaxEndpointLen)
+		case !needsEndpoint(r.Op) && r.Endpoint != "":
+			return r, fmt.Errorf("%w: %s takes no endpoint", ErrBadRequest, r.Op)
 		case needsPath(r.Op) && (r.Path == "" || len(r.Path) > MaxPathLen):
 			return r, fmt.Errorf("%w: %s needs a program path (max %d bytes)", ErrBadRequest, r.Op, MaxPathLen)
 		case !needsPath(r.Op) && r.Path != "":
@@ -154,6 +174,12 @@ func ParseRequest(b []byte) (Request, error) {
 
 // EncodeRequest returns the wire form of a request.
 func EncodeRequest(op string) []byte { return EncodeRequestPath(op, "") }
+
+// EncodeRequestBind returns the wire form of a bind request.
+func EncodeRequestBind(op, path, endpoint string) []byte {
+	b, _ := json.Marshal(Request{V: Version, Op: op, Path: path, Endpoint: endpoint})
+	return append(b, '\n')
+}
 
 // EncodeRequestPath returns the wire form of a request with a program path.
 func EncodeRequestPath(op, path string) []byte {
@@ -201,7 +227,10 @@ type CanaryStatus struct {
 	// found missing or disabled, and what the service did about it.
 	Tamper   string    `json:"tamper,omitempty"`
 	TamperAt time.Time `json:"tamperAt,omitempty"`
-	Error    string    `json:"error,omitempty"`
+	// Reapply lists Safe Recovery rules that ended with the service and can
+	// be re-applied on request (never automatically).
+	Reapply []AppStatus `json:"reapply,omitempty"`
+	Error   string      `json:"error,omitempty"`
 }
 
 // FirewallState is the Windows Firewall (Defender Firewall) profile state as
@@ -396,4 +425,8 @@ type AppStatus struct {
 	Expected int       `json:"expected"`
 	Present  int       `json:"present"`
 	Disabled int       `json:"disabled"`
+	// Stage E: "" = block, "proxy" = bound to Endpoint.
+	Kind            string `json:"kind,omitempty"`
+	Endpoint        string `json:"endpoint,omitempty"`
+	IdentityChanged bool   `json:"identityChanged,omitempty"`
 }

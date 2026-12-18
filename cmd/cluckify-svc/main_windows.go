@@ -89,8 +89,9 @@ func run(args []string) int {
 		return canaryCmd("ack")
 	}
 	fmt.Printf(`cluckify-svc %s – stage %s (canary test rules and chosen programs only)
-Stage D: the canary test rules (a non-existent executable) and blocking of up
-to 4 programs you choose, under ONE of two policies:
+Stage E: the canary test rules (a non-existent executable), and blocking of
+programs you choose or locking them to one CLUCKIFY port (up to 4 in all),
+under ONE of two policies:
   Safe Recovery   – the blocks end when the service stops or crashes, and
                     CLUCKIFY then warns that the programs were unblocked.
   Strict Lockdown – persistent + boot-time filters: the blocks stay through
@@ -107,7 +108,15 @@ The two policies never mix. Nothing system-wide is filtered.
   cluckify-svc canary status    show the canary state
   cluckify-svc app block "C:\path\program.exe"            block one program (Safe Recovery, admin)
   cluckify-svc app block --strict "C:\path\program.exe"   block one program (Strict Lockdown, admin)
-  cluckify-svc app unblock "C:\path\program.exe"          lift the block (admin)
+  cluckify-svc app unblock "C:\path\program.exe"          lift the block or binding (admin)
+  cluckify-svc app bind 127.0.0.1:3686 "C:\path\program.exe"
+                                 bind a program to a CLUCKIFY endpoint (Safe Recovery, admin):
+                                 it may then ONLY reach that endpoint – no direct internet,
+                                 LAN, DNS, UDP/QUIC or other endpoints. The program must be set
+                                 to use that proxy itself; otherwise it has no network access.
+  cluckify-svc app bind --strict 127.0.0.1:3686 "C:\path\program.exe"   same, Strict Lockdown
+  cluckify-svc app unbind "C:\path\program.exe"           remove the binding (admin)
+  cluckify-svc app reapply      re-apply Safe Recovery rules that ended with the service (admin)
   cluckify-svc app list                                    show blocked programs
   cluckify-svc ack              acknowledge loss / integrity warnings (admin)
   cluckify-svc version
@@ -184,7 +193,22 @@ func printCanary(c *svcproto.CanaryStatus) {
 		if a.Disabled > 0 {
 			state += fmt.Sprintf(" (%d DISABLED)", a.Disabled)
 		}
-		fmt.Printf("Blocked program:  %s – %s (%s, since %s)\n", a.Path, state, policy, a.Applied.Local().Format("2006-01-02 15:04:05"))
+		label := "Blocked program: "
+		if a.Kind == "proxy" {
+			label = "Bound program:   "
+			state = "only " + a.Endpoint + " – " + state
+			if a.IdentityChanged {
+				state += " – PROGRAM FILE CHANGED since it was bound"
+			}
+		}
+		fmt.Printf("%s %s – %s (%s, since %s)\n", label, a.Path, state, policy, a.Applied.Local().Format("2006-01-02 15:04:05"))
+	}
+	for _, r := range c.Reapply {
+		what := "block"
+		if r.Kind == "proxy" {
+			what = "binding to " + r.Endpoint
+		}
+		fmt.Printf("Ended (Safe):     %s – %s; re-apply with: cluckify-svc app reapply\n", r.Path, what)
 	}
 	switch {
 	case !c.ScopeChecked:
@@ -229,9 +253,19 @@ func appCmd(args []string) int {
 	switch sub {
 	case "list":
 		return canaryCmd("status")
+	case "reapply":
+		if !elevated() {
+			fmt.Println("This needs administrator rights: run it from an elevated prompt.")
+			return 2
+		}
+		return showResult(svcclient.QueryPath(svcproto.OpAppReapply, ""))
+	case "unbind":
+		sub = "unblock"
+	case "bind":
+		return bindCmd(args[1:])
 	case "block", "unblock":
 	default:
-		fmt.Println(`usage: cluckify-svc app block|unblock "C:\path\program.exe"  |  cluckify-svc app list`)
+		fmt.Println(`usage: cluckify-svc app block|unblock|unbind "C:\path\program.exe"  |  app bind [--strict] 127.0.0.1:PORT "C:\path\program.exe"  |  app reapply  |  app list`)
 		return 1
 	}
 	strict := false
@@ -277,6 +311,70 @@ func appCmd(args []string) int {
 			how = " under Strict Lockdown – the block stays through crashes, service stops and reboots until you unblock it"
 		}
 		fmt.Printf("OK: %sed %s%s\n", sub, path, how)
+	}
+	if resp.Status != nil {
+		printCanary(resp.Status.Canary)
+	}
+	return code
+}
+
+// bindCmd: app bind [--strict] ENDPOINT PATH
+func bindCmd(args []string) int {
+	strict := false
+	if len(args) > 0 && strings.EqualFold(args[0], "--strict") {
+		strict, args = true, args[1:]
+	}
+	if len(args) < 2 {
+		fmt.Println(`usage: cluckify-svc app bind [--strict] 127.0.0.1:PORT "C:\path\program.exe"`)
+		return 1
+	}
+	ep := args[0]
+	path := strings.Join(args[1:], " ")
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if !elevated() {
+		fmt.Println("This needs administrator rights: run it from an elevated prompt.")
+		return 2
+	}
+	op := svcproto.OpAppBind
+	if strict {
+		op = svcproto.OpAppBindStrict
+	}
+	resp, err := svcclient.QueryBind(op, path, ep)
+	if err != nil {
+		fmt.Println("ERROR:", err)
+		return 1
+	}
+	code := 0
+	if !resp.OK {
+		fmt.Println("FAILED:", resp.Error)
+		code = 1
+	} else {
+		pol := "Safe Recovery – ends if the service stops"
+		if strict {
+			pol = "Strict Lockdown – stays through crashes, service stops and reboots"
+		}
+		fmt.Printf("OK: %s may now ONLY reach %s (%s).\n", path, ep, pol)
+		fmt.Println("    Set the program to use that proxy (SOCKS5 with remote DNS, or HTTP); otherwise it has no network access.")
+	}
+	if resp.Status != nil {
+		printCanary(resp.Status.Canary)
+	}
+	return code
+}
+
+func showResult(resp *svcproto.Response, err error) int {
+	if err != nil {
+		fmt.Println("ERROR:", err)
+		return 1
+	}
+	code := 0
+	if !resp.OK {
+		fmt.Println("FAILED:", resp.Error)
+		code = 1
+	} else {
+		fmt.Println("OK")
 	}
 	if resp.Status != nil {
 		printCanary(resp.Status.Canary)

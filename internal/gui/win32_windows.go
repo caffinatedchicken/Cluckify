@@ -236,6 +236,7 @@ const (
 
 	MF_STRING       = 0x0
 	MF_SEPARATOR    = 0x800
+	MF_GRAYED       = 0x1
 	TPM_RIGHTBUTTON = 0x2
 	TPM_RETURNCMD   = 0x100
 

@@ -136,8 +136,9 @@ func install() error {
 		return err
 	}
 	fmt.Println("CLUCKIFY service", version.Version, "– stage", svcproto.Stage)
-	fmt.Println("Stage D: the service reads the Windows Filtering Platform, runs the canary tests and can block")
-	fmt.Println("up to 4 programs YOU choose, under Safe Recovery or Strict Lockdown. Nothing else is filtered.")
+	fmt.Println("Stage E: the service reads the Windows Filtering Platform, runs the canary tests, and can block")
+	fmt.Println("programs YOU choose or lock them to one CLUCKIFY port (up to 4 in all), under Safe Recovery or")
+	fmt.Println("Strict Lockdown. Nothing else is filtered.")
 	if err := protectDir(dir, svcproto.InstallDirSDDL); err != nil {
 		return fmt.Errorf("prepare %s: %w", dir, err)
 	}
@@ -191,7 +192,7 @@ func install() error {
 
 	cfg := mgr.Config{
 		DisplayName:  svcproto.ServiceDisplayName,
-		Description:  "CLUCKIFY privacy gateway – stage D: WFP status, canary tests, and blocking of programs you choose (Safe Recovery or Strict Lockdown).",
+		Description:  "CLUCKIFY privacy gateway – stage E: WFP status, canary tests, blocking of programs you choose and locking them to a CLUCKIFY port (Safe Recovery or Strict Lockdown).",
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,
 		SidType:      windows.SERVICE_SID_TYPE_UNRESTRICTED,

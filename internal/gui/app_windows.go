@@ -167,6 +167,8 @@ type App struct {
 	sysNote, sysSearch, sysUDP, sysAuto, sysRefresh HWND
 	sysList                                         *vlist
 	sys                                             []sysRow
+	sysBindBtn                                      HWND
+	bindSeen                                        map[string]bool
 	bypassCount                                     int
 
 	// rules
@@ -551,6 +553,7 @@ func (a *App) build() {
 	a.sysAuto = a.check(T("sys.auto"), nil)
 	setChecked(a.sysAuto, true)
 	a.sysRefresh = a.button(T("btn.refresh"), roleButton, func() { a.refreshSys(true) })
+	a.sysBindBtn = a.button(T("bind.sysbtn"), roleButton, a.sysBind)
 	a.sysList = a.list([]colDef{{"col.app", 160}, {"col.pid", 60}, {"col.proto", 55}, {"col.local", 190}, {"col.remote", 220}, {"col.state", 105}, {"col.protection", 230}},
 		a.sysCell, a.sysColor, func(r int) string {
 			if r < len(a.sys) {
@@ -793,6 +796,7 @@ func (a *App) layout() {
 		move(a.sysUDP, x0+S(312), y+S(44), S(100), rowH)
 		move(a.sysAuto, x0+S(420), y+S(44), S(170), rowH)
 		move(a.sysRefresh, x0+S(600), y+S(42), S(120), S(30))
+		move(a.sysBindBtn, x0+S(730), y+S(42), S(260), S(30))
 		move(a.sysList.h, x0, y+S(82), cw, ch-S(82))
 	case pgRules:
 		move(a.rulesNote, x0, y, cw, S(40))
@@ -2221,6 +2225,18 @@ func (a *App) killSwitchNotices() {
 		a.errSeen[e.ID] = e.Err
 	}
 	lines = append(lines, a.watchLines()...)
+	// Bound programs whose endpoint is not running have no network access
+	// (fail-closed, no fallback) – say so once, and keep the line.
+	bl := a.bindingLines()
+	seen := map[string]bool{}
+	for _, l := range bl {
+		seen[l] = true
+		if !a.bindSeen[l] {
+			a.notify(notify.Critical, "bind:"+l, T("bind.down.title"), l, true)
+		}
+	}
+	a.bindSeen = seen
+	lines = append(lines, bl...)
 	rows := 0
 	if len(lines) > 0 {
 		setText(a.dashAlert, fmt.Sprintf(T("dash.crit"), len(lines))+"\n⚠ "+strings.Join(lines, "\n⚠ "))

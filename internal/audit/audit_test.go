@@ -448,3 +448,50 @@ func TestStrictBlockAndIntegrityAudit(t *testing.T) {
 		}
 	}
 }
+
+func TestLockAuditJudgesObservedTraffic(t *testing.T) {
+	ff := `C:\Program Files\Mozilla Firefox\firefox.exe`
+	c := &svcproto.CanaryStatus{ScopeChecked: true, Apps: []svcproto.AppStatus{{Path: ff, Kind: "proxy", Endpoint: "127.0.0.1:3686", Expected: 5, Present: 5}}}
+	level := func(obs map[string]Observation) (rules, enf Level) {
+		for _, r := range lockChecks(c, obs) {
+			switch {
+			case r.Key == "WFP proxy lock":
+				rules = r.Level
+			case r.Key == "WFP proxy enforcement" && r.Level != Assumed:
+				enf = r.Level
+			}
+		}
+		return
+	}
+	key := strings.ToLower(ff)
+	if r, e := level(map[string]Observation{key: {Running: true, ToEndpoint: 3}}); r != Verified || e != Verified {
+		t.Fatalf("clean: %v %v", r, e)
+	}
+	// Rules present but a direct connection observed: enforcement FAILED.
+	if _, e := level(map[string]Observation{key: {Running: true, ToEndpoint: 3, Other: []string{"93.184.215.14:443"}}}); e != Failed {
+		t.Fatalf("bypass: %v", e)
+	}
+	// Nothing observed is never "verified".
+	if _, e := level(map[string]Observation{}); e == Verified {
+		t.Fatal("not running reported as verified")
+	}
+	if _, e := level(nil); e == Verified {
+		t.Fatal("no observation reported as verified")
+	}
+	// UDP/DNS always stays assumed.
+	assumed := false
+	for _, r := range lockChecks(c, nil) {
+		if r.Key == "WFP proxy enforcement" && r.Level == Assumed && strings.Contains(r.Detail, "DNS") {
+			assumed = true
+		}
+	}
+	if !assumed {
+		t.Fatal("UDP/DNS not reported as assumed")
+	}
+	// Proxy locks are not reported as program blocks.
+	for _, r := range canaryChecks(c, 7) {
+		if r.Key == "WFP program block" {
+			t.Fatal("lock reported as a block")
+		}
+	}
+}

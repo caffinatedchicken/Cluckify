@@ -34,7 +34,9 @@ type List struct {
 	checked time.Time
 	mod     time.Time
 	size    int64
-	set     map[string]string // lower-case path → path
+	set     map[string]string // lower-case path → path (blocked programs)
+	bound   map[string]string // lower-case path → endpoint (proxy bindings)
+	all     []string          // every program path with a rule (blocks and bindings)
 	strict  bool              // blocks are Strict Lockdown (persist without the service)
 	now     func() time.Time
 }
@@ -44,7 +46,9 @@ func New(path string) *List { return &List{path: path, now: time.Now} }
 
 type journal struct {
 	Apps []struct {
-		Path string `json:"path"`
+		Path     string `json:"path"`
+		Kind     string `json:"kind"`
+		Endpoint string `json:"endpoint"`
 	} `json:"apps"`
 	AppMode string `json:"appMode"`
 }
@@ -57,7 +61,7 @@ func (l *List) refreshLocked() {
 	l.checked = now
 	st, err := os.Stat(l.path)
 	if err != nil {
-		l.set, l.mod, l.size, l.strict = map[string]string{}, time.Time{}, 0, false
+		l.set, l.bound, l.all, l.mod, l.size, l.strict = map[string]string{}, map[string]string{}, nil, time.Time{}, 0, false
 		return
 	}
 	if l.set != nil && st.ModTime().Equal(l.mod) && st.Size() == l.size {
@@ -71,13 +75,22 @@ func (l *List) refreshLocked() {
 	if json.Unmarshal(b, &j) != nil {
 		return // keep the last known list (the service reports a corrupt journal)
 	}
-	set := map[string]string{}
+	set, bound := map[string]string{}, map[string]string{}
+	var all []string
 	for _, a := range j.Apps {
 		if a.Path != "" {
+			all = append(all, a.Path)
+		}
+		switch {
+		case a.Path == "":
+		case a.Kind == "proxy":
+			bound[strings.ToLower(a.Path)] = a.Endpoint
+		default:
 			set[strings.ToLower(a.Path)] = a.Path
 		}
 	}
-	l.set, l.mod, l.size, l.strict = set, st.ModTime(), st.Size(), j.AppMode == "strict"
+	sort.Strings(all)
+	l.set, l.bound, l.all, l.mod, l.size, l.strict = set, bound, all, st.ModTime(), st.Size(), j.AppMode == "strict"
 }
 
 // Strict reports whether the blocks are Strict Lockdown blocks: Windows
@@ -116,7 +129,7 @@ func (l *List) Count() int {
 	return len(l.set)
 }
 
-// Paths returns the blocked program paths (sorted).
+// Paths returns every program path with a rule – blocked or bound (sorted).
 func (l *List) Paths() []string {
 	if l == nil {
 		return nil
@@ -124,10 +137,32 @@ func (l *List) Paths() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.refreshLocked()
-	out := make([]string, 0, len(l.set))
-	for _, p := range l.set {
-		out = append(out, p)
+	return append([]string(nil), l.all...)
+}
+
+// BoundTo returns the CLUCKIFY endpoint a program is bound to (stage E),
+// or "" if it is not bound.
+func (l *List) BoundTo(exePath string) string {
+	if l == nil || exePath == "" {
+		return ""
 	}
-	sort.Strings(out)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refreshLocked()
+	return l.bound[strings.ToLower(exePath)]
+}
+
+// Bindings returns program path → endpoint for all proxy bindings.
+func (l *List) Bindings() map[string]string {
+	out := map[string]string{}
+	if l == nil {
+		return out
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refreshLocked()
+	for k, v := range l.bound {
+		out[k] = v
+	}
 	return out
 }

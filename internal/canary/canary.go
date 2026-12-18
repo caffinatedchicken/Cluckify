@@ -62,17 +62,22 @@ type FilterSpec struct {
 	Layer      string
 	Persistent bool
 	BootTime   bool
+	// Permit marks the one permit filter of a proxy binding (stage E): it
+	// allows the program exactly one TCP destination, Remote ("127.0.0.1:3686"
+	// or "[::1]:3686"). All other filters are blocks.
+	Permit bool
+	Remote string
 }
 
 // Expected returns the filters a mode must have (none for ModeNone).
 func Expected(m Mode) []FilterSpec {
 	switch m {
 	case ModeSafe:
-		return []FilterSpec{{SafeV4Key, LayerConnectV4, false, false}, {SafeV6Key, LayerConnectV6, false, false}}
+		return []FilterSpec{{Key: SafeV4Key, Layer: LayerConnectV4, Persistent: false, BootTime: false}, {Key: SafeV6Key, Layer: LayerConnectV6, Persistent: false, BootTime: false}}
 	case ModeStrict:
 		return []FilterSpec{
-			{StrictV4Key, LayerConnectV4, true, false}, {StrictV6Key, LayerConnectV6, true, false},
-			{BootV4Key, LayerConnectV4, false, true}, {BootV6Key, LayerConnectV6, false, true},
+			{Key: StrictV4Key, Layer: LayerConnectV4, Persistent: true, BootTime: false}, {Key: StrictV6Key, Layer: LayerConnectV6, Persistent: true, BootTime: false},
+			{Key: BootV4Key, Layer: LayerConnectV4, Persistent: false, BootTime: true}, {Key: BootV6Key, Layer: LayerConnectV6, Persistent: false, BootTime: true},
 		}
 	}
 	return nil
@@ -157,7 +162,7 @@ func CompareSpecs(exp []FilterSpec, fs []Filter) Presence {
 	for _, e := range exp {
 		want[e.Key] = true
 		f, ok := have[e.Key]
-		if !ok || f.Persistent != e.Persistent || f.BootTime != e.BootTime || f.Layer != e.Layer {
+		if !ok || f.Persistent != e.Persistent || f.BootTime != e.BootTime || f.Layer != e.Layer || (f.Action == "permit") != e.Permit {
 			p.Missing = append(p.Missing, e.Key)
 			continue
 		}
@@ -186,10 +191,14 @@ type Journal struct {
 	Lost    string    `json:"lost,omitempty"` // unacknowledged Safe Recovery loss
 	// LostApps / LostUnclean describe a lost program block in structured
 	// form, so the GUI can show it in the user's language.
-	LostApps    []string  `json:"lostApps,omitempty"`
-	LostUnclean bool      `json:"lostUnclean,omitempty"`
-	LostAt      time.Time `json:"lostAt,omitempty"`
-	LastEvent   string    `json:"lastEvent,omitempty"`
+	LostApps    []string `json:"lostApps,omitempty"`
+	LostUnclean bool     `json:"lostUnclean,omitempty"`
+	// LostRules are the Safe Recovery rules that ended with the service.
+	// They are never re-applied automatically; the user can re-apply them
+	// explicitly (app reapply), after the program identity is re-checked.
+	LostRules []AppRule `json:"lostRules,omitempty"`
+	LostAt    time.Time `json:"lostAt,omitempty"`
+	LastEvent string    `json:"lastEvent,omitempty"`
 	// Apps are programs blocked by CLUCKIFY, all under the same policy:
 	// AppMode "" / "safe" = Safe Recovery (stage C, dynamic, dies with the
 	// service); "strict" = Strict Lockdown (stage D, persistent + boot-time,
@@ -204,12 +213,28 @@ type Journal struct {
 	TamperAt time.Time `json:"tamperAt,omitempty"`
 }
 
-// AppRule is one program blocked by CLUCKIFY.
+// AppRule is one program rule: a block (stage C/D) or a proxy binding
+// (stage E: the program may only reach its CLUCKIFY endpoint).
 type AppRule struct {
 	Path    string    `json:"path"`
 	AppID   string    `json:"appId"`
 	Applied time.Time `json:"applied"`
+	// Kind is "" for a block, KindProxy for a proxy binding.
+	Kind string `json:"kind,omitempty"`
+	// Endpoint is the only destination a bound program may reach
+	// ("127.0.0.1:3686" or "[::1]:3686").
+	Endpoint string `json:"endpoint,omitempty"`
+	// Identity of the program file when it was bound: WFP matches the path
+	// only, so a changed file is reported (not silently trusted).
+	SHA256  string    `json:"sha256,omitempty"`
+	Size    int64     `json:"size,omitempty"`
+	ModTime time.Time `json:"modTime,omitempty"`
+	// IdentityChanged is set once the file no longer matches SHA256.
+	IdentityChanged bool `json:"identityChanged,omitempty"`
 }
+
+// KindProxy marks a proxy binding.
+const KindProxy = "proxy"
 
 // HashFor returns the integrity hash of a journal's rule set.
 func HashFor(m Mode, appID string, apps ...AppRule) string {
@@ -222,6 +247,9 @@ func HashFor(m Mode, appID string, apps ...AppRule) string {
 	// stage C keep their hash.
 	for _, a := range apps {
 		fmt.Fprintf(h, "app %s %s\n", strings.ToLower(a.AppID), a.Path)
+		if a.Kind != "" { // stage C/D journals keep their hash
+			fmt.Fprintf(h, "kind %s %s %s\n", a.Kind, a.Endpoint, a.SHA256)
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -258,10 +286,10 @@ func nameKey(ns, appID, layer string) string {
 func AppKeys(appID string) [4]FilterSpec {
 	key := func(layer string) string { return nameKey("cluckify-app", appID, layer) }
 	return [4]FilterSpec{
-		{key(LayerConnectV4), LayerConnectV4, false, false},
-		{key(LayerConnectV6), LayerConnectV6, false, false},
-		{key(LayerRecvV4), LayerRecvV4, false, false},
-		{key(LayerRecvV6), LayerRecvV6, false, false},
+		{Key: key(LayerConnectV4), Layer: LayerConnectV4, Persistent: false, BootTime: false},
+		{Key: key(LayerConnectV6), Layer: LayerConnectV6, Persistent: false, BootTime: false},
+		{Key: key(LayerRecvV4), Layer: LayerRecvV4, Persistent: false, BootTime: false},
+		{Key: key(LayerRecvV6), Layer: LayerRecvV6, Persistent: false, BootTime: false},
 	}
 }
 
@@ -274,22 +302,26 @@ func AppKeys(appID string) [4]FilterSpec {
 func StrictAppKeys(appID string) [6]FilterSpec {
 	key := func(kind, layer string) string { return nameKey("cluckify-app-strict-"+kind, appID, layer) }
 	return [6]FilterSpec{
-		{key("p", LayerConnectV4), LayerConnectV4, true, false},
-		{key("p", LayerConnectV6), LayerConnectV6, true, false},
-		{key("p", LayerRecvV4), LayerRecvV4, true, false},
-		{key("p", LayerRecvV6), LayerRecvV6, true, false},
-		{key("b", LayerConnectV4), LayerConnectV4, false, true},
-		{key("b", LayerConnectV6), LayerConnectV6, false, true},
+		{Key: key("p", LayerConnectV4), Layer: LayerConnectV4, Persistent: true, BootTime: false},
+		{Key: key("p", LayerConnectV6), Layer: LayerConnectV6, Persistent: true, BootTime: false},
+		{Key: key("p", LayerRecvV4), Layer: LayerRecvV4, Persistent: true, BootTime: false},
+		{Key: key("p", LayerRecvV6), Layer: LayerRecvV6, Persistent: true, BootTime: false},
+		{Key: key("b", LayerConnectV4), Layer: LayerConnectV4, Persistent: false, BootTime: true},
+		{Key: key("b", LayerConnectV6), Layer: LayerConnectV6, Persistent: false, BootTime: true},
 	}
 }
 
-// KeysFor returns a blocked program's filters under the journal's policy.
-func (j *Journal) KeysFor(appID string) []FilterSpec {
-	if j.AppMode == ModeStrict {
-		k := StrictAppKeys(appID)
+// KeysFor returns a program rule's filters under the journal's policy.
+func (j *Journal) KeysFor(a AppRule) []FilterSpec {
+	strict := j.AppMode == ModeStrict
+	if a.Kind == KindProxy {
+		return ProxyKeys(a.AppID, a.Endpoint, strict)
+	}
+	if strict {
+		k := StrictAppKeys(a.AppID)
 		return k[:]
 	}
-	k := AppKeys(appID)
+	k := AppKeys(a.AppID)
 	return k[:]
 }
 
@@ -297,7 +329,7 @@ func (j *Journal) KeysFor(appID string) []FilterSpec {
 func ExpectedFor(j *Journal) []FilterSpec {
 	exp := Expected(j.Mode)
 	for _, a := range j.Apps {
-		exp = append(exp, j.KeysFor(a.AppID)...)
+		exp = append(exp, j.KeysFor(a)...)
 	}
 	return exp
 }
@@ -321,6 +353,7 @@ type Bound struct {
 	Spec  FilterSpec
 	AppID string
 	App   bool // a chosen program (false: the canary)
+	Proxy bool // part of a proxy binding (stage E)
 }
 
 // StrictSet is the complete persistent + boot-time rule set the journal
@@ -330,13 +363,13 @@ func StrictSet(j *Journal) []Bound {
 	var out []Bound
 	if j.Mode == ModeStrict {
 		for _, s := range Expected(ModeStrict) {
-			out = append(out, Bound{s, j.AppID, false})
+			out = append(out, Bound{s, j.AppID, false, false})
 		}
 	}
 	if j.AppMode == ModeStrict {
 		for _, a := range j.Apps {
-			for _, s := range StrictAppKeys(a.AppID) {
-				out = append(out, Bound{s, a.AppID, true})
+			for _, s := range j.KeysFor(a) {
+				out = append(out, Bound{s, a.AppID, true, a.Kind == KindProxy})
 			}
 		}
 	}
@@ -462,6 +495,7 @@ func OnStart(j *Journal, live []Filter, now time.Time) (StartAction, string) {
 			how = "the service process ended uncleanly (crash or kill)"
 		}
 		appsLost = "program block(s) removed because " + how + " – these programs had unrestricted network access from then on and are NOT blocked again automatically: " + strings.Join(names, ", ")
+		j.LostRules = append([]AppRule(nil), j.Apps...)
 		j.Apps, j.AppMode = nil, ModeNone
 		j.LostApps, j.LostUnclean = names, unclean
 		j.Lost, j.LostAt, j.LastEvent = appsLost, now, appsLost

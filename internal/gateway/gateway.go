@@ -70,6 +70,8 @@ type instance struct {
 type Gateway struct {
 	// ProgramBlocked is passed to every endpoint (see proxy.Server).
 	ProgramBlocked func(pid int) (path string, blocked bool)
+	// ProgramBinding is passed to every endpoint (see proxy.Server).
+	ProgramBinding func(pid int) (path, endpoint string)
 	Mon            *monitor.Monitor
 	Lookup         proxy.ProcessLookup
 	Adapter        proxy.AdapterCheck // optional override (tests)
@@ -305,6 +307,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 			srv := proxy.New(g.Mon, nil)
 			srv.Lookup = g.Lookup
 			srv.ProgramBlocked = g.ProgramBlocked
+			srv.ProgramBinding = g.ProgramBinding
 			if g.Adapter != nil {
 				srv.Adapter = g.Adapter
 			}

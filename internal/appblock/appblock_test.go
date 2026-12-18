@@ -62,3 +62,21 @@ func TestStrictFollowsJournal(t *testing.T) {
 		t.Fatal("safe block reported as strict")
 	}
 }
+
+func TestBindingsAreNotBlocks(t *testing.T) {
+	p := filepath.Join(t.TempDir(), JournalName)
+	l := New(p)
+	os.WriteFile(p, []byte(`{"apps":[{"path":"C:\\FF\\firefox.exe","kind":"proxy","endpoint":"127.0.0.1:3686"},{"path":"C:\\Windows\\System32\\curl.exe"}]}`), 0o600)
+	if l.Blocked(`C:\FF\firefox.exe`) {
+		t.Fatal("a bound program must not be refused as blocked")
+	}
+	if got := l.BoundTo(`c:\ff\FIREFOX.exe`); got != "127.0.0.1:3686" {
+		t.Fatalf("bound to %q", got)
+	}
+	if !l.Blocked(`C:\Windows\System32\curl.exe`) || l.BoundTo(`C:\Windows\System32\curl.exe`) != "" {
+		t.Fatal("block mixed up with binding")
+	}
+	if ps := l.Paths(); len(ps) != 2 {
+		t.Fatalf("paths %v", ps)
+	}
+}

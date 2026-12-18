@@ -112,7 +112,7 @@ func (s *service) invalidate() {
 }
 
 // write runs a write operation (stage B canary, stage C program blocks).
-func (s *service) write(op, path string) error {
+func (s *service) write(op, path, endpoint string) error {
 	defer s.invalidate()
 	switch op {
 	case svcproto.OpCanarySafe:
@@ -127,6 +127,12 @@ func (s *service) write(op, path string) error {
 		return s.can.appBlock(path, canary.ModeStrict)
 	case svcproto.OpAck:
 		return s.can.ack()
+	case svcproto.OpAppBind:
+		return s.can.appBind(path, endpoint, canary.ModeSafe)
+	case svcproto.OpAppBindStrict:
+		return s.can.appBind(path, endpoint, canary.ModeStrict)
+	case svcproto.OpAppReapply:
+		return s.can.reapply()
 	case svcproto.OpAppUnblock:
 		return s.can.appUnblock(path)
 	}
@@ -270,8 +276,8 @@ func (p *pipeServer) handle(h windows.Handle) {
 			if eerr := clientElevated(h); eerr != nil {
 				err = fmt.Errorf("%w: %s requires an elevated (administrator) client: %v", svcproto.ErrBadRequest, r.Op, eerr)
 			} else {
-				p.s.log.printf("write %s %s from pid %d (%s)", r.Op, r.Path, pid, client)
-				if werr := p.s.write(r.Op, r.Path); werr != nil {
+				p.s.log.printf("write %s %s %s from pid %d (%s)", r.Op, r.Path, r.Endpoint, pid, client)
+				if werr := p.s.write(r.Op, r.Path, r.Endpoint); werr != nil {
 					// The operation itself failed (not a bad request): report it.
 					resp.Error = werr.Error()
 					p.s.log.printf("write %s failed: %v", r.Op, werr)

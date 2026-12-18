@@ -2,6 +2,15 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-alpha.18 – WFP stage E: application proxy enforcement (awaiting Windows verification)
+- **Proxy bindings:** `cluckify-svc app bind [--strict] 127.0.0.1:PORT "program.exe"`, GUI from the file picker or the Systemmonitor (menu of CLUCKIFY ports × Safe/Strict), unbind, re-apply ended Safe rules on request. WFP: blocks for everything + one soft permit (TCP to exactly the port), Strict adds boot-time blocks; scope check accepts only that exact permit (mutation-tested).
+- **Proxy-side identity:** every port refuses programs bound to another port (process image path, not the port); covers VPN hard permits on loopback.
+- **File identity:** SHA-256 at binding, checked at start and every 30 s; a change is a critical integrity warning.
+- **No fallback:** critical warning when a binding's port is not running; kill switch per profile unchanged.
+- **Audit:** enforcement verified only by observing the program's established TCP connections; any other destination = failed; UDP/DNS/boot assumed.
+- **Tests:** endpoint validation, key shape (Safe 5, Strict 7, v6 layer, endpoint-dependent keys), scope (exact permit only – 10 mutations), permit vs block in CompareSpecs, hash covers kind/endpoint/sha (stage C/D journals unchanged), Safe bindings kept for re-apply, file identity, appblock bindings ≠ blocks, proxy refusal on other ports, audit judgement, protocol.
+- **Not yet verified on Windows** – see docs/WFP_STAGE_E_TEST.md. Stage F not started.
+
 ## ✅ Stage D complete on Windows – 2026-12-18 (alpha.16) + alpha.17 fix
 All items of docs/WFP_STAGE_D_TEST.md passed on real Windows (ProtonVPN, Windows Firewall and ESET present):
 - **Persistence:** the Strict Lockdown block of curl.exe held through a service crash, a clean stop, the service set to disabled, and two Windows restarts (once with the service binary missing – Windows alone enforced it); after the alpha.16 install fix the service starts by itself after a restart and reports "intact".

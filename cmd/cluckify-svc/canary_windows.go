@@ -122,6 +122,7 @@ func (c *canaryMgr) start() {
 	if act == canary.StartRepair {
 		c.repairLocked(msg)
 	}
+	c.checkIdentityLocked()
 	c.save()
 }
 
@@ -166,7 +167,13 @@ func (c *canaryMgr) verify() {
 	}
 	defer unlock()
 	c.reload()
-	if c.err != nil || c.j.Class() != canary.ModeStrict {
+	if c.err != nil {
+		return
+	}
+	if c.checkIdentityLocked() {
+		c.save()
+	}
+	if c.j.Class() != canary.ModeStrict {
 		return
 	}
 	raw, err := wfpread.Read()
@@ -180,6 +187,73 @@ func (c *canaryMgr) verify() {
 	}
 	c.repairLocked(msg + " (found by the periodic integrity check)")
 	c.save()
+}
+
+// checkIdentityLocked reports (once per change) bound programs whose file
+// no longer matches the one that was bound. WFP matches the path only: a
+// replaced file would inherit the binding's permit, so this is an integrity
+// event. The binding stays (still fail-closed: it can only reach its
+// endpoint, whose profile then applies). Returns whether the journal changed.
+func (c *canaryMgr) checkIdentityLocked() bool {
+	changed := false
+	for i := range c.j.Apps {
+		a := &c.j.Apps[i]
+		if a.IdentityChanged {
+			continue
+		}
+		if ch, why := canary.IdentityChanged(*a); ch {
+			a.IdentityChanged = true
+			msg := fmt.Sprintf("Proxy binding %s → %s: %s – the binding still applies to this path; bind again to confirm the new file, or unbind", filepath.Base(a.Path), a.Endpoint, why)
+			c.j.Tamper, c.j.TamperAt, c.j.LastEvent = msg, time.Now().UTC(), msg
+			c.log.printf("integrity: %s", msg)
+			changed = true
+		}
+	}
+	return changed
+}
+
+// reapply re-applies the Safe Recovery rules that ended with the service –
+// only when the user asks for it, and only for programs whose file is still
+// the one that was bound.
+func (c *canaryMgr) reapply() error {
+	c.mu.Lock()
+	unlock, err := c.lock()
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	c.reload()
+	rules := append([]canary.AppRule(nil), c.j.LostRules...)
+	unlock()
+	c.mu.Unlock()
+	if len(rules) == 0 {
+		return errors.New("nothing to re-apply")
+	}
+	var problems []string
+	for _, r := range rules {
+		if ch, why := canary.IdentityChanged(r); ch {
+			problems = append(problems, r.Path+": "+why+" – not re-applied")
+			continue
+		}
+		if err := c.appAdd(r.Path, canary.ModeSafe, r.Endpoint); err != nil && !strings.Contains(err.Error(), "already") {
+			problems = append(problems, r.Path+": "+err.Error())
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if unlock, err := c.lock(); err == nil {
+		c.reload()
+		if c.err == nil {
+			c.j.LostRules = nil
+			c.j.Lost, c.j.LostApps, c.j.LostUnclean, c.j.LostAt = "", nil, false, time.Time{}
+			c.save()
+		}
+		unlock()
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 // ack acknowledges the loss and integrity warnings kept in the journal.
@@ -257,7 +331,7 @@ func (c *canaryMgr) apply(mode canary.Mode) error {
 	}
 	live := wfpwrite.Owned(raw)
 	// Only one mode at a time, and never on top of foreign-looking objects.
-	if probs := canary.ScopeProblems(live, canary.AllowedIDs(c.j, appID)...); len(probs) > 0 {
+	if probs := canary.Scope(c.j, appID, live); len(probs) > 0 {
 		return fmt.Errorf("existing CLUCKIFY objects fail the scope check – remove them first: %s", strings.Join(probs, "; "))
 	}
 	// No direct Safe ↔ Strict switching (see canary.CheckTransition): the
@@ -390,7 +464,20 @@ func windowsDir() string {
 
 // appBlock blocks one program under Safe Recovery (stage C) or Strict
 // Lockdown (stage D).
-func (c *canaryMgr) appBlock(path string, mode canary.Mode) error {
+func (c *canaryMgr) appBlock(path string, mode canary.Mode) error { return c.appAdd(path, mode, "") }
+
+// appBind binds one program to a CLUCKIFY endpoint (stage E): it may then
+// only reach that endpoint; everything else is blocked.
+func (c *canaryMgr) appBind(path, endpoint string, mode canary.Mode) error {
+	ep, err := canary.ValidateEndpoint(endpoint)
+	if err != nil {
+		return err
+	}
+	return c.appAdd(path, mode, ep)
+}
+
+// appAdd adds a block (endpoint "") or a proxy binding.
+func (c *canaryMgr) appAdd(path string, mode canary.Mode, endpoint string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	unlock, err := c.lock()
@@ -426,31 +513,46 @@ func (c *canaryMgr) appBlock(path string, mode canary.Mode) error {
 		return err
 	}
 	canaryID, _ := wfpwrite.NTAppID(canary.Path(c.install))
-	if probs := canary.ScopeProblems(live, canary.AllowedIDs(c.j, canaryID)...); len(probs) > 0 {
+	if probs := canary.Scope(c.j, canaryID, live); len(probs) > 0 {
 		return fmt.Errorf("existing CLUCKIFY objects fail the scope check – remove them first: %s", strings.Join(probs, "; "))
 	}
 	rule := canary.AppRule{Path: clean, AppID: appID, Applied: time.Now().UTC()}
+	what := "program blocked"
+	if endpoint != "" {
+		// Record the program's identity: WFP matches the path only, so a
+		// replaced file must be reported, not silently trusted.
+		sum, size, mod, err := canary.Identity(clean)
+		if err != nil {
+			return fmt.Errorf("%s: cannot read the program file: %w", clean, err)
+		}
+		rule.Kind, rule.Endpoint, rule.SHA256, rule.Size, rule.ModTime = canary.KindProxy, endpoint, sum, size, mod
+		what = "program bound to " + endpoint
+	}
 	if mode == canary.ModeStrict {
 		return c.blockStrictLocked(rule)
 	}
 	if err := c.ensureSafe(); err != nil {
 		return err
 	}
-	if err := c.safe.AddApp(appID); err != nil {
+	specs := c.j.KeysFor(rule)
+	if c.j.AppMode == canary.ModeStrict { // cannot happen (CheckAppBlock), but never mix
+		return errors.New("Strict Lockdown is active")
+	}
+	if err := c.safe.AddApp(appID, specs, rule.Kind == canary.KindProxy); err != nil {
 		return err // one transaction: nothing was added
 	}
 	c.j.Apps = append(c.j.Apps, rule)
 	c.j.AppMode = canary.ModeNone
-	c.j.LastEvent = "program blocked (Safe Recovery): " + clean
+	c.j.LastEvent = what + " (Safe Recovery): " + clean
 	if err := c.save(); err != nil {
 		// Never leave a rule the journal does not know about: roll back.
 		c.j.RemoveApp(appID)
-		if rerr := c.safe.RemoveApp(appID); rerr != nil {
+		if rerr := c.safe.RemoveApp(appID, specs); rerr != nil {
 			return fmt.Errorf("journal write failed (%v) and rolling back the block failed too (%v) – status reports it as unexpected; use canary remove", err, rerr)
 		}
 		return fmt.Errorf("journal could not be written (%v) – the block was rolled back, nothing changed", err)
 	}
-	c.log.printf("app: blocked %s (%s) under Safe Recovery", clean, appID)
+	c.log.printf("app: %s %s (%s) under Safe Recovery", what, clean, appID)
 	return nil
 }
 
@@ -473,6 +575,9 @@ func (c *canaryMgr) blockStrictLocked(rule canary.AppRule) error {
 	c.j.Apps = append(c.j.Apps, rule)
 	c.j.AppMode = canary.ModeStrict
 	c.j.LastEvent = "program blocked (Strict Lockdown): " + rule.Path
+	if rule.Kind == canary.KindProxy {
+		c.j.LastEvent = "program bound to " + rule.Endpoint + " (Strict Lockdown): " + rule.Path
+	}
 	if err := c.save(); err != nil {
 		*c.j = prev
 		return fmt.Errorf("journal could not be written (%v) – nothing was changed", err)
@@ -518,20 +623,21 @@ func (c *canaryMgr) appUnblock(path string) error {
 		}
 	}
 	if rule == nil {
-		return fmt.Errorf("%s is not blocked by CLUCKIFY", path)
+		return fmt.Errorf("%s is not blocked or bound by CLUCKIFY", path)
 	}
 	appID, p := rule.AppID, rule.Path
+	specs := c.j.KeysFor(*rule)
 	if c.j.AppMode == canary.ModeStrict {
 		return c.unblockStrictLocked(appID, p)
 	}
 	if c.safe == nil {
 		return errors.New("no Safe Recovery session – nothing to unblock (restart the service to clear the journal)")
 	}
-	if err := c.safe.RemoveApp(appID); err != nil {
+	if err := c.safe.RemoveApp(appID, specs); err != nil {
 		return err
 	}
 	c.j.RemoveApp(appID)
-	c.j.LastEvent = "program unblocked: " + p
+	c.j.LastEvent = "program unblocked / unbound: " + p
 	if err := c.save(); err != nil {
 		return fmt.Errorf("unblocked, but the journal could not be written (%v) – the next service start may report the program as lost", err)
 	}
@@ -594,6 +700,9 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 	st.Lost, st.LostAt, st.LastEvent = c.j.Lost, c.j.LostAt, c.j.LastEvent
 	st.LostApps, st.LostUnclean = c.j.LostApps, c.j.LostUnclean
 	st.AppMode, st.Tamper, st.TamperAt = string(c.j.AppMode), c.j.Tamper, c.j.TamperAt
+	for _, r := range c.j.LostRules {
+		st.Reapply = append(st.Reapply, svcproto.AppStatus{Path: r.Path, Kind: r.Kind, Endpoint: r.Endpoint})
+	}
 	if raw == nil {
 		return st
 	}
@@ -604,12 +713,13 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 	if appID == "" {
 		appID, _ = wfpwrite.NTAppID(st.Path)
 	}
-	st.Scope = canary.ScopeProblems(live, canary.AllowedIDs(c.j, appID)...)
+	st.Scope = canary.Scope(c.j, appID, live)
 	st.ScopeChecked = true
 	for _, a := range c.j.Apps {
-		ap := canary.CompareSpecs(c.j.KeysFor(a.AppID), live)
+		ap := canary.CompareSpecs(c.j.KeysFor(a), live)
 		st.Apps = append(st.Apps, svcproto.AppStatus{Path: a.Path, AppID: a.AppID, Applied: a.Applied,
-			Expected: ap.Expected, Present: ap.Present, Disabled: ap.Disabled})
+			Expected: ap.Expected, Present: ap.Present, Disabled: ap.Disabled,
+			Kind: a.Kind, Endpoint: a.Endpoint, IdentityChanged: a.IdentityChanged})
 	}
 	return st
 }

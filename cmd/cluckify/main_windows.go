@@ -37,6 +37,10 @@ func main() {
 		_, path := winapi.ProcessName(pid)
 		return path, blockedApps.Blocked(path)
 	}
+	gw.ProgramBinding = func(pid int) (string, string) {
+		_, path := winapi.ProcessName(pid)
+		return path, blockedApps.BoundTo(path)
+	}
 	gw.Lists = lists
 	// The UI loads the blocklists in the background and only then applies
 	// the configuration (and starts the endpoints if "start on launch" is

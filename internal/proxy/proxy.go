@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -88,6 +89,12 @@ type Server struct {
 	// before any rule: a WFP block does not always cover loopback (e.g. with
 	// a VPN's hard permits), so the proxy must not connect out for them.
 	ProgramBlocked func(pid int) (path string, blocked bool)
+	// ProgramBinding returns the endpoint a client program is bound to by
+	// the CLUCKIFY service (stage E), or "". A bound program is refused on
+	// every other endpoint: its identity is the client process (PID → image
+	// path), never the port it happens to use. WFP alone cannot guarantee
+	// this, because a VPN's hard permits can open loopback.
+	ProgramBinding func(pid int) (path, endpoint string)
 	// SelfPID is CLUCKIFY's own process id. A client connection owned by it
 	// means a proxy loop (e.g. Proxifier redirecting CLUCKIFY's outbound
 	// traffic back into CLUCKIFY) and is refused.
@@ -175,6 +182,20 @@ func (s *Server) quarantine() Quarantine {
 
 // ReasonProgramBlocked prefixes refusals of programs blocked by the service.
 const ReasonProgramBlocked = "program blocked by the CLUCKIFY service"
+
+// ReasonBoundElsewhere prefixes refusals of programs bound to another
+// CLUCKIFY endpoint (stage E).
+const ReasonBoundElsewhere = "program is bound to another CLUCKIFY endpoint"
+
+// sameEndpoint compares two host:port addresses (127.0.0.1:3686 forms).
+func sameEndpoint(a, b string) bool {
+	x, err1 := netip.ParseAddrPort(a)
+	y, err2 := netip.ParseAddrPort(b)
+	if err1 != nil || err2 != nil {
+		return false // unknown: never treat as the same endpoint
+	}
+	return x.Addr().Unmap() == y.Addr().Unmap() && x.Port() == y.Port()
+}
 
 // ReasonHardDeny prefixes block reasons from the HARD DENY tier.
 const ReasonHardDeny = "HARD DENY"
@@ -396,7 +417,7 @@ func (s *Server) handle(c net.Conn) {
 
 // begin registers a connection and identifies the client process.
 func (s *Server) begin(c net.Conn, proto, host string, port int) *monitor.Conn {
-	mc := &monitor.Conn{Client: c.RemoteAddr().String(), Protocol: proto, Host: host, Port: port,
+	mc := &monitor.Conn{Client: c.RemoteAddr().String(), Local: c.LocalAddr().String(), Protocol: proto, Host: host, Port: port,
 		Owner: s}
 	st := s.settings.Load()
 	mc.EndpointID, mc.Endpoint, mc.Profile, mc.LogMode = st.EndpointID, st.Endpoint, st.Profile, st.LogMode
@@ -522,6 +543,13 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 	if s.ProgramBlocked != nil && mc.PID != 0 && mc.PID != s.SelfPID {
 		if path, blocked := s.ProgramBlocked(mc.PID); blocked {
 			return true, ReasonProgramBlocked + ": " + path
+		}
+	}
+	// 0b. Programs bound to a CLUCKIFY endpoint (stage E) may only use that
+	// endpoint. Not a CLUCKBAN violation.
+	if s.ProgramBinding != nil && mc.PID != 0 && mc.PID != s.SelfPID {
+		if path, ep := s.ProgramBinding(mc.PID); ep != "" && !sameEndpoint(mc.Local, ep) {
+			return true, ReasonBoundElsewhere + " (" + ep + "): " + path
 		}
 	}
 	// 1. HARD DENY – before everything, cannot be overridden.

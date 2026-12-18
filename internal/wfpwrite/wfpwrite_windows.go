@@ -12,6 +12,7 @@ package wfpwrite
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,7 +141,7 @@ func ruleFor(spec canary.FilterSpec, appID string) *wf.Rule {
 		canary.LayerRecvV4:    wf.LayerALEAuthRecvAcceptV4,
 		canary.LayerRecvV6:    wf.LayerALEAuthRecvAcceptV6,
 	}[spec.Layer]
-	return &wf.Rule{
+	r := &wf.Rule{
 		ID:          wf.RuleID(guid(spec.Key)),
 		Name:        "CLUCKIFY canary (stage B)",
 		Description: "Blocks only the non-existent test executable " + canary.FileName + "; affects no real application",
@@ -154,6 +155,34 @@ func ruleFor(spec canary.FilterSpec, appID string) *wf.Rule {
 		Provider:    ProviderID(),
 		// HardAction is never set: CLUCKIFY never overrides other software.
 	}
+	if spec.Permit {
+		// Proxy binding (stage E): the one destination the program may
+		// reach – TCP to its loopback endpoint. Higher weight than the
+		// program's blocks in CLUCKIFY's sublayer; a soft permit, so blocks
+		// of other software in other sublayers still win.
+		addr, port, err := splitEndpoint(spec.Remote)
+		if err != nil {
+			panic("permit without a valid endpoint: " + spec.Remote) // ValidateEndpoint ran before
+		}
+		r.Weight = 10
+		r.Action = wf.ActionPermit
+		r.Conditions = append(r.Conditions,
+			&wf.Match{Field: wf.FieldIPRemoteAddress, Op: wf.MatchTypeEqual, Value: addr},
+			&wf.Match{Field: wf.FieldIPRemotePort, Op: wf.MatchTypeEqual, Value: port},
+			&wf.Match{Field: wf.FieldIPProtocol, Op: wf.MatchTypeEqual, Value: wf.IPProtoTCP})
+	}
+	return r
+}
+
+func splitEndpoint(ep string) (netip.Addr, uint16, error) {
+	ap, err := netip.ParseAddrPort(ep)
+	if err != nil {
+		return netip.Addr{}, 0, err
+	}
+	if !ap.Addr().IsLoopback() || ap.Port() == 0 {
+		return netip.Addr{}, 0, fmt.Errorf("%s is not a loopback endpoint", ep)
+	}
+	return ap.Addr(), ap.Port(), nil
 }
 
 func provider(persistent bool) *wf.Provider {
@@ -284,13 +313,13 @@ func (ss *SafeSession) AddCanary(appID string) error {
 	})
 }
 
-// AddApp blocks one program: connect and accept, IPv4 and IPv6.
-func (ss *SafeSession) AddApp(appID string) error {
+// AddApp adds a program rule's filters (block or proxy binding) in one
+// transaction.
+func (ss *SafeSession) AddApp(appID string, specs []canary.FilterSpec, proxy bool) error {
 	return ss.change(func() error {
-		for _, sp := range canary.AppKeys(appID) {
+		for _, sp := range specs {
 			r := ruleFor(sp, appID)
-			r.Name = "CLUCKIFY program block (Safe Recovery)"
-			r.Description = "Blocks the program chosen by the user (Safe Recovery)"
+			nameRule(r, sp, false, proxy)
 			if err := ss.s.AddRule(r); err != nil {
 				return fmt.Errorf("add filter %s (%s): %w", sp.Key, sp.Layer, err)
 			}
@@ -299,10 +328,29 @@ func (ss *SafeSession) AddApp(appID string) error {
 	})
 }
 
-// RemoveApp lifts the block for one program.
-func (ss *SafeSession) RemoveApp(appID string) error {
+// nameRule names a program rule's filter for --list and other tools.
+func nameRule(r *wf.Rule, sp canary.FilterSpec, strict, proxy bool) {
+	pol := "Safe Recovery"
+	if strict {
+		pol = "Strict Lockdown, stage D"
+	}
+	switch {
+	case sp.Permit:
+		r.Name = "CLUCKIFY proxy binding – permit " + sp.Remote + " (" + pol + ")"
+		r.Description = "Allows the bound program only TCP to its CLUCKIFY endpoint " + sp.Remote
+	case proxy:
+		r.Name = "CLUCKIFY proxy binding – block (" + pol + ")"
+		r.Description = "Blocks everything else of the bound program (direct internet, LAN, DNS, UDP, other endpoints)"
+	default:
+		r.Name = "CLUCKIFY program block (" + pol + ")"
+		r.Description = "Blocks the program chosen by the user (" + pol + ")"
+	}
+}
+
+// RemoveApp removes a program rule's filters in one transaction.
+func (ss *SafeSession) RemoveApp(appID string, specs []canary.FilterSpec) error {
 	return ss.change(func() error {
-		for _, sp := range canary.AppKeys(appID) {
+		for _, sp := range specs {
 			if err := ss.s.DeleteRule(wf.RuleID(guid(sp.Key))); err != nil {
 				return fmt.Errorf("delete filter %s: %w", sp.Key, err)
 			}
@@ -377,8 +425,7 @@ func ApplyStrictSet(set []canary.Bound) error {
 		for _, b := range set {
 			r := ruleFor(b.Spec, b.AppID)
 			if b.App {
-				r.Name = "CLUCKIFY program block (Strict Lockdown, stage D)"
-				r.Description = "Blocks the program chosen by the user; persists across service stops and reboots until unblocked"
+				nameRule(r, b.Spec, true, b.Proxy)
 			}
 			if err := s.AddRule(r); err != nil {
 				return fmt.Errorf("add filter %s (persistent=%v boot-time=%v): %w", b.Spec.Key, b.Spec.Persistent, b.Spec.BootTime, err)
@@ -508,7 +555,8 @@ func DeleteOneStrictAppFilter() (string, error) {
 		return "", fmt.Errorf("enumerate filters: %w", err)
 	}
 	for _, r := range rules {
-		if !wfpread.IsCluckify(r.Provider) || !r.Persistent || !strings.Contains(r.Name, "Strict Lockdown") {
+		// A block, never the permit: a missing block is the real gap.
+		if !wfpread.IsCluckify(r.Provider) || !r.Persistent || !strings.Contains(r.Name, "Strict Lockdown") || r.Action != wf.ActionBlock {
 			continue
 		}
 		k := key(windows.GUID(r.ID))

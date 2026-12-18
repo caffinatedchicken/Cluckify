@@ -28,6 +28,7 @@ type servicePage struct {
 	canary                           HWND // canary state line
 	cSafe, cStrict, cRemove, rRemove HWND
 	aBlock, aBlockStrict, aUnblock   HWND
+	bBind, bReapply                  HWND
 	apps                             []svcproto.AppStatus
 	busy                             bool
 	done                             chan svcResult
@@ -72,6 +73,10 @@ func (a *App) buildService() {
 	p.aBlock = a.button(T("svc.a.block"), roleButton, func() { a.svcAppBlock(false) })
 	p.aBlockStrict = a.button(T("svc.a.blockstrict"), roleButton, func() { a.svcAppBlock(true) })
 	p.aUnblock = a.button(T("svc.a.unblock"), roleButton, a.svcAppUnblock)
+	p.bBind = a.button(T("bind.btn"), roleButton, a.svcAppBind)
+	p.bReapply = a.button(T("bind.reapply"), roleButton, func() {
+		a.svcElevated(svcproto.ServiceExe, "app reapply --pause", "bind.reapply.confirm")
+	})
 }
 
 // svcAppBlock lets the user pick one program and blocks it under Safe
@@ -129,7 +134,12 @@ func (a *App) layoutService(x0, y, cw, ch int) {
 		move(b, bx, y+S(310), S(220), S(30))
 		bx += S(228)
 	}
-	ly := y + S(350)
+	bx = x0
+	for _, b := range []HWND{p.bBind, p.bReapply} {
+		move(b, bx, y+S(348), S(300), S(30))
+		bx += S(308)
+	}
+	ly := y + S(388)
 	move(p.list.h, x0, ly, cw, max(ch-(ly-y), S(80)))
 }
 
@@ -280,12 +290,19 @@ func canaryText(c *svcproto.CanaryStatus) string {
 	if c.Disabled > 0 {
 		parts = append(parts, fmt.Sprintf(T("svc.c.disabled"), c.Disabled))
 	}
-	line := "svc.a.line"
+	line, bline := "svc.a.line", "bind.line"
 	if c.AppMode == "strict" {
-		line = "svc.a.linestrict"
+		line, bline = "svc.a.linestrict", "bind.linestrict"
 	}
 	for _, ap := range c.Apps {
+		if ap.Kind == "proxy" {
+			parts = append(parts, fmt.Sprintf(T(bline), filepath.Base(ap.Path), ap.Endpoint, ap.Present, ap.Expected))
+			continue
+		}
 		parts = append(parts, fmt.Sprintf(T(line), filepath.Base(ap.Path), ap.Present, ap.Expected))
+	}
+	for _, r := range c.Reapply {
+		parts = append(parts, fmt.Sprintf(T("bind.ended"), filepath.Base(r.Path)))
 	}
 	if c.PathExists {
 		parts = append(parts, T("svc.c.exists"))

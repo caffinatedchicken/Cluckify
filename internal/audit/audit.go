@@ -78,6 +78,14 @@ type Options struct {
 	Service *ServiceInfo
 }
 
+// Observation is one locked program's TCP connections as Windows reports
+// them at audit time.
+type Observation struct {
+	Running    bool     // a process with this image path exists
+	ToEndpoint int      // connections to its CLUCKIFY port
+	Other      []string // TCP connections to anything else (a bypass)
+}
+
 // ServiceInfo is what the GUI learned from the WFP service (stage A).
 type ServiceInfo struct {
 	Installed, Running bool
@@ -86,6 +94,10 @@ type ServiceInfo struct {
 	ProtonVPN          bool
 	Stage              string
 	Canary             *svcproto.CanaryStatus // stage B; nil from older services
+	// Observed is what Windows' connection table shows for programs that
+	// are locked to a CLUCKIFY port (stage E), keyed by lower-case path.
+	// nil = not observed.
+	Observed map[string]Observation
 }
 
 const auditBanner = "cluckify-audit-ok\n"
@@ -846,6 +858,7 @@ func serviceChecks(si *ServiceInfo) []Result {
 			add("WFP objects", Failed, "%d CLUCKIFY WFP object(s) exist although stage A is read-only", si.CluckifyObjects)
 		default:
 			r = append(r, canaryChecks(c, si.CluckifyObjects)...)
+			r = append(r, lockChecks(c, si.Observed)...)
 		}
 		if si.ProtonVPN {
 			add("WFP objects", Info, "ProtonVPN WFP filters detected – CLUCKIFY will never change them")
@@ -879,6 +892,9 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 		add("WFP scope", Verified, "all CLUCKIFY filters are non-hard blocks for the canary or the %d program(s) you chose – nothing system-wide is filtered", len(c.Apps))
 	}
 	for _, ap := range c.Apps {
+		if ap.Kind == "proxy" {
+			continue // lockChecks
+		}
 		switch {
 		case ap.Present < ap.Expected:
 			add("WFP program block", Failed, "%s: %d of %d filters missing – the program may have network access", ap.Path, ap.Expected-ap.Present, ap.Expected)
@@ -925,6 +941,52 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 	}
 	if c.Lost != "" {
 		add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", c.Lost)
+	}
+	return r
+}
+
+// lockChecks reports programs locked to a CLUCKIFY port (stage E). Rule
+// presence is verified by enumeration; enforcement is judged from what the
+// programs actually do (Windows' TCP connection table): a TCP connection to
+// anything but the program's port is a FAILED enforcement, connections only
+// to its port are VERIFIED by observation. UDP, DNS through Windows' own
+// resolver and early boot cannot be observed this way and stay ASSUMED.
+func lockChecks(c *svcproto.CanaryStatus, obs map[string]Observation) []Result {
+	var r []Result
+	add := func(check string, l Level, f string, a ...any) { r = append(r, result("—", check, l, f, a...)) }
+	pol := "Safe Recovery – ends if the service stops"
+	if c.AppMode == "strict" {
+		pol = "Strict Lockdown – persistent + boot-time"
+	}
+	for _, ap := range c.Apps {
+		if ap.Kind != "proxy" {
+			continue
+		}
+		switch {
+		case ap.Present < ap.Expected:
+			add("WFP proxy lock", Failed, "%s: %d of %d filters missing – the program may reach more than %s", ap.Path, ap.Expected-ap.Present, ap.Expected, ap.Endpoint)
+		case ap.Disabled > 0:
+			add("WFP proxy lock", NotProtected, "%s: %d filter(s) disabled by Windows", ap.Path, ap.Disabled)
+		default:
+			add("WFP proxy lock", Verified, "%s: rules for 'only %s' present (%d filters, enumerated; %s)", ap.Path, ap.Endpoint, ap.Present, pol)
+		}
+		if ap.IdentityChanged {
+			add("WFP proxy lock", NotProtected, "%s: the program file changed since it was locked – the lock applies to the path; lock it again to confirm the new file", ap.Path)
+		}
+		o, seen := obs[strings.ToLower(ap.Path)]
+		switch {
+		case obs == nil:
+			add("WFP proxy enforcement", Info, "%s: connections were not observed in this run", ap.Path)
+		case len(o.Other) > 0:
+			add("WFP proxy enforcement", Failed, "%s: observed TCP connection(s) that do not go to %s: %s – the lock is NOT holding", ap.Path, ap.Endpoint, strings.Join(o.Other, ", "))
+		case o.ToEndpoint > 0:
+			add("WFP proxy enforcement", Verified, "%s: observed %d connection(s), all to %s and none elsewhere (Windows TCP table)", ap.Path, o.ToEndpoint, ap.Endpoint)
+		case seen && o.Running:
+			add("WFP proxy enforcement", Info, "%s: running, but no TCP connections right now – use it and run the self-test again", ap.Path)
+		default:
+			add("WFP proxy enforcement", Info, "%s: not running – start it, use it and run the self-test again to observe its connections", ap.Path)
+		}
+		add("WFP proxy enforcement", Assumed, "%s: UDP/QUIC and direct DNS are blocked by the rules but cannot be observed here; names the program asks Windows to resolve are looked up by the Windows DNS client, not by the program – use remote DNS through the proxy (SOCKS5 with remote DNS)", ap.Path)
 	}
 	return r
 }

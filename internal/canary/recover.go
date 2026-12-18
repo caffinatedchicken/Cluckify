@@ -91,6 +91,7 @@ func Recover(st Store, w WFP, dryRun bool, now time.Time, actor string) RecoverR
 		// it does not acknowledge a loss or an integrity event.
 		intent.Lost, intent.LostApps, intent.LostUnclean, intent.LostAt = prev.Lost, prev.LostApps, prev.LostUnclean, prev.LostAt
 		intent.Tamper, intent.TamperAt = prev.Tamper, prev.TamperAt
+		intent.LostRules = prev.LostRules
 	}
 	discarded := false
 	if err := st.Save(intent); err != nil {

@@ -455,3 +455,31 @@ func TestProgramBlockedByServiceIsRefusedFirst(t *testing.T) {
 		t.Fatal("other program refused")
 	}
 }
+
+func TestBoundProgramOnlyOnItsOwnEndpoint(t *testing.T) {
+	s := New(monitor.New(10), rules.NewEngine(rules.Allow, nil))
+	ff := `C:\Program Files\Mozilla Firefox\firefox.exe`
+	s.ProgramBinding = func(pid int) (string, string) {
+		if pid == 77 {
+			return ff, "127.0.0.1:3686"
+		}
+		return `C:\x\other.exe`, ""
+	}
+	// On its own endpoint: allowed (the profile's rules apply as usual).
+	if b, why := s.authorize(&monitor.Conn{PID: 77, Local: "127.0.0.1:3686", Host: "example.com", Port: 443}); b {
+		t.Fatalf("own endpoint refused: %s", why)
+	}
+	// On another endpoint: refused, whatever the port.
+	b, why := s.authorize(&monitor.Conn{PID: 77, Local: "127.0.0.1:3687", Host: "example.com", Port: 443})
+	if !b || !strings.HasPrefix(why, ReasonBoundElsewhere) || !strings.Contains(why, "127.0.0.1:3686") {
+		t.Fatal(b, why)
+	}
+	// Unknown listener address: never treated as its endpoint.
+	if b, _ := s.authorize(&monitor.Conn{PID: 77, Local: "", Host: "example.com", Port: 443}); !b {
+		t.Fatal("unknown listener accepted for a bound program")
+	}
+	// Unbound programs use any endpoint.
+	if b, _ := s.authorize(&monitor.Conn{PID: 5, Local: "127.0.0.1:3687", Host: "example.com", Port: 443}); b {
+		t.Fatal("unbound program refused")
+	}
+}

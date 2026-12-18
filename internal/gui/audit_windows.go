@@ -5,6 +5,8 @@ package gui
 import (
 	"context"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/winapi"
 )
 
 // auditPage holds the controls of the "Self-test" page.
@@ -176,6 +179,7 @@ func queryServiceInfo() *audit.ServiceInfo {
 	}
 	si.Stage = resp.Stage
 	si.Canary = resp.Status.Canary
+	si.Observed = observeLocked(si.Canary)
 	if w := resp.Status.WFP; w != nil {
 		si.CluckifyObjects = w.CluckifyObjects
 		si.ProtonVPN = w.Has(svcproto.KindProtonVPN)
@@ -183,4 +187,57 @@ func queryServiceInfo() *audit.ServiceInfo {
 		si.Err = strings.Join(resp.Status.Errors, "; ")
 	}
 	return si
+}
+
+// observeLocked reads Windows' TCP connection table for the programs that
+// are locked to a CLUCKIFY port, so the audit can judge real enforcement:
+// any TCP connection to something other than the program's port is a
+// bypass. nil = could not be observed.
+func observeLocked(c *svcproto.CanaryStatus) map[string]audit.Observation {
+	if c == nil {
+		return nil
+	}
+	want := map[string]string{}
+	for _, ap := range c.Apps {
+		if ap.Kind == "proxy" {
+			want[strings.ToLower(ap.Path)] = ap.Endpoint
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	conns, err := winapi.Connections(false)
+	if err != nil {
+		return nil
+	}
+	out := map[string]audit.Observation{}
+	paths := map[int]string{}
+	for _, e := range conns {
+		p, ok := paths[e.PID]
+		if !ok {
+			_, p = winapi.ProcessName(e.PID)
+			p = strings.ToLower(p)
+			paths[e.PID] = p
+		}
+		ep, locked := want[p]
+		if !locked {
+			continue
+		}
+		o := out[p]
+		o.Running = true
+		// Only established connections count: a TIME_WAIT left from before
+		// the lock must not be reported as a bypass.
+		if e.RemoteIP == nil || e.RemoteIP.IsUnspecified() || e.State != "ESTABLISHED" {
+			out[p] = o
+			continue
+		}
+		remote := net.JoinHostPort(e.RemoteIP.String(), strconv.Itoa(e.RemotePort))
+		if remote == ep {
+			o.ToEndpoint++
+		} else {
+			o.Other = append(o.Other, remote)
+		}
+		out[p] = o
+	}
+	return out
 }

@@ -34,6 +34,7 @@ type Conn struct {
 	App        string // executable name of the client, if known
 	PID        int
 	Client     string // client address (local)
+	Local      string // the CLUCKIFY listener the client connected to ("127.0.0.1:3686")
 	Host       string // requested destination host
 	Port       int
 	Protocol   string // "HTTP", "HTTPS", "SOCKS5"
