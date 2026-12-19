@@ -91,5 +91,20 @@ Core rule: **documented protection, measurable effectiveness, open standards, no
 - Study Sandboxie Classic (GPLv3) design; do **not** build a custom security boundary without a written threat model and review
 - Transparent redirection into CLUCKPROXY via a signed WFP callout driver or WinDivert, only after an external review
 
+## Ideas from the owner's brainstorm (2026-12-19) – not planned, no code
+Collected so they are not lost. Each needs a plan, failure cases and tests before any work, and none may weaken the standing rules (no telemetry, fail-closed, never touch third-party firewall/VPN/security rules, no drivers without explicit approval, never claim unverified protection).
+
+- **One-click re-bind after an app update.** A locked app's exe changed (e.g. a new MANTRA version) → show old and new side by side (version, date, size, signer) and ask "Yes, this is my update – bind again". Still the user's decision; never automatic, so a replaced exe cannot inherit the lock. First candidate after 0.3.0.
+- **Start via proxy (app profiles, no Proxifier, no driver).** A dropdown of profiles that create a shortcut with the app's own proxy flags, and switch on the WFP lock for that exe at the same time (the flag asks, the lock enforces). Chromium/Electron: `--proxy-server=socks5://127.0.0.1:PORT` + `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`; Discord through `Update.exe --processStart Discord.exe --process-start-args "…"`; Firefox via a separate profile `user.js` (proxy + remote DNS). Known limit: UDP (voice) cannot go through Chromium's SOCKS5 – with the lock it is blocked, not leaked; say so in the UI.
+- **System proxy as the easy road**, WFP as the fence: cooperative apps follow the Windows proxy setting, everything else is held by the lock.
+- **Per-app block lists** (e.g. telemetry hosts) with CLUCKIFY's own WFP filters.
+- **ufw-style rules:** `cluckify allow|deny in|out … / status`. CLUCKIFY's own WFP sublayer: a block from any source wins, so CLUCKIFY can only make things **stricter, never looser** than Windows Firewall/ESET/ProtonVPN – and never edits their rules.
+- **Outbound allow-list per program** (default deny out) with a learning week, then ask mode (allow always / once / block). Windows' own needs (DNS, time, updates, Defender, the VPN app) must be handled explicitly. Idea source: simplewall (GPLv3, WFP) – ideas only.
+- **Watchdog (sshguard/fail2ban-like):** read Windows' failed-logon events (RDP, SMB) and ban an IP for a while with own WFP filters; plain-language log.
+- **Night watch:** learn when the owner never logs in and require more in that window (known IPs only, harder limits); morning report "tonight: 3 SSH attempts, all blocked". Must never lock the owner out – recovery path always kept. Optional link to Hen Zen's sleep timer via the BAWK manifest.
+- **Feather Brain:** tiny local statistics (per-app normal destinations, volume, time of day) that flag anomalies (e.g. a Blaster-like burst to hundreds of addresses on one port). **It suggests, it does not decide** (or blocks temporarily and says so). Optional local language model (e.g. Ollama) only to explain findings in plain words – never running constantly, never online.
+- **`cluckify run cluckhead` – the whoops reset.** Recovery passphrase generated on the machine at install: 5–6 random chicken words from many languages, **a–z only, hyphen-separated** (typeable on any keyboard, also in an emergency), shown once in large type ("write me down / print me"), optional save to USB, only a hash stored; works only from the local console. No fixed or documented default password, ever.
+- All of it: Danish and English from the start; English is needed for everyone else.
+
 ## Not planned
 Telemetry, accounts, cloud features, ads, subscriptions, TLS interception or root certificates (mandatory or optional), bundled third-party blocklists, automatic network activity the user did not enable.
