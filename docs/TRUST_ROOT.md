@@ -130,3 +130,152 @@ Forge · 6d verification in CLUCKIFY and apps (updates, pairing by publisher)
 · 6e reproducible-build check in Forge. A valid signature **never** grants
 pairing, EggVault access, EggAgent signing, network authorization or
 Windows privileges.
+
+---
+
+# Part 2 – Complete key lifecycle and developer experience
+
+Owner brief 2026-12-22 ("BAWK Release Forge – Complete Key Lifecycle &
+Developer Experience"). Still design only: **no production keys until the
+owner starts and approves the key ceremony.**
+
+**GitHub builds. Release Forge verifies. The developer approves. BAWK trusts
+only what can be verified.**
+
+Three workflows, nothing else to learn:
+
+- **First time:** Create Trust Root → Protect Keys → Backup → Test Recovery.
+- **Every release:** Select project → Select release → Verify → Review → Unlock → Sign → Export.
+- **Emergency:** Recovery Center → Select problem → Follow the guide.
+
+## 9. Program structure – small signer, separate from everything else
+
+| Part | Does | Never |
+|---|---|---|
+| `forge.exe` (GUI) | project profiles, reads candidates, hashes, compares, shows evidence, drafts the manifest, writes the export folder | holds a private key, runs a candidate or a build script, opens a network connection |
+| `forge-sign.exe` (signer, a few hundred lines) | asks for the passphrase in its **own** window, signs exactly the manifest bytes it was given, shows a digest of what it signs | reads anything but the key file and the manifest, network, plugins |
+| Independent build (section 12) | builds the commit in **Windows Sandbox** with no key folder mapped | sees keys |
+
+Libraries: `aead.dev/minisign` (MIT) for keys and signatures;
+**`filippo.io/age`** (BSD-3, passphrase mode = scrypt) for the encrypted
+backup archives – a documented, widely used format, and no dependency on an
+external archiver. Both need RESEARCH.md entries.
+
+## 10. Key ceremony wizard (first-time setup)
+
+Every step says in plain words what it does and marks things
+**PUBLIC (fine to share)** or **SECRET (never share)**.
+
+1. Explain the plan (root key vs release key) – nothing created yet.
+2. Generate **root key** (minisign, own passphrase; generated passphrase
+   offered: chicken words, ~100 bits; or the developer's own with a strength
+   check).
+3. Generate **release key** (minisign, a *different* passphrase).
+4. Root signs the **release-key certificate** (serial 1, validity period).
+5. Export PUBLIC files: root public key + fingerprint, certificate.
+6. Create **two age archives**: root key backup, release key backup – each
+   with its own backup passphrase (different from the key passphrases).
+7. Point to the export folder for manual upload to Filen (no Filen API).
+8. **Recovery test (required):** decrypt each archive in memory, load the
+   key, sign a test message and verify it with the public key. Only a passed
+   test marks "Recovery backup verified".
+9. Print the **recovery sheet**: fingerprints, key ids, dates, where the
+   backups were put, the recovery steps – and blank lines where the
+   developer writes passphrases **by hand**. The printout never contains a
+   secret.
+10. **Remove the root private key** from the PC (its archive on Filen is the
+    copy); the dashboard checks it is gone from the known paths.
+
+Limits stated in the wizard: on SSDs and with cloud sync, "deleted" files
+can survive in flash blocks, shadow copies or sync history – so the plain
+root key is never written to disk at all (generated and archived in memory;
+only the encrypted forms touch the disk). Go cannot guarantee secrets are
+wiped from RAM (garbage collector, page file) – buffers are overwritten
+after use as best effort, and that is what we claim.
+
+## 11. Everyday release – what the review screen shows
+
+Per candidate: app, version, seq, commit, every file with size and SHA-256,
+build and test result, source verification, reproducible-build state,
+signing key state, warnings. Labels are honest:
+
+- From GitHub (*reported, not independently verified*): build ok, tests ok,
+  run id.
+- Verified by Forge: hashes match `candidate.json`; seq is higher than the
+  last signed; commit exists in the local clone (if configured).
+- Reproducible build state (section 12).
+
+"Approve this artifact" is a separate tick from "Sign". Never signs because
+CI was green. Output: `manifest.json`, `manifest.json.minisig`, and a short
+`RELEASE-SIGNATURE.txt` for the release notes (fingerprint + how to verify).
+
+Project profiles: CLUCKIFY, MANTRA, CluckingFiles, CLUCKBOX, CluckNS,
+CluckingSleep, future apps – each with app id, expected file names, repo
+path, reproducibility support and strict-policy switch.
+
+## 12. Independent build verification (later milestone)
+
+Run in **Windows Sandbox** (`.wsb`: the source checkout mapped read-only, an
+output folder writable, no key folder mapped). Steps: check out the commit
+→ verify module checksums (`go.sum` / the checksum database) → build with
+the pinned toolchain → hash → compare.
+
+States: Reproducible build verified · Build mismatch · Reproducibility
+unsupported · Independent build not performed · Verification incomplete.
+Strict policy per project: refuse to sign unless "verified".
+
+Reproducibility per project (to be measured, *not assumed*):
+
+| Project | Expectation |
+|---|---|
+| Go apps (CLUCKIFY, CluckingFiles, CluckNS, …) | Likely: `-trimpath`, same Go version, `CGO_ENABLED=0`, version set via `-ldflags -X`, no timestamps. Embedded resources (icon `.syso`) must be generated deterministically. Zip packaging needs fixed file times and order. |
+| MANTRA (C/C++) | Harder: compilers embed timestamps and paths; MSVC has a deterministic-output switch (`/Brepro`), MinGW needs path/timestamp flags; the exact toolchain version must be pinned. Codex's side – start as "unsupported", work toward it. |
+
+A match proves the artifact corresponds to the selected source and build
+inputs – **not** that the source is safe.
+
+## 13. Trust Root management screen
+
+Root fingerprint · release keys with created/expires/revoked · certificates
+· revocation list serial · minimum versions per app · recovery status.
+Root operations (certify, revoke, minimum version) live on a separate
+screen: "Bring the root key" → decrypt the age archive from Filen for this
+one operation → it is wiped again afterwards. Designed so the key source
+can later be a USB stick or a hardware key (the signer talks to a key
+provider, not to a file path).
+
+## 14. Recovery Center
+
+Guided pages for: PC failure · Windows reinstall · lost release key ·
+compromised release key · compromised GitHub account · lost Filen access ·
+lost root key · compromised root key. Each page: what can be recovered,
+what cannot, the steps (section 6 table). Two firm rules:
+- A **compromised root cannot be trusted to authorise its own
+  replacement** – a new root is announced out of band (fingerprint in each
+  README, a pinned issue, the recovery sheet) and installations must be
+  re-enrolled explicitly.
+- No back door anywhere: everything depends on the passphrases on paper.
+
+## 15. Security dashboard
+
+Green only for things **tested**: Trust Root established (certificate
+verifies against root) · Root key absent from the PC (checked paths) ·
+Release key present and encrypted (file parses as encrypted minisign key)
+· Recovery backup verified (date of last passed test) · last signed
+release · active and revoked keys · warnings (key expires soon, no
+recovery test for 6 months, root key file found on disk).
+
+## 16. Responsibilities (unchanged)
+
+Trust Root = publisher and release authenticity · Release Forge = local
+signing and key lifecycle · CLUCKPAIR = enrollment · CLUCKTRUST =
+authorization · CLUCKIFY = verified network protection · EggVault Link =
+protected credentials · EggAgent = protected SSH · The Nest = backups ·
+The Hatchery = recovery. Release Forge depends on none of them.
+
+## 17. Roadmap mapping (replaces section 8 numbering)
+
+6a design (this file) · 6b CI writes `candidate.json` · 6c Release Forge:
+ceremony wizard + signer + everyday signing · 6d verification in apps and
+CLUCKIFY · 6e Recovery Center + dashboard · 6f independent builds in Windows
+Sandbox (Go projects first, MANTRA later).
