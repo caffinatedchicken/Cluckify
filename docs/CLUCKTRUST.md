@@ -66,6 +66,9 @@ Cheap, and worth doing even without pairing.
 
 ## 4. BAWK Trust Root – release signing (proposal)
 
+Detailed design, key storage, Release Forge and recovery playbook: **docs/TRUST_ROOT.md** (owner decision 2026-12-22: signing keys stay local, never in GitHub Actions).
+
+
 - **Ed25519** signatures (Go standard library `crypto/ed25519`; compatible
   tooling: minisign). No custom crypto.
 - **Offline root key** (generated once, kept on paper/USB, never on a
@@ -84,9 +87,7 @@ Cheap, and worth doing even without pairing.
   never grants permissions**; pairing and authorization stay per app.
 - Distinct from Windows Authenticode (not used – no certificate) and from
   runtime process authentication (section 2).
-- Open question: where the operational key lives. In GitHub Actions secrets
-  = convenient but a GitHub compromise could sign; signing locally = safer,
-  one more manual step per release.
+- Decided: the release key lives locally; CI only builds unsigned candidates.
 
 ## 5. CLUCKTEST – "Prove it" (extends the canary and CLUCKAUDIT)
 
