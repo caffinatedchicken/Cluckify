@@ -13,7 +13,7 @@ Existing pieces this reuses (verified, code read): the SYSTEM service
 `cluckify-svc` in an admin-only folder with a PID-checked pipe; elevated
 `app-bind` (WFP binding of a program to an endpoint) with `IdentityChanged`;
 the canary rule set; redirector detection (Proxifier, AdGuard, …);
-`cluckify-recover.exe`; the CLUCKAUDIT package.
+`cluckify-recover.exe`; the CLUCKAUDIT self-test suite (verified/simulated/unstable/assumed).
 
 ## 1. Four separate questions
 
@@ -88,7 +88,10 @@ Cheap, and worth doing even without pairing.
   = convenient but a GitHub compromise could sign; signing locally = safer,
   one more manual step per release.
 
-## 5. CLUCKTEST – "Prove it" (extends the canary)
+## 5. CLUCKTEST – "Prove it" (extends the canary and CLUCKAUDIT)
+
+CLUCKAUDIT already is CLUCKIFY's self-test suite with the words *verified / simulated / unstable / assumed / not protected / failed* (retries never hide instability). CLUCKTEST is new **test cases inside CLUCKAUDIT**, not a new tool:
+
 
 - Per pairing/endpoint: a short-lived test program is placed under the
   **same WFP policy** as the protected app (same filters, its own path),
@@ -111,9 +114,9 @@ paired programs. Configuration, credentials and audit logs are kept.
 Leaving lockdown: explicit user action + fresh CLUCKTEST. Implemented with
 existing elevated block operations – no new service.
 
-## 7. CLUCKAUDIT – extend the existing package
+## 7. Trust log (name clash fixed)
 
-Human-readable local events for: pairing/unpairing, identity changes,
+The brief called this CLUCKAUDIT, but that name is taken by the self-test suite. Proposal: a **trust log** next to the existing connection log, with the same retention and privacy settings. Human-readable local events for: pairing/unpairing, identity changes,
 signature checks, lease grant/renew/revoke with reason, credential access
 (which credential id, never its value), signing operations, CLUCKTEST
 results, CLUCKDOWN. Retention and "omit destinations" privacy setting, like
