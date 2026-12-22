@@ -111,3 +111,4 @@ Collected so they are not lost. Each needs a plan, failure cases and tests befor
 Telemetry, accounts, cloud features, ads, subscriptions, TLS interception or root certificates (mandatory or optional), bundled third-party blocklists, automatic network activity the user did not enable.
 
 - **CLUCKLINK** (owner brief 2026-12-22): a read-only, versioned local pipe in Cluckify.exe so other BAWK apps can discover endpoints (id, listen, protocols, adapter/kill switch/DNS state, stats – never credentials). Proposal in CluckingFiles' docs/CLUCKLINK.md. Not before 0.3.0 stable; needs the owner's go.
+- **Faster start** (owner, rc week 2026-12-22: "no problems at all", only that the last thing loads very slowly). Likely the block lists: endpoints deliberately wait for them (fail-closed). Idea after 0.3.0: a compact pre-parsed cache of each list (checked against the list's hash), so parsing is skipped – the waiting rule stays.
