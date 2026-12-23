@@ -49,6 +49,15 @@
 - Clear separation in the UI: *proxy-level* vs. *system-enforced* protection
 - Connection prompts for unknown apps (allow once / always / block)
 
+## After 0.3 – Blocklists that look after themselves (owner's test, 2026-12-23)
+Found while using ten lists in daily browsing. Blocking itself worked; no leak was found. **Nothing here is built yet, and no code changes during the 0.3.0 test period.**
+1. **Bug: updating an unchanged list uses up the rollback versions.** `store()` saves a new version even when the content is identical, so three clicks leave three equal copies. Compare SHA-256 first, keep the versions, and say "already the newest".
+2. **"Update all".** "Update now" only updates the selected list, but reads as if it updates everything. One list stayed six days old because of this (830,714 → 878,946 domains).
+3. **Optional scheduled updates** (already planned above as opt-in). Off by default; interval per list (6 h, 12 h, 24 h, 1 week; default 24 h). If the PC was off, wait a few minutes after start. Because nobody is watching: keep the old list and tell the user when the new one is empty, halved, suddenly doubled or cannot be fetched.
+4. **Show age, not only a date.** "6 days old", yellow after a week. The time is currently cut off in the column.
+5. **Understand `$all` and `$document` in adblock lists** as "the whole domain". Dandelion Sprout's Nordic filters give 18 domains today; 97 more, many of them fake parcel and streaming sites aimed at Danes, are skipped.
+6. **Show both port and profile in the log,** and warn when a port and a profile share a name ("Default copy" was both).
+
 ## 0.4 – Smarter visibility
 - Domain attribution for non-proxied traffic via the DNS-Client ETW provider (no driver)
 - Per-app traffic graphs; trusted-network profiles that switch automatically by Wi-Fi SSID/gateway
