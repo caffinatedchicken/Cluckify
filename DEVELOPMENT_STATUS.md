@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## rc observation (owner, 2026-12-23)
+- CLUCKAUDIT on endpoint 127.0.0.1:3688 (ProtonVPN binding, kill switch, DoH AdGuard DNS, six block lists): one run marked **HTTP "unstable" – worked on attempt 2 of 3, earlier attempts interrupted by something on the PC**; the next three runs were all verified. Reported honestly as designed (retries never hide instability). Suspects if it recurs: AdGuard or ESET inspecting loopback traffic (same family as the CluckNS loopback mystery). Block lists verified with live samples; "programs around the proxy" warning shows 31–36 established connections not using CLUCKIFY (expected for unbound programs).
+
 ## 0.3.0-rc.1 – release candidate (2026-12-18)
 Decision (user, 2026-12-18): release 0.3 with stages A–E; stage F (CLUCKTREE, system kill switch) in a later release.
 - Pre-release fixes: unbind rewrites a pending identity warning ("binding has since been removed"); service integrity/recovery texts translated for the Danish UI (`audit.TranslateEvent`, test); Re-apply greyed out unless Safe rules ended; Strict bind log wording; test script flushes the DNS cache, warns on 127.x answers, reports slow (>1 s) connect refusals as N/A.
