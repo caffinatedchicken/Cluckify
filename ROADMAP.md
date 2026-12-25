@@ -69,6 +69,7 @@ Found while using ten lists in daily browsing. Blocking itself worked; no leak w
 | **Ekspert** | everything, incl. the WFP service, Strict Lockdown, recovery | today's pages |
 
 - Every technical word gets a one-sentence "Hvad betyder det?" in plain language (DA/EN).
+- **Every choice shows a short pro / con with a small note** (owner), e.g. *Encrypted DNS (DoH)* – ✅ your internet provider cannot see which sites you look up · ⚠ a few networks (hotel, work) block it; if names stop working, that is why · 📝 pick a provider you trust, they see your lookups instead. *Kill switch* – ✅ nothing leaks if the VPN drops · ⚠ no internet at all until the VPN is back · 📝 recommended with a VPN. *STRICT template* – ✅ only web ports, no local network · ⚠ games, voice chat and mail clients may stop working · 📝 start with NORMAL if unsure.
 - Status in everyday words: "Your browser is protected. Discord goes around – include it?" with a button.
 - Risky choices explain briefly what you lose before they are applied.
 - The tier only changes what is *shown*; protection works the same in every tier. Switching tier never changes settings.
