@@ -107,7 +107,7 @@ encrypted logs (age, passphrase); never uploads executables anywhere.
 1. Monitor-only for all programs (Systemmonitor + net events), first-seen
    destinations, proxied/direct/VPN labels.
 2. Fingerprints (SHA-256, signature, publisher, path changes).
-3. Notifications on blocked first attempts (throttling, investigate view).
+3. Notifications on blocked first attempts (throttling, investigate view), incl. the exfiltration-channel watch (section 9).
 4. Enforcement: per-app allow/block/ports, inbound default-deny, QUIC and
    direct-DNS blocks, script-host template.
 5. Proxy-only / VPN-only per app (existing app-bind + adapter filters).
@@ -117,3 +117,27 @@ encrypted logs (age, passphrase); never uploads executables anywhere.
 
 Each stage: CLUCKAUDIT checks (verified / simulated / unstable / assumed),
 recovery tested, Windows evidence recorded separately from simulations.
+
+## 9. A real case as a test scenario (r/antivirus "Absolutely terrified", Dec 2026)
+
+What happened (as told by the victim): a "friend" who borrowed the PC ran
+files from Telegram. Result: a RAT (message boxes "i'm in your pc lol",
+reacting to what the user did), an infostealer (Steam, Discord, Instagram,
+YouTube, itch.io accounts taken – the "Mr. Beast" Discord scam), probably a
+miner (lag, overheating), scam texts to the phone. Malwarebytes and Defender
+found nothing; pulling the network cable stopped the messages at once; a
+first reinstall did not end it, a thorough wipe did.
+
+Where CLUCKGUARD would and would not have helped:
+
+| Step | CLUCKGUARD | Honest limit |
+|---|---|---|
+| Files from Telegram are run | – (antivirus, SmartScreen, a separate standard-user account for guests) | cannot stop a program from starting |
+| Stealer sends cookies/tokens out | **Strict / ask-after-block:** a new, unsigned program's first connection is blocked and shown. New rule idea: **exfiltration-channel watch** – any program other than the approved Telegram/Discord apps talking to the Telegram bot API, Discord webhooks, paste or anonymous file-share sites gets a red warning, not a normal prompt | a stealer injected into the browser or run through PowerShell uses their permissions → LOLBin template, browser allowed only via the proxy |
+| RAT keeps a control connection | Monitor shows an unknown program with a long-lived connection; **CLUCKPANIC is the "pull the cable" button** the commenters recommended | – |
+| Miner | mining-pool blocklists, stratum ports flagged, "new program with constant traffic" | CPU use is not CLUCKGUARD's job |
+| Accounts already stolen | – | stolen session tokens skip passwords and 2FA; only blocking the exfiltration in time helps |
+
+Test scenario for stage 7: a harmless test program (own build) that tries
+the Telegram bot API, a Discord webhook URL and a paste site – expected:
+blocked and flagged under Strict; CLUCKPANIC cuts an open connection.
