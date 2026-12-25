@@ -2,6 +2,10 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-rc.3 – layout only (2026-12-25)
+- Owner chose an rc.3 for the clipped texts seen on his rc.2 profile page (2026-12-22): DNS note (a warning) given room, direct-connections checkbox wraps (BS_MULTILINE), shorter "bind to adapter" label, CLUCKGUARD note kept inside the page. No logic changed.
+- **Before stable 0.3.0:** look at the profile page once (all four texts readable), one upgrade from an alpha, one clean install/uninstall (Windows Sandbox).
+
 ## rc observation (owner, 2026-12-23)
 - CLUCKAUDIT on endpoint 127.0.0.1:3688 (ProtonVPN binding, kill switch, DoH AdGuard DNS, six block lists): one run marked **HTTP "unstable" – worked on attempt 2 of 3, earlier attempts interrupted by something on the PC**; the next three runs were all verified. Reported honestly as designed (retries never hide instability). Suspects if it recurs: AdGuard or ESET inspecting loopback traffic (same family as the CluckNS loopback mystery). Block lists verified with live samples; "programs around the proxy" warning shows 31–36 established connections not using CLUCKIFY (expected for unbound programs).
 

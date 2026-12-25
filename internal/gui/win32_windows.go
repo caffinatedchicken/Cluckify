@@ -602,3 +602,15 @@ func shellOpen(path string) {
 
 func lowWord(x uintptr) uint32  { return uint32(x & 0xFFFF) }
 func highWord(x uintptr) uint32 { return uint32((x >> 16) & 0xFFFF) }
+
+var (
+	pGetWindowLongPtrW = user32.NewProc("GetWindowLongPtrW")
+	pSetWindowLongPtrW = user32.NewProc("SetWindowLongPtrW")
+)
+
+// setStyleBits adds window style bits to an existing control.
+func setStyleBits(h HWND, bits uintptr) {
+	const gwlStyle = ^uintptr(15) // GWL_STYLE = -16
+	cur, _, _ := pGetWindowLongPtrW.Call(uintptr(h), gwlStyle)
+	pSetWindowLongPtrW.Call(uintptr(h), gwlStyle, cur|bits)
+}

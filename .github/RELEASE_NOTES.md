@@ -1,8 +1,16 @@
-**CLUCKIFY 0.3.0-rc.2 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-rc.3 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.0-rc.3
+Text and layout only – found on the owner's screenshot of the profile page during the rc week. Nothing else changed.
+- The DNS note on the profile page is shown in full: its last line – programs that resolve names themselves go **around** the encrypted DNS – was cut off.
+- "Allow direct internet connections …" wraps onto two lines instead of being cut.
+- "Bind outgoing traffic to adapter:" is now "Bind to adapter:" so the label fits.
+- The note under the CLUCKGUARD templates no longer runs past the right edge.
+- Only `Cluckify.exe` changed; the service can stay.
 
 ### 0.3.0-rc.2
 - The dashboard's integrity warnings are now headed "Integrity warning" – before, every one said "Strict Lockdown filters were missing or disabled", even a changed-file warning for a Safe lock. Only `Cluckify.exe` changed; the service from rc.1 can stay.

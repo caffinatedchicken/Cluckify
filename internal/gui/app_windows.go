@@ -636,6 +636,7 @@ func (a *App) build() {
 	a.pxKS = a.check(T("proxy.ks"), a.syncProxyEnable)
 	a.pxKSAdapter = a.combo(nil, 0, nil)
 	a.pxDirect = a.check(T("proxy.direct"), nil)
+	setStyleBits(a.pxDirect, 0x2000) // BS_MULTILINE: the explanation wraps instead of being cut
 	a.pxLogModeLbl = a.label(T("proxy.logmode"), roleMuted)
 	a.pxLogMode = a.combo([]string{T("log.all"), T("log.blocked"), T("log.off")}, 0, nil)
 	a.pxDnsLbl = a.label(T("proxy.dns"), roleMuted)
@@ -854,8 +855,8 @@ func (a *App) layout() {
 		yy += S(30)
 		move(a.pxKSAdapter, fx2, yy, colW, S(260))
 		yy += S(36)
-		move(a.pxDirect, lx, yy, S(490), rowH)
-		yy += S(32)
+		move(a.pxDirect, lx, yy, S(490), S(40))
+		yy += S(46)
 		move(a.pxLogModeLbl, lx, yy+S(4), S(185), rowH)
 		move(a.pxLogMode, fx2, yy, colW, S(200))
 		yy += S(38)
@@ -867,7 +868,7 @@ func (a *App) layout() {
 		yy += S(32)
 		move(a.pxDnsFallback, lx, yy, S(490), rowH)
 		yy += S(32)
-		move(a.pxDNS, lx, yy, S(490), S(70))
+		move(a.pxDNS, lx, yy, S(490), S(110)) // room for the whole warning (it was cut in rc.2)
 
 		yy = y
 		rlx, rfx := rx, rx+S(200)
@@ -905,7 +906,7 @@ func (a *App) layout() {
 		move(a.pxImport, rlx, yy, S(180), S(32))
 		move(a.pxExport, rlx+S(190), yy, S(180), S(32))
 		yy += S(48)
-		gw := max(cw-(rlx-x0), S(300))
+		gw := max(cw-(rlx-x0)-S(8), S(200)) // never wider than the visible page
 		move(a.pxGuardHdr, rlx, yy, gw, rowH)
 		yy += S(30)
 		move(a.pxPortsLbl, rlx, yy+S(4), S(195), rowH)
@@ -921,7 +922,7 @@ func (a *App) layout() {
 		move(a.pxTplLearning, rlx, yy, S(180), S(30))
 		move(a.pxTplLockdown, rlx+S(190), yy, S(180), S(30))
 		yy += S(38)
-		move(a.pxGuardNote, rlx, yy, gw, S(80))
+		move(a.pxGuardNote, rlx, yy, gw, S(120))
 	case pgEndpoints:
 		a.layoutEndpoints(x0, y, cw, ch)
 	case pgLists:
