@@ -58,6 +58,21 @@ Found while using ten lists in daily browsing. Blocking itself worked; no leak w
 5. **Understand `$all` and `$document` in adblock lists** as "the whole domain". Dandelion Sprout's Nordic filters give 18 domains today; 97 more, many of them fake parcel and streaming sites aimed at Danes, are skipped.
 6. **Show both port and profile in the log,** and warn when a port and a profile share a name ("Default copy" was both).
 
+## Before the big 0.5 layers – CLUCKIFY for beginners (owner, 2026-12-25)
+"Right now it is not a program someone new to the internet can use on their own – there is a lot to know and learn." Settings in **tiers**, each with **guided setup built in**:
+
+| Tier | Shows | Setup steps inside it |
+|---|---|---|
+| **Simpel** | Am I protected? What was blocked? Panic button | Start guide: browser? VPN (auto-detected)? How strict: Afslappet / Normal / Paranoid høne → sets everything up and runs a self-test (✅ or what is missing, in plain words) |
+| **Normal** | + ports, profiles, block lists by name | "Encrypted DNS" step: pick from a list or **enter your own DoH address (with a "find one here" link and a test button)**; "**Choose a proxy port** → which programs should go through it?" (pick from running programs, with ready presets: browser, Discord, game launchers …) |
+| **Avanceret** | + rules, CLUCKGUARD, LEARNING, logs | template steps (NORMAL/STRICT/LEARNING/LOCKDOWN) with what each one changes |
+| **Ekspert** | everything, incl. the WFP service, Strict Lockdown, recovery | today's pages |
+
+- Every technical word gets a one-sentence "Hvad betyder det?" in plain language (DA/EN).
+- Status in everyday words: "Your browser is protected. Discord goes around – include it?" with a button.
+- Risky choices explain briefly what you lose before they are applied.
+- The tier only changes what is *shown*; protection works the same in every tier. Switching tier never changes settings.
+
 ## 0.4 – Smarter visibility
 - Domain attribution for non-proxied traffic via the DNS-Client ETW provider (no driver)
 - Per-app traffic graphs; trusted-network profiles that switch automatically by Wi-Fi SSID/gateway
