@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## Release check for stable 0.3.0 – passed (owner, Windows Sandbox, 2026-12-25)
+- Upgrade alpha.24 → rc.3: service reinstalled, settings kept.
+- rc.5 Blocklists page: profile row on its own line at ~1160 px; the note shows all three lines.
+- rc.5 endpoint 127.0.0.1:3686 running with DoH Quad9 (encrypted DNS) and three block lists.
+- Clean uninstall: "no CLUCKIFY WFP objects exist… Service removed. The log in %ProgramData%\CLUCKIFY was kept"; no CLUCKIFY service left in services.msc. Reinstall afterwards: installed to C:\Program Files\CLUCKIFY (admin-only), recovery tool installed, service running.
+- rc week on the owner's own PC: owner reports no service crash – "har kørt upåklageligt".
+
 ## 0.3.0-rc.5 – layout only (2026-12-25)
 - Owner's rc.4 check: on the Blocklists page at ~1150 px wide, Profile + "Use / stop using" were off-page; the note was cut after two lines. Profile row now wraps to its own line when buttons + row do not fit; note gets three lines.
 
