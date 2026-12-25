@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-17 · version 0.2.0_
 
+## 0.3.0-rc.5 – layout only (2026-12-25)
+- Owner's rc.4 check: on the Blocklists page at ~1150 px wide, Profile + "Use / stop using" were off-page; the note was cut after two lines. Profile row now wraps to its own line when buttons + row do not fit; note gets three lines.
+
 ## 0.3.0-rc.4 – text only (2026-12-25)
 - Owner's rc.3 check in Windows Sandbox: **upgrade alpha.24 → rc.3 passed** (service reinstalled, settings kept, service "0.3.0-rc.3, stage E"); the four rc.3 fixes seen on the profile page. Four more right-column labels were cut (LAN access "– frarådes", critical warnings "– anbefales", security events, LEARNING) → shortened in DA/EN.
 - Noted for 0.3.1 (cosmetic): a *disabled* checkbox (DNS fallback while Windows DNS is chosen) is drawn with Windows' classic etched text, which looks blurry on the dark theme.
