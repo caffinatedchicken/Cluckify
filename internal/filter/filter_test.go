@@ -143,6 +143,16 @@ func TestUpdateHTTPSOnlyAndValidation(t *testing.T) {
 	if err != nil || v.Entries != 2 {
 		t.Fatalf("%v %+v", err, v)
 	}
+	// Same content again: no new version, the rollback history is kept.
+	for i := 0; i < 3; i++ {
+		again, err := m.Update(context.Background(), "l", ts.URL+"/ok.txt")
+		if err != nil || !again.Unchanged || again.Checked.IsZero() {
+			t.Fatalf("unchanged update: %v %+v", err, again)
+		}
+	}
+	if n := len(m.Info("l").Versions); n != 1 {
+		t.Fatalf("unchanged updates stored %d versions, want 1", n)
+	}
 	if _, err := m.Update(context.Background(), "l", ts.URL+"/html"); err == nil {
 		t.Fatal("HTML page accepted as list")
 	}

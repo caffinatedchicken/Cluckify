@@ -30,6 +30,12 @@ type Version struct {
 	Bytes   int       `json:"bytes"`
 	Fetched time.Time `json:"fetched"`
 	Source  string    `json:"source"` // URL or "file:<name>"
+	// Checked is the last time an update found this exact content again
+	// (the list was already the newest); zero if never re-checked.
+	Checked time.Time `json:"checked,omitempty"`
+	// Unchanged is set on the value an update returns when the downloaded
+	// content equals the version in use – nothing new was stored.
+	Unchanged bool `json:"-"`
 }
 
 // Meta is the per-list index; Versions[Current] is in use.
@@ -249,6 +255,25 @@ func (m *Manager) store(id string, data []byte, source string) (*Version, error)
 	}
 	sum := sha256.Sum256(data)
 	now := time.Now().UTC()
+	// Same content as the version in use: keep the rollback versions, only
+	// note that the list was checked (owner's test 2026-12-23: three clicks
+	// on an unchanged list left three equal copies and no way back).
+	m.mu.Lock()
+	if mt, err := m.readMeta(id); err == nil {
+		if cur := mt.CurrentVersion(); cur != nil && cur.SHA256 == hex.EncodeToString(sum[:]) {
+			cur.Checked = now
+			if err := m.writeMeta(id, mt); err != nil {
+				m.mu.Unlock()
+				return nil, err
+			}
+			m.meta[id] = mt
+			v := *cur
+			v.Unchanged = true
+			m.mu.Unlock()
+			return &v, nil
+		}
+	}
+	m.mu.Unlock()
 	name := fmt.Sprintf("v-%s-%s.txt", now.Format("20060102-150405.000"), hex.EncodeToString(sum[:4]))
 	for i := 2; ; i++ { // never overwrite a stored version
 		if _, err := os.Stat(filepath.Join(d, name)); errors.Is(err, os.ErrNotExist) {
