@@ -1,8 +1,11 @@
-**CLUCKIFY 0.3.0-rc.3 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0-rc.4 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.0-rc.4
+Text only, from the owner's rc.3 check of the profile page: four more labels in the right column were cut – two of them right at "not recommended" / "recommended". Shortened so they fit; meaning kept. Only `Cluckify.exe` changed.
 
 ### 0.3.0-rc.3
 Text and layout only – found on the owner's screenshot of the profile page during the rc week. Nothing else changed.
