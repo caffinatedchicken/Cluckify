@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
+## 0.3.1-rc.1 (2026-12-26) – implemented, not yet verified on Windows
+- Update check (button + optional start check, off by default), CLUCKAUDIT loopback row, same-process pairs skipped, restart hint, unchanged block-list downloads. Checklist: docs/NEXT_0.3.1.md.
+
 ## Loopback finding (owner, 0.3.0, 2026-12-26)
 - Firefox locked to 127.0.0.1:3687 (Safe), restarted after the lock: CLUCKAUDIT "WFP proxy enforcement" VERIFIED (158 connections, all to 3687).
 - But a PowerShell listener on 127.0.0.1:8000 received a connection from firefox.exe (PID shown by Get-NetTCPConnection) when http://127.0.0.1:8000 was opened (Firefox does not proxy localhost by default). **Loopback is not covered by a lock.** Documented in GUIDE/GUIDE_DA/README as a measured limit. Cause not yet proven (suspect: Windows loopback permit vs. CLUCKIFY's soft blocks).

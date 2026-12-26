@@ -1,9 +1,28 @@
-**CLUCKIFY 0.3.0 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.1 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.1 – test version
+From the owner's first day with 0.3.0. **Not yet verified on Windows** – please test.
+- **Check for update:** a button on the dashboard asks GitHub whether a newer release exists and opens its
+  release page. Optional "check when CLUCKIFY opens" in Settings, **off by default**. Sends only the
+  User-Agent `CLUCKIFY`; nothing is downloaded or installed (self-install comes with signed releases).
+  Test versions are offered only when you run a test version.
+- **CLUCKAUDIT – loopback:** a new row *WFP proxy loopback*. Measured on 0.3.0: a program locked to a port can
+  still reach other programs on the same PC (127.0.0.1). The row now says so – NOT PROTECTED with the address
+  and program it reached (e.g. `127.0.0.1:8000 → powershell.exe`), otherwise an Info line that loopback is not
+  covered. Never a pass.
+- **CLUCKAUDIT – no false alarm for a program talking to itself:** loopback pairs where both ends are the same
+  process are no longer reported as a bypass. A fresh lock with a bypass adds a hint to restart the program
+  (connections opened before a lock keep running).
+- **Block lists:** an update that downloads the same file again no longer creates a new version; it is shown
+  as *unchanged*.
+- Known: reinstalling the service removes all locks – lock your programs again afterwards.
+
+The service is unchanged since 0.3.0; only `Cluckify.exe` needs replacing.
 
 ### 0.3.0 – stable
 The same build as **0.3.0-rc.5**, only the version number changed. It ran through the rc week on the owner's
