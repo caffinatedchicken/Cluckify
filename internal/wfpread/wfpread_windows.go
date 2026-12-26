@@ -80,8 +80,12 @@ func (r *Raw) Summary() *svcproto.WFPSummary {
 		case wf.ActionPermit:
 			a = svcproto.ActPermit
 		}
-		fs = append(fs, svcproto.FilterRec{Provider: Key(ru.Provider), Action: a, Hard: ru.HardAction,
-			Persistent: ru.Persistent, BootTime: ru.BootTime})
+		fr := svcproto.FilterRec{Provider: Key(ru.Provider), Action: a, Hard: ru.HardAction,
+			Persistent: ru.Persistent, BootTime: ru.BootTime}
+		if a == svcproto.ActPermit && loopbackConnect(ru) {
+			fr.LoopbackConnect, fr.Name = true, ru.Name
+		}
+		fs = append(fs, fr)
 	}
 	return svcproto.Summarize(provs, subs, fs)
 }
@@ -127,4 +131,27 @@ func FirewallState() svcproto.FirewallState {
 		return &b
 	}
 	return svcproto.FirewallState{Domain: read("DomainProfile"), Private: read("StandardProfile"), Public: read("PublicProfile")}
+}
+
+// loopbackConnect reports whether a rule at the ALE connect layers matches
+// loopback traffic: the loopback condition flag, or a remote address in
+// 127.0.0.0/8 or ::1.
+func loopbackConnect(ru *wf.Rule) bool {
+	if ru.Layer != wf.LayerALEAuthConnectV4 && ru.Layer != wf.LayerALEAuthConnectV6 {
+		return false
+	}
+	for _, m := range ru.Conditions {
+		switch m.Field {
+		case wf.FieldFlags:
+			if f, ok := m.Value.(wf.ConditionFlag); ok && f&wf.ConditionFlagIsLoopback != 0 {
+				return true
+			}
+		case wf.FieldIPRemoteAddress:
+			v := fmt.Sprint(m.Value)
+			if strings.HasPrefix(v, "127.") || v == "::1" || strings.HasPrefix(v, "::1/") {
+				return true
+			}
+		}
+	}
+	return false
 }

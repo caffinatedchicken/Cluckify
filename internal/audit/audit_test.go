@@ -575,3 +575,17 @@ func TestRedirectorWarningOnlyWithLocks(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestLoopbackCause(t *testing.T) {
+	c := &svcproto.CanaryStatus{Apps: []svcproto.AppStatus{{Path: `C:\ff\firefox.exe`, Kind: "proxy", Endpoint: "127.0.0.1:3687"}}}
+	r := loopbackCause(c, []string{"ProtonVPN permit IPv4 loopback (ProtonVPN Dynamic Provider)"})
+	if len(r) != 1 || r[0].Level != Info || !strings.Contains(r[0].Detail, "ProtonVPN permit IPv4 loopback") {
+		t.Fatalf("%+v", r)
+	}
+	if loopbackCause(c, nil) != nil {
+		t.Fatal("no cause without hard permits")
+	}
+	if loopbackCause(&svcproto.CanaryStatus{Apps: []svcproto.AppStatus{{Path: "x"}}}, []string{"a"}) != nil {
+		t.Fatal("blocks only: no loopback row")
+	}
+}

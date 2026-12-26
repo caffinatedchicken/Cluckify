@@ -108,6 +108,8 @@ type ServiceInfo struct {
 	// locked program's connections before CLUCKIFY's WFP blocks apply.
 	// Active = has WFP filters now; idle = installed, no filters now.
 	Redirectors, IdleRedirectors []string
+	// HardLoopback: other software's hard loopback permits (see svcproto).
+	HardLoopback []string
 }
 
 // nowFunc is replaced in tests.
@@ -872,6 +874,7 @@ func serviceChecks(si *ServiceInfo) []Result {
 		default:
 			r = append(r, canaryChecks(c, si.CluckifyObjects)...)
 			r = append(r, lockChecks(c, si.Observed)...)
+			r = append(r, loopbackCause(c, si.HardLoopback)...)
 			r = append(r, redirectorChecks(c, si.Redirectors, si.IdleRedirectors)...)
 		}
 		if si.ProtonVPN {
@@ -1091,3 +1094,17 @@ func allActiveAgain(c *svcproto.CanaryStatus) bool {
 
 // AllActiveAgain is allActiveAgain for the GUI.
 func AllActiveAgain(c *svcproto.CanaryStatus) bool { return allActiveAgain(c) }
+
+// loopbackCause names who keeps loopback open for locked programs.
+func loopbackCause(c *svcproto.CanaryStatus, hard []string) []Result {
+	locked := false
+	for _, ap := range c.Apps {
+		if ap.Kind == "proxy" {
+			locked = true
+		}
+	}
+	if !locked || len(hard) == 0 {
+		return nil
+	}
+	return []Result{result("—", "WFP proxy loopback", Info, "cause: %s – a hard permit from other software wins over CLUCKIFY's blocks for loopback; CLUCKIFY does not override other software's rules", strings.Join(hard, ", "))}
+}

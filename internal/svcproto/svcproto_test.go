@@ -137,3 +137,16 @@ func TestRedirectorsRunning(t *testing.T) {
 		t.Fatalf("running Proxifier not active: %v", a)
 	}
 }
+
+func TestSummarizeHardLoopback(t *testing.T) {
+	provs := []ProviderRec{{Key: "{94ac8f7b-9db3-4769-bf22-d59ea5f9c9ec}", Name: "ProtonVPN Dynamic Provider"}, {Key: ProviderKey, Name: "CLUCKIFY"}}
+	fs := []FilterRec{
+		{Provider: "94ac8f7b-9db3-4769-bf22-d59ea5f9c9ec", Action: ActPermit, Hard: true, LoopbackConnect: true, Name: "ProtonVPN permit IPv4 loopback"},
+		{Provider: "94ac8f7b-9db3-4769-bf22-d59ea5f9c9ec", Action: ActPermit, Hard: false, LoopbackConnect: true, Name: "soft one"},
+		{Provider: ProviderKey, Action: ActPermit, Hard: true, LoopbackConnect: true, Name: "ours"},
+	}
+	s := Summarize(provs, nil, fs)
+	if len(s.HardLoopback) != 1 || s.HardLoopback[0] != "ProtonVPN permit IPv4 loopback (ProtonVPN Dynamic Provider)" {
+		t.Fatalf("%v", s.HardLoopback)
+	}
+}
