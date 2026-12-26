@@ -82,7 +82,7 @@ func (a *App) toggleCluck() {
 	c.news.Store(0)
 	c.stop = make(chan struct{})
 	setText(c.start, i18n.T("cluck.stop"))
-	opt := watch.Options{Every: 5 * time.Second, StopAt: c.until, Version: "CLUCKIFY " + version.Version,
+	opt := watch.Options{Every: 5 * time.Second, StopAt: c.until, Version: "(via CLUCKIFY " + version.Version + ")",
 		Progress: func(snaps, news int) { c.snaps.Store(int64(snaps)); c.news.Store(int64(news)) }}
 	stop, done := c.stop, c.done
 	go func() {
