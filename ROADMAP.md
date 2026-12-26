@@ -143,3 +143,29 @@ Telemetry, accounts, cloud features, ads, subscriptions, TLS interception or roo
 - **BAWK Trust Root + Release Forge** (owner 2026-12-22): root key and release key (minisign/Ed25519), keys never in GitHub/CI/AI folders, CI builds unsigned candidates, Release Forge (key-ceremony wizard with tested recovery, small separate signer, review screen, Recovery Center, dashboard, independent builds in Windows Sandbox), rollback protection, recovery playbook. Design: docs/TRUST_ROOT.md. No keys generated yet.
 - **CLUCKGUARD for every program** (owner brief 2026-12-25): monitor-only → fingerprints → notify-on-blocked-first-attempt (true "ask" needs a kernel callout, so not that) → per-app OS-level enforcement → proxy/VPN-only → CLUCKPANIC emergency lockdown. Plan with limits: docs/CLUCKGUARD_PLAN.md. After 0.3.0.
 - **CLUCKAUDIT "who is listening"** (owner, 2026-12-25): a check that lists programs listening for incoming connections right now (TCP/UDP, IPv4/IPv6), and whether each is only local or reachable from the network – reported, not changed. Pairs with CLUCKGUARD's inbound default-deny.
+
+## Idea: CLUCKBAN Inbound – the doorman (owner idea, 2026-12-26)
+ufw + fail2ban/sshguard for Windows, inside CLUCKIFY's own WFP sublayer. Not before 0.3.1 and the beginner tiers.
+- **Open doors page:** which programs listen on which ports, and whether Windows Firewall lets the LAN or the internet reach them (builds on "who is listening").
+- **Watch the open doors:** failed logons from Windows' Security log (event 4625: RDP, file sharing) and the OpenSSH server log.
+- **Door-knocker detection (sshguard-style, network level):** N dropped inbound attempts from one IP within X seconds (e.g. 5 in 10 s, any ports) = a scan. Source: WFP drop events (read-only subscription by the service), Windows Firewall log as fallback. The ban then also covers the ports that ARE open – that is the gain; closed ports dropped it anyway.
+- **Time-limited bans:** after N failures from one remote IP, the service blocks that IP for 10 minutes (configurable) with its own filter. Never touches Windows Firewall or other software's rules.
+- **Safety from day one:** own addresses are never banned; LAN addresses are **warned, not banned** by default (a router or printer must never be locked out – but a LAN device scanning this PC is front-page news, e.g. a compromised camera or TV); every ban expires, visible and removable with one click, emergency recovery clears them, no ban is ever hard.
+- **The LAN is not always "mine":** on a shared network (building/ISP network, large subnet – the owner's own PC sits on a /21) the neighbours are strangers. The user chooses per network: *own devices* (warn only) or *strangers* (ban like the internet).
+- **Honest scope:** on a home PC behind NAT this only matters for doors the user opened (RDP, SSH server, game server, port forwarding). The Morning Cluck reports the bans.
+
+## Idea: ports per program (owner, 2026-12-26) – planned for 0.4
+Least privilege for locked programs: each lock carries its own allowed destination ports
+("Firefox: only 80, 443"; "CluckingFiles: 22, 443"), enforced by the proxy for that program, instead of one
+port list per profile. Anything else is refused (and, for non-browsers, counts towards CLUCKBAN).
+Honest limit to state in the UI: malware that calls home on 443 is not stopped by a port rule – block
+lists, The Morning Cluck (new addresses) and CLUCKGUARD (new programs) are the other layers.
+
+## Idea: click proxy (owner, 2026-12-26) – planned for 0.4
+Right-click a program in Explorer: **"Start through CLUCKIFY"** (soft – for Electron/Chromium apps via
+`--proxy-server=`, nothing installed) and **"Lock to CLUCKIFY…"** (hard – opens the lock dialog filled in).
+Context-menu entry per user (HKCU), off by default, removable with one click; on Windows 11 it sits under
+"Show more options" unless a packaged menu is added later. Test case: Discord. Honest limits to show in the UI:
+Discord voice uses UDP, which CLUCKIFY's proxy cannot carry yet (no SOCKS5 UDP ASSOCIATE) – text goes through
+the proxy, voice does not, and a lock would stop voice. Discord moves to a new `app-x.y.z` folder on every
+update, so a path lock must notice the new version and ask before locking it again.
