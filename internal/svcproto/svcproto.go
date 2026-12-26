@@ -279,7 +279,12 @@ type WFPSummary struct {
 	TotalFilters    int            `json:"totalFilters"`
 	TotalSublayers  int            `json:"totalSublayers"`
 	CluckifyObjects int            `json:"cluckifyObjects"` // providers + sublayers + filters owned by CLUCKIFY
-	EnumeratedIn    time.Duration  `json:"enumeratedIn"`
+	// HardLoopback names other software's HARD permits for outgoing loopback
+	// connections ("ProtonVPN permit IPv4 loopback (ProtonVPN Dynamic
+	// Provider)"). A hard permit wins over CLUCKIFY's soft blocks, so a
+	// locked program can reach other local programs (measured 2026-12-26).
+	HardLoopback []string      `json:"hardLoopback,omitempty"`
+	EnumeratedIn time.Duration `json:"enumeratedIn"`
 }
 
 // Has reports whether a provider of the given kind is present.
@@ -320,6 +325,11 @@ type FilterRec struct {
 	Action               Action
 	Hard                 bool
 	Persistent, BootTime bool
+	// LoopbackConnect: the filter permits outgoing loopback connections
+	// (ALE auth connect, loopback flag or 127.0.0.0/8 / ::1). Name is set
+	// only for such filters.
+	LoopbackConnect bool
+	Name            string
 }
 
 // Classify guesses a provider's kind from its key, name and description.
@@ -372,6 +382,7 @@ func Summarize(provs []ProviderRec, subs []SublayerRec, filters []FilterRec) *WF
 		p.Kind = Classify(pr.Key, pr.Name, pr.Description)
 	}
 	s := &WFPSummary{TotalSublayers: len(subs), TotalFilters: len(filters)}
+	var hardLoop []FilterRec
 	for _, sl := range subs {
 		if sl.Provider == "" {
 			continue
@@ -395,6 +406,9 @@ func Summarize(provs []ProviderRec, subs []SublayerRec, filters []FilterRec) *WF
 			p.Permit++
 			if f.Hard {
 				p.HardPermit++
+				if f.LoopbackConnect && p.Kind != KindCluckify {
+					hardLoop = append(hardLoop, f)
+				}
 			}
 		default:
 			p.Other++
@@ -408,6 +422,19 @@ func Summarize(provs []ProviderRec, subs []SublayerRec, filters []FilterRec) *WF
 		}
 		return a.Filters > b.Filters
 	})
+	seen := map[string]bool{}
+	for _, f := range hardLoop {
+		n := f.Name
+		if n == "" {
+			n = "(unnamed filter)"
+		}
+		n += " (" + get(f.Provider).Name + ")"
+		if !seen[n] {
+			seen[n] = true
+			s.HardLoopback = append(s.HardLoopback, n)
+		}
+	}
+	sort.Strings(s.HardLoopback)
 	for _, p := range order {
 		if p.Kind == KindCluckify {
 			s.CluckifyObjects += 1 + p.Sublayers + p.Filters

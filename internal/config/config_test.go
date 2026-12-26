@@ -203,3 +203,37 @@ func TestNotifyCategoriesMigrationKeepsCriticalOn(t *testing.T) {
 		t.Errorf("explicit choice overridden: %+v", got)
 	}
 }
+
+func TestExportImportRoundTrip(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "c.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Get()
+	c.Profiles[0].Upstream.Password = "secret"
+	c.RememberedLocks = []RememberedLock{{Path: `C:\ff\firefox.exe`, Kind: "proxy", Endpoint: "127.0.0.1:3687"}}
+	if err := s.Update(c); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.ExportAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "secret") {
+		t.Fatal("password exported")
+	}
+	got, err := ParseImport(b)
+	if err != nil || len(got.RememberedLocks) != 1 || len(got.Profiles) != len(c.Profiles) {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if _, err := ParseImport([]byte("<html>")); err == nil {
+		t.Fatal("garbage accepted")
+	}
+	bk, err := s.BackupCurrent("before-import")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(bk); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -161,6 +161,9 @@ type App struct {
 	svw                 svcWatch          // service watchdog (stage C program blocks)
 	startAfterLoad      bool              // start/stop pressed while loading (toggles the start-up wish)
 	dashKeys, dashVals  []HWND
+	dashRoutesT         HWND // "Where does the traffic go?"
+	dashRoutes          HWND // one line per running port
+	lastRoutes          string
 	dashStart, dashCopy HWND
 	dashUpdate          HWND // "Check for update" / "Update available: …"
 	updBusy             bool
@@ -210,6 +213,7 @@ type App struct {
 
 	// about
 	aboutText, aboutVer, aboutLink, aboutCfg HWND
+	aboutExport, aboutImport                 HWND
 
 	ep                                                        endpointPage
 	lp                                                        listsPage
@@ -520,6 +524,8 @@ func (a *App) build() {
 		a.dashKeys = append(a.dashKeys, a.label(key, roleMuted))
 		a.dashVals = append(a.dashVals, a.label("", roleText))
 	}
+	a.dashRoutesT = a.label(T("dash.routes"), roleAccent)
+	a.dashRoutes = a.label("", roleText)
 	a.dashNote = a.label(T("dash.honesty"), roleMuted)
 	a.dashAlert = a.label("", roleBad)
 	a.dashStart = a.button(T("btn.start"), rolePrimary, a.toggleProxy)
@@ -736,6 +742,8 @@ func (a *App) build() {
 	a.aboutText = a.edit(T("about.text"), ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL)
 	a.aboutCfg = a.label("Config: "+a.d.Store.Path(), roleMuted)
 	a.aboutLink = a.button(version.Repo, roleButton, func() { shellOpen(version.Repo) })
+	a.aboutExport = a.button(T("cfg.export"), roleButton, a.exportSettings)
+	a.aboutImport = a.button(T("cfg.import"), roleButton, a.importSettings)
 
 	a.building = -1
 	a.loadProxyPage()
@@ -807,7 +815,12 @@ func (a *App) layout() {
 			move(a.dashVals[i], x0+S(310), yy, cw-S(310), rowH)
 			yy += S(30)
 		}
-		yy += S(10)
+		yy += S(8)
+		move(a.dashRoutesT, x0, yy, cw, S(24))
+		yy += S(26)
+		n := max(a.runningPorts(), 1)
+		move(a.dashRoutes, x0, yy, cw, S(24)*n)
+		yy += S(24)*n + S(10)
 		move(a.dashNote, x0, yy, min(cw, S(820)), S(70))
 		yy += S(84)
 		move(a.dashStart, x0, yy, S(170), S(38))
@@ -985,6 +998,8 @@ func (a *App) layout() {
 		move(a.aboutText, x0, y+S(44), cw, ch-S(44)-S(90))
 		move(a.aboutCfg, x0, H-S(16)-S(80), cw, rowH)
 		move(a.aboutLink, x0, H-S(16)-S(46), S(420), S(34))
+		move(a.aboutExport, x0+S(430), H-S(16)-S(46), S(220), S(34))
+		move(a.aboutImport, x0+S(660), H-S(16)-S(46), S(220), S(34))
 	}
 	// Repaint the window and every child: a wrapped label that got narrower
 	// otherwise leaves the old text beside it (seen on the Service page).
@@ -2095,6 +2110,15 @@ func (a *App) tick() {
 			humanBytes(st.Up) + " / " + humanBytes(st.Down), vpn, fmt.Sprint(a.bypassCount), a.lastEvent}
 		for i, v := range vals {
 			setText(a.dashVals[i], v)
+		}
+		if rt := a.routesText(); rt != a.lastRoutes {
+			lines := strings.Count(rt, "\n") + 1
+			relayout := lines != strings.Count(a.lastRoutes, "\n")+1
+			a.lastRoutes = rt
+			setText(a.dashRoutes, strings.ReplaceAll(rt, "\n", "\r\n"))
+			if relayout {
+				a.layout()
+			}
 		}
 		if failed > 0 {
 			a.roles[a.dashVals[1]] = roleBad
