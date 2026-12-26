@@ -248,6 +248,14 @@ func (o *lockObs) sample(want map[string]string) {
 	}
 	o.ok = true
 	now := time.Now()
+	// Who owns each end, so a loopback connection can be traced to its peer.
+	owner := make(map[string]int, len(conns))
+	for _, e := range conns {
+		if e.RemoteIP == nil {
+			continue
+		}
+		owner[net.JoinHostPort(e.LocalIP.String(), strconv.Itoa(e.LocalPort))+"|"+net.JoinHostPort(e.RemoteIP.String(), strconv.Itoa(e.RemotePort))] = e.PID
+	}
 	for _, e := range conns {
 		p, ok := o.paths[e.PID]
 		if !ok {
@@ -265,6 +273,23 @@ func (o *lockObs) sample(want map[string]string) {
 			continue
 		}
 		remote := net.JoinHostPort(e.RemoteIP.String(), strconv.Itoa(e.RemotePort))
+		if e.RemoteIP.IsLoopback() && remote != want[p] {
+			// Loopback to something other than its CLUCKIFY port: find the
+			// peer. A program talking to itself (both ends one process) is
+			// not a way out; anything else is reported as loopback.
+			local := net.JoinHostPort(e.LocalIP.String(), strconv.Itoa(e.LocalPort))
+			peer, found := owner[remote+"|"+local]
+			if found && peer == e.PID {
+				continue
+			}
+			name := "unknown program"
+			if found {
+				if n, _ := winapi.ProcessName(peer); n != "" {
+					name = n
+				}
+			}
+			remote += " → " + name
+		}
 		id := p + "|" + strconv.Itoa(e.PID) + "|" + strconv.Itoa(e.LocalPort) + "|" + remote
 		if o.conns[p] == nil {
 			o.conns[p] = map[string]time.Time{}
@@ -303,9 +328,14 @@ func (o *lockObs) result(want map[string]string) map[string]audit.Observation {
 		others := map[string]bool{}
 		for id := range o.conns[p] {
 			remote := id[strings.LastIndex(id, "|")+1:]
-			if remote == ep {
+			switch {
+			case remote == ep:
 				ob.ToEndpoint++
-			} else if !others[remote] {
+			case others[remote]:
+			case strings.Contains(remote, " → "):
+				others[remote] = true
+				ob.Loopback = append(ob.Loopback, remote)
+			default:
 				others[remote] = true
 				ob.Other = append(ob.Other, remote)
 			}
