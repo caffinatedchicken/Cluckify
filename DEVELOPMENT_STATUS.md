@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
+## Loopback finding (owner, 0.3.0, 2026-12-26)
+- Firefox locked to 127.0.0.1:3687 (Safe), restarted after the lock: CLUCKAUDIT "WFP proxy enforcement" VERIFIED (158 connections, all to 3687).
+- But a PowerShell listener on 127.0.0.1:8000 received a connection from firefox.exe (PID shown by Get-NetTCPConnection) when http://127.0.0.1:8000 was opened (Firefox does not proxy localhost by default). **Loopback is not covered by a lock.** Documented in GUIDE/GUIDE_DA/README as a measured limit. Cause not yet proven (suspect: Windows loopback permit vs. CLUCKIFY's soft blocks).
+- Earlier the same day the enforcement check reported 127.0.0.1:9706/9707 (Firefox internal pair from before the lock) as a bypass – a wrong label for an old connection, but the loopback reachability itself is real.
+
 ## 0.3.0 – stable (2026-12-26)
 - Same code as 0.3.0-rc.5; version number only. Owner gave the go for release on 2026-12-26 after the rc week.
 

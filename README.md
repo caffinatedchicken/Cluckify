@@ -28,7 +28,8 @@ more than what is there.
   locks the programs you choose. Everything else goes around CLUCKIFY – the self-test counts those
   connections and the System monitor lists them as *not protected*.
 - **Known bypasses are documented, not hidden:** software with its own redirecting network driver
-  (measured: Proxifier while running) can take traffic before CLUCKIFY's rules; IPv6, LAN and QUIC
+  (measured: Proxifier while running) can take traffic before CLUCKIFY's rules; loopback is **not** covered – a locked program can reach other programs on the
+  same PC (measured), so an unlocked local proxy or relay is a way around the lock; IPv6, LAN and QUIC
   blocking are not measured on the test PC; Windows' DNS client can resolve names for locked programs
   unless they use remote DNS through the proxy. Details: [docs/GUIDE.md](docs/GUIDE.md).
 - **The self-test says what it knows:** *verified* (measured now), *simulated* (proven in a controlled
