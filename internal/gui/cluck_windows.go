@@ -40,7 +40,7 @@ func (a *App) buildCluck() {
 	c.dur = a.combo([]string{T("cluck.d15"), T("cluck.d1h"), T("cluck.d3h"), T("cluck.dstop")}, 2, nil)
 	c.start = a.button(T("cluck.start"), rolePrimary, a.toggleCluck)
 	c.show = a.button(T("cluck.show"), roleButton, func() { a.showPaper("") })
-	c.open = a.button(T("btn.openfolder"), roleButton, func() {
+	c.open = a.button(T("cluck.folder"), roleButton, func() {
 		if d, err := watch.NightsDir(); err == nil {
 			shellOpen(d)
 		}
@@ -82,7 +82,7 @@ func (a *App) toggleCluck() {
 	c.news.Store(0)
 	c.stop = make(chan struct{})
 	setText(c.start, i18n.T("cluck.stop"))
-	opt := watch.Options{Every: 5 * time.Second, StopAt: c.until, Version: "CLUCKIFY " + version.Version,
+	opt := watch.Options{Every: 5 * time.Second, StopAt: c.until, Version: "(via CLUCKIFY " + version.Version + ")",
 		Progress: func(snaps, news int) { c.snaps.Store(int64(snaps)); c.news.Store(int64(news)) }}
 	stop, done := c.stop, c.done
 	go func() {
