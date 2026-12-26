@@ -2,8 +2,9 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
-## 0.3.1-rc.3 (2026-12-26) – implemented, not yet verified on Windows
+## 0.3.1-rc.3 (2026-12-26)
 - Remembered locks + `cluckify-svc app restore`, lists "Update all" + age, service page title, full repaint after layout, Morning paper folder label/footer.
+- **Owner test on Windows (21:2x):** service reinstalled at rc.3 ("kører – version 0.3.1-rc.3, trin E"); Firefox lock active again (5 of 5 filters, proxy enforcement VERIFIED, 26 connections all to 3687); "Update all" works; new service page title shown; the description no longer shows ghost text. Finding: the old "ended because the service was stopped" event stayed NOT PROTECTED after the lock was back – softened on the branch.
 
 ## 0.3.1-rc.2 (2026-12-26)
 - Morning paper page (The Morning Cluck vendored from TheMorningCluck 53cae9d / alpha.4).
