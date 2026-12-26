@@ -160,3 +160,12 @@ Least privilege for locked programs: each lock carries its own allowed destinati
 port list per profile. Anything else is refused (and, for non-browsers, counts towards CLUCKBAN).
 Honest limit to state in the UI: malware that calls home on 443 is not stopped by a port rule – block
 lists, The Morning Cluck (new addresses) and CLUCKGUARD (new programs) are the other layers.
+
+## Idea: click proxy (owner, 2026-12-26) – planned for 0.4
+Right-click a program in Explorer: **"Start through CLUCKIFY"** (soft – for Electron/Chromium apps via
+`--proxy-server=`, nothing installed) and **"Lock to CLUCKIFY…"** (hard – opens the lock dialog filled in).
+Context-menu entry per user (HKCU), off by default, removable with one click; on Windows 11 it sits under
+"Show more options" unless a packaged menu is added later. Test case: Discord. Honest limits to show in the UI:
+Discord voice uses UDP, which CLUCKIFY's proxy cannot carry yet (no SOCKS5 UDP ASSOCIATE) – text goes through
+the proxy, voice does not, and a lock would stop voice. Discord moves to a new `app-x.y.z` folder on every
+update, so a path lock must notice the new version and ask before locking it again.
