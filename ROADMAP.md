@@ -151,3 +151,10 @@ ufw + fail2ban/sshguard for Windows, inside CLUCKIFY's own WFP sublayer. Not bef
 - **Time-limited bans:** after N failures from one remote IP, the service blocks that IP for 10 minutes (configurable) with its own filter. Never touches Windows Firewall or other software's rules.
 - **Safety from day one:** LAN and own addresses are never banned, every ban expires, visible and removable with one click, emergency recovery clears them, no ban is ever hard.
 - **Honest scope:** on a home PC behind NAT this only matters for doors the user opened (RDP, SSH server, game server, port forwarding). The Morning Cluck reports the bans.
+
+## Idea: ports per program (owner, 2026-12-26) – planned for 0.4
+Least privilege for locked programs: each lock carries its own allowed destination ports
+("Firefox: only 80, 443"; "CluckingFiles: 22, 443"), enforced by the proxy for that program, instead of one
+port list per profile. Anything else is refused (and, for non-browsers, counts towards CLUCKBAN).
+Honest limit to state in the UI: malware that calls home on 443 is not stopped by a port rule – block
+lists, The Morning Cluck (new addresses) and CLUCKGUARD (new programs) are the other layers.
