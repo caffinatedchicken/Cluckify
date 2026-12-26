@@ -1,9 +1,19 @@
-**CLUCKIFY 0.3.1-rc.1 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.2 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.2 – test version
+- **New page: Morning paper (The Morning Cluck).** Start a read-only watch – 15 minutes, 1 hour, 3 hours or until
+  you stop it – and read the paper right on the page: connections per program (internet / local network / the PC
+  itself), new listening ports, programs that started, sleep gaps and what the paper cannot see. It blocks,
+  changes and sends nothing. Same engine and folder as `cluck.exe` from
+  [The Morning Cluck](https://github.com/caffinatedchicken/TheMorningCluck); a watch still running when CLUCKIFY
+  closes is ended cleanly. Not yet verified on Windows.
+- The sidebar buttons get a little smaller in low windows so all 15 pages fit above the start button.
+- **rc.1 verified by the owner:** update check and the loopback row.
 
 ### 0.3.1-rc.1 – test version
 From the owner's first day with 0.3.0. **Not yet verified on Windows** – please test.

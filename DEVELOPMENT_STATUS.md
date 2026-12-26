@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
+## 0.3.1-rc.2 (2026-12-26) – implemented, not yet verified on Windows
+- Morning paper page (The Morning Cluck vendored from TheMorningCluck 53cae9d / alpha.4).
+
 ## 0.3.1-rc.1 (2026-12-26)
 - Update check (button + optional start check, off by default), CLUCKAUDIT loopback row, same-process pairs skipped, restart hint, unchanged block-list downloads. Checklist: docs/NEXT_0.3.1.md.
 - **Owner test on Windows (2026-12-26):** update check answered "Du har den nyeste version (0.3.1-rc.1)" – verified. Loopback row: with Firefox locked to 127.0.0.1:3687 and a PowerShell listener holding a connection from Firefox open on 127.0.0.1:8000, CLUCKAUDIT showed *WFP proxy loopback – NOT PROTECTED: firefox.exe reached … 127.0.0.1:8000 → pwsh.exe* while *WFP proxy enforcement* stayed VERIFIED (31 connections, all to 3687, none directly off the PC) – verified. HTTP check "unstable" (attempt 2 of 3) on both ports again.
