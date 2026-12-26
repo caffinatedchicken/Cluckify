@@ -45,7 +45,7 @@ func (a *App) buildLists() {
 	p.busy = map[string]string{}
 	p.results = make(chan listResult, 8)
 	p.note = a.label(T("lists.note"), roleMuted)
-	p.list = a.list([]colDef{{"col.name", 190}, {"col.on", 40}, {"col.entries", 80}, {"col.updated", 125},
+	p.list = a.list([]colDef{{"col.name", 190}, {"col.on", 40}, {"col.entries", 80}, {"col.updated", 235},
 		{"col.sha", 110}, {"col.usedby", 160}, {"col.status", 150}, {"col.source", 260}, {"col.license", 220}},
 		a.listCell, a.listColor, func(r int) string {
 			if r < len(p.rows) {
@@ -75,6 +75,7 @@ func (a *App) buildLists() {
 	p.profToggle = a.button(T("lists.toggleprof"), roleButton, a.listToggleProfile)
 	p.btns = []HWND{
 		a.button(T("lists.update"), rolePrimary, a.listUpdateSelected),
+		a.button(T("lists.updateall"), roleButton, a.listUpdateAll),
 		a.button(T("lists.rollback"), roleButton, a.listRollback),
 		a.button(T("btn.toggle"), roleButton, a.listToggleEnabled),
 		a.button(T("btn.remove"), roleDanger, a.listRemove),
@@ -175,6 +176,11 @@ func (a *App) listCell(r, c int) string {
 			return "—"
 		}
 		s := cur.Fetched.Local().Format("2006-01-02 15:04")
+		last := cur.Fetched
+		if cur.Checked.After(last) {
+			last = cur.Checked // a later check found the same content
+		}
+		s += " · " + ago(time.Since(last))
 		if info.Current > 0 {
 			s += " (" + T("lists.rolledback") + ")"
 		}
@@ -363,6 +369,32 @@ func (a *App) listUpdateSelected() {
 		return
 	}
 	a.listStartUpdate(l.ID, l.URL)
+}
+
+// listUpdateAll updates every enabled list that has a download address.
+func (a *App) listUpdateAll() {
+	n := 0
+	for _, l := range a.lp.rows {
+		if l.Enabled && l.URL != "" {
+			a.listStartUpdate(l.ID, l.URL)
+			n++
+		}
+	}
+	if n == 0 {
+		msgBox(a.hwnd, i18n.T("lists.updateall.none"), version.Name, MB_ICONINFO)
+	}
+	a.refreshLists()
+}
+
+// ago is a short "how old" text: "3 min", "5 t", "12 dage".
+func ago(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf(i18n.T("ago.min"), max(int(d.Minutes()), 0))
+	case d < 48*time.Hour:
+		return fmt.Sprintf(i18n.T("ago.h"), int(d.Hours()))
+	}
+	return fmt.Sprintf(i18n.T("ago.d"), int(d.Hours()/24))
 }
 
 func (a *App) listRollback() {

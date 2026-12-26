@@ -63,6 +63,7 @@ var (
 	pFillRect               = user32.NewProc("FillRect")
 	pDrawTextW              = user32.NewProc("DrawTextW")
 	pInvalidateRect         = user32.NewProc("InvalidateRect")
+	pRedrawWindow           = user32.NewProc("RedrawWindow")
 	pIsWindowVisible        = user32.NewProc("IsWindowVisible")
 	pEnableWindow           = user32.NewProc("EnableWindow")
 	pGetDC                  = user32.NewProc("GetDC")
@@ -472,6 +473,13 @@ func getText(h HWND) string {
 	pGetWindowTextW.Call(h, uintptr(unsafe.Pointer(&buf[0])), n+1)
 	return syscall.UTF16ToString(buf)
 }
+
+// RedrawWindow flags.
+const (
+	RDW_INVALIDATE  = 0x0001
+	RDW_ERASE       = 0x0004
+	RDW_ALLCHILDREN = 0x0080
+)
 
 func move(h HWND, x, y, w, hh int) {
 	pMoveWindow.Call(h, uintptr(x), uintptr(y), uintptr(max(w, 0)), uintptr(max(hh, 0)), 1)

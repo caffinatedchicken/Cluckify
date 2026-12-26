@@ -986,7 +986,9 @@ func (a *App) layout() {
 		move(a.aboutCfg, x0, H-S(16)-S(80), cw, rowH)
 		move(a.aboutLink, x0, H-S(16)-S(46), S(420), S(34))
 	}
-	pInvalidateRect.Call(a.hwnd, 0, 1)
+	// Repaint the window and every child: a wrapped label that got narrower
+	// otherwise leaves the old text beside it (seen on the Service page).
+	pRedrawWindow.Call(a.hwnd, 0, 0, RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN)
 }
 
 func (a *App) showPage(p int) {
