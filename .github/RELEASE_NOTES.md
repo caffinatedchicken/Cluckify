@@ -1,9 +1,18 @@
-**CLUCKIFY 0.3.1-rc.6 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.7 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.7 – test version
+Only `Cluckify.exe` changed (the rc.6 service stays).
+- **A DNS filter's "blocked" answer is named as such.** When AdGuard DNS, Quad9 or another filter blocks a name, it
+  answers 0.0.0.0. CLUCKIFY still refuses the connection, but now says *"the DNS answer was 0.0.0.0/:: – the name
+  is blocked by the DNS provider (sinkhole)"* instead of calling it a local address (seen with Firefox's
+  merino.services.mozilla.com – the address-bar suggestion service).
+- **Remembered locks survive an uninstall started from CLUCKIFY.** Uninstalling removes the locks a moment before
+  the service disappears; CLUCKIFY no longer mistakes that moment for "you removed your last lock".
 
 ### 0.3.1-rc.6 – test version
 **Both `Cluckify.exe` and `cluckify-svc.exe` changed** (the service now reports other software's hard loopback rules).

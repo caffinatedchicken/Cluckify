@@ -2,6 +2,9 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
+## 0.3.1-rc.7 (2026-12-26) – implemented, not yet verified on Windows
+- DNS sinkhole named; remembered locks kept during an uninstall started from the GUI.
+
 ## 0.3.1-rc.6 (2026-12-26) – implemented, not yet verified on Windows
 - Dashboard routes view, CLUCKAUDIT hard-loopback cause (service reports HardLoopback), export/import settings.
 
