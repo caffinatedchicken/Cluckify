@@ -488,6 +488,42 @@ func TestLockAuditJudgesObservedTraffic(t *testing.T) {
 	if !assumed {
 		t.Fatal("UDP/DNS not reported as assumed")
 	}
+	// Loopback to another program: internet stays verified, loopback is NOT PROTECTED.
+	var loop Level
+	for _, r := range lockChecks(c, map[string]Observation{key: {Running: true, ToEndpoint: 3, Loopback: []string{"127.0.0.1:8000 → powershell.exe"}}}) {
+		if r.Key == "WFP proxy enforcement" && r.Level != Assumed && r.Level != Verified {
+			t.Fatalf("loopback must not change the internet verdict: %v", r.Level)
+		}
+		if r.Key == "WFP proxy loopback" {
+			loop = r.Level
+		}
+	}
+	if loop != NotProtected {
+		t.Fatalf("loopback level %v", loop)
+	}
+	// No loopback seen still says loopback is not covered – never a pass.
+	for _, r := range lockChecks(c, map[string]Observation{key: {Running: true, ToEndpoint: 3}}) {
+		if r.Key == "WFP proxy loopback" && (r.Level != Info || !strings.Contains(r.Detail, "not covered")) {
+			t.Fatalf("loopback without observation: %v %s", r.Level, r.Detail)
+		}
+	}
+	// A fresh lock with a bypass: still FAILED, plus a restart hint.
+	old := nowFunc
+	defer func() { nowFunc = old }()
+	applied := time.Date(2026, 12, 26, 14, 25, 0, 0, time.Local)
+	nowFunc = func() time.Time { return applied.Add(10 * time.Minute) }
+	c.Apps[0].Applied = applied
+	hint := false
+	for _, r := range lockChecks(c, map[string]Observation{key: {Running: true, Other: []string{"93.184.215.14:443"}}}) {
+		if r.Key == "WFP proxy enforcement" && r.Level == Info && strings.Contains(r.Detail, "restart the program") {
+			hint = true
+		}
+	}
+	if !hint {
+		t.Fatal("no restart hint for a fresh lock")
+	}
+	c.Apps[0].Applied = time.Time{}
+
 	// Proxy locks are not reported as program blocks.
 	for _, r := range canaryChecks(c, 7) {
 		if r.Key == "WFP program block" {

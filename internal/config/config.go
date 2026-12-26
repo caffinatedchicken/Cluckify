@@ -294,6 +294,9 @@ type UI struct {
 	// NotifyCats configures each notification category separately. nil =
 	// derived from NotifyLevel (older configs), with critical warnings on.
 	NotifyCats *NotifyCats `json:"notifyCats,omitempty"`
+	// CheckUpdates asks GitHub for a newer release when CLUCKIFY opens.
+	// Off by default: no network request without the user's choice.
+	CheckUpdates bool `json:"checkUpdates,omitempty"`
 }
 
 // NotifyCats says which notification categories may show pop-ups.

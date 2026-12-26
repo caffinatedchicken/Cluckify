@@ -83,7 +83,13 @@ type Options struct {
 type Observation struct {
 	Running    bool     // a process with this image path exists
 	ToEndpoint int      // connections to its CLUCKIFY port
-	Other      []string // TCP connections to anything else (a bypass)
+	Other      []string // TCP connections to anything else off this PC (a bypass)
+	// Loopback: TCP connections to another program on this PC ("addr → name"),
+	// not to the program's own CLUCKIFY port. A lock does not cover loopback
+	// (measured 2026-12-26), so an unlocked local program could carry the
+	// traffic out. Pairs where both ends belong to the same process (a
+	// program talking to itself) are not counted.
+	Loopback []string
 }
 
 // ServiceInfo is what the GUI learned from the WFP service (stage A).
@@ -103,6 +109,9 @@ type ServiceInfo struct {
 	// Active = has WFP filters now; idle = installed, no filters now.
 	Redirectors, IdleRedirectors []string
 }
+
+// nowFunc is replaced in tests.
+var nowFunc = time.Now
 
 const auditBanner = "cluckify-audit-ok\n"
 
@@ -998,8 +1007,11 @@ func lockChecks(c *svcproto.CanaryStatus, obs map[string]Observation) []Result {
 			add("WFP proxy enforcement", Info, "%s: connections were not observed in this run", ap.Path)
 		case len(o.Other) > 0:
 			add("WFP proxy enforcement", Failed, "%s: observed TCP connection(s) during the self-test and the last 30 minutes that do not go to %s: %s – the lock is NOT holding", ap.Path, ap.Endpoint, strings.Join(o.Other, ", "))
+			if !ap.Applied.IsZero() && nowFunc().Sub(ap.Applied) < 30*time.Minute {
+				add("WFP proxy enforcement", Info, "%s: the lock was applied at %s – connections opened before a lock keep running; restart the program and run the self-test again", ap.Path, ap.Applied.Local().Format("15:04"))
+			}
 		case o.ToEndpoint > 0:
-			add("WFP proxy enforcement", Verified, "%s: observed %d connection(s) during the self-test and the last 30 minutes, all to %s and none elsewhere (Windows TCP table)", ap.Path, o.ToEndpoint, ap.Endpoint)
+			add("WFP proxy enforcement", Verified, "%s: observed %d connection(s) during the self-test and the last 30 minutes, all to %s and none directly off this PC (Windows TCP table)", ap.Path, o.ToEndpoint, ap.Endpoint)
 		case seen && o.Running:
 			add("WFP proxy enforcement", Info, "%s: running, but no TCP connections right now – use it and run the self-test again", ap.Path)
 		default:
@@ -1007,6 +1019,14 @@ func lockChecks(c *svcproto.CanaryStatus, obs map[string]Observation) []Result {
 			// connections: an idle program (e.g. playing from its cache)
 			// looks the same as one that is not running.
 			add("WFP proxy enforcement", Info, "%s: no connections observed during the self-test (not running, or idle) – use it while the self-test runs to observe its connections", ap.Path)
+		}
+		switch {
+		case obs != nil && len(o.Loopback) > 0:
+			add("WFP proxy loopback", NotProtected, "%s: reached other programs on this PC over loopback: %s – loopback is not covered by the lock; an unlocked local program could carry its traffic out", ap.Path, strings.Join(o.Loopback, ", "))
+		case obs != nil && seen:
+			add("WFP proxy loopback", Info, "%s: none seen – but loopback is not covered by the lock: it can reach other programs on this PC (measured)", ap.Path)
+		default:
+			add("WFP proxy loopback", Info, "%s: loopback is not covered by the lock: it can reach other programs on this PC (measured)", ap.Path)
 		}
 		add("WFP proxy enforcement", Assumed, "%s: UDP/QUIC and direct DNS are blocked by the rules but cannot be observed here; names the program asks Windows to resolve are looked up by the Windows DNS client, not by the program – use remote DNS through the proxy (SOCKS5 with remote DNS)", ap.Path)
 	}

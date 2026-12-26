@@ -268,8 +268,12 @@ func (a *App) pollLists() {
 				a.notify(notify.Security, "listerr:"+r.id, name, i18n.T("err")+": "+r.err.Error(), true)
 			} else {
 				delete(a.lp.busy, r.id)
-				a.applyRuntime() // swap the new set into every profile using it
-				a.notify(notify.Info, "listok:"+r.id, name, fmt.Sprintf(i18n.T("lists.updated"), r.ver.Entries, r.ver.SHA256[:12]), false)
+				if r.ver.Unchanged { // nothing new: no swap, rollback versions kept
+					a.notify(notify.Info, "listok:"+r.id, name, i18n.T("lists.unchanged"), false)
+				} else {
+					a.applyRuntime() // swap the new set into every profile using it
+					a.notify(notify.Info, "listok:"+r.id, name, fmt.Sprintf(i18n.T("lists.updated"), r.ver.Entries, r.ver.SHA256[:12]), false)
+				}
 			}
 			if a.page == pgLists {
 				a.refreshLists()

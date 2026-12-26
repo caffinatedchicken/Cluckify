@@ -41,3 +41,13 @@ For traffic that **an application sends through CLUCKPROXY**:
 ## Supported versions
 
 Only the latest release receives fixes during 0.x.
+
+## CLUCKIFY's own network requests
+CLUCKIFY itself only connects out when you ask it to:
+- **Block list downloads** – when you press download/update (HTTPS only, no system proxy).
+- **Encrypted DNS** – to the DoH resolver of a profile you set up, and the optional self-test lookup of example.com.
+- **Update check (0.3.1)** – one HTTPS GET to `api.github.com/repos/caffinatedchicken/Cluckify/releases` when you press
+  *Check for update*, or when CLUCKIFY opens if you turned that on (off by default). It sends only the
+  User-Agent `CLUCKIFY` – no version, no ID. GitHub sees your IP address like any web request. Nothing is
+  downloaded or installed: the release page opens in your browser. Self-installing updates come only with
+  signed releases (BAWK Trust Root).
