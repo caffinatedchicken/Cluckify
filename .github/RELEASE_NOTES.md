@@ -1,9 +1,18 @@
-**CLUCKIFY 0.3.1-rc.3 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.4 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.4 – test version
+- After a lock was put back, the old note *"the lock of firefox.exe ended because the service was stopped"* no longer
+  shows as NOT PROTECTED: when every program in it is locked again, CLUCKAUDIT shows it as Info and the dashboard as a
+  calm line – still with **Acknowledge** to clear it.
+- **rc.3 verified by the owner:** service reinstalled at rc.3, Firefox locked again (5 of 5 filters, enforcement
+  verified), "Update all", new Service page title, no ghost text. CLUCKIFY warned that Firefox was no longer locked
+  after the reinstall. Not yet verified: the **Put locks back** button (remembered locks) – this rc is the test:
+  start the new `Cluckify.exe` first, then reinstall the service with the new `cluckify-svc.exe`, and look at the dashboard.
 
 ### 0.3.1-rc.3 – test version
 **Both `Cluckify.exe` and `cluckify-svc.exe` changed** (the service has a new `app restore` command): replace both
