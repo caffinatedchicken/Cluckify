@@ -1,8 +1,31 @@
-**CLUCKIFY 0.3.0-rc.5 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.0 – Privacy Gateway for Windows 10/11 (x64)**
 
-Download `Cluckify.exe` below and run it. No installer, no admin rights, no drivers, no telemetry.
+Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
+(`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.0 – stable
+The same build as **0.3.0-rc.5**, only the version number changed. It ran through the rc week on the owner's
+PC without a service crash and passed the release check in a clean Windows Sandbox: upgrade from
+0.3.0-alpha.24 with settings kept, DoH and block lists, clean uninstall (no CLUCKIFY WFP objects left,
+third-party filters untouched) and reinstall.
+
+**What 0.3 brings** (details in the rc and alpha notes below):
+- **Optional WFP service, stages A–E verified on Windows** (with ProtonVPN, Windows Firewall, ESET and AdGuard):
+  block programs you choose, or **lock a program to one CLUCKIFY port**, under Safe Recovery or Strict
+  Lockdown, with file-identity checks, tamper repair and emergency recovery.
+- **CLUCKAUDIT** self-test that says *verified*, *simulated*, *unstable* or *assumed* – never a green tick it cannot back up.
+- Encrypted DNS (DoH, fail-closed), block lists per profile, kill switch, adapter binding.
+- User guide: [English](https://github.com/caffinatedchicken/Cluckify/blob/main/docs/GUIDE.md) · [dansk](https://github.com/caffinatedchicken/Cluckify/blob/main/docs/GUIDE_DA.md).
+
+**Honest limits:** one maintainer and one test PC; mostly AI-written code, tested but not independently
+reviewed; not code-signed. Programs that are neither proxied nor locked go around CLUCKIFY (the self-test
+counts them). Redirecting network drivers (measured: Proxifier) can take traffic first; IPv6, LAN and QUIC
+blocking are not measured. No system-wide kill switch yet (stage F). Read the
+[honest status](https://github.com/caffinatedchicken/Cluckify#honest-status) before relying on it.
+
+## Release candidates
 
 ### 0.3.0-rc.5
 Layout only, from the owner's rc.4 check of the Blocklists page:

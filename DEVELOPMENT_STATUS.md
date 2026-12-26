@@ -1,6 +1,9 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0_
+_Last updated: 2026-12-26 · version 0.3.0_
+
+## 0.3.0 – stable (2026-12-26)
+- Same code as 0.3.0-rc.5; version number only. Owner gave the go for release on 2026-12-26 after the rc week.
 
 ## Release check for stable 0.3.0 – passed (owner, Windows Sandbox, 2026-12-25)
 - Upgrade alpha.24 → rc.3: service reinstalled, settings kept.
