@@ -973,3 +973,44 @@ func (c *Config) AddHardDeny(r rules.Rule) (string, error) {
 	c.HardDeny = append(c.HardDeny, r)
 	return r.ID, nil
 }
+
+// ExportAll returns the whole configuration as JSON for "Export settings":
+// profiles, ports, block lists (definitions, not their downloaded data),
+// rules and remembered locks. Proxy passwords are never exported.
+func (s *Store) ExportAll() ([]byte, error) {
+	c := s.Get()
+	for i := range c.Profiles {
+		c.Profiles[i].Upstream.Password = ""
+	}
+	return json.MarshalIndent(c, "", "  ")
+}
+
+// ParseImport reads an exported configuration and checks it, without
+// touching the current one. Passwords in the file are ignored.
+func ParseImport(b []byte) (*Config, error) {
+	c := Default()
+	c.Endpoints = nil
+	if err := json.Unmarshal(b, c); err != nil {
+		return nil, fmt.Errorf("not a CLUCKIFY settings file: %w", err)
+	}
+	for i := range c.Profiles {
+		c.Profiles[i].Upstream.Password = ""
+	}
+	c.Active()
+	c.Migrate()
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// BackupCurrent copies the current config file next to itself before an
+// import, so nothing is ever lost silently. Returns the backup path.
+func (s *Store) BackupCurrent(tag string) (string, error) {
+	b, err := os.ReadFile(s.path)
+	if err != nil {
+		return "", err
+	}
+	p := s.path + "." + tag + "-" + time.Now().Format("20060102-150405")
+	return p, os.WriteFile(p, b, 0o600)
+}

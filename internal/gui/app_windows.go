@@ -213,6 +213,7 @@ type App struct {
 
 	// about
 	aboutText, aboutVer, aboutLink, aboutCfg HWND
+	aboutExport, aboutImport                 HWND
 
 	ep                                                        endpointPage
 	lp                                                        listsPage
@@ -741,6 +742,8 @@ func (a *App) build() {
 	a.aboutText = a.edit(T("about.text"), ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL)
 	a.aboutCfg = a.label("Config: "+a.d.Store.Path(), roleMuted)
 	a.aboutLink = a.button(version.Repo, roleButton, func() { shellOpen(version.Repo) })
+	a.aboutExport = a.button(T("cfg.export"), roleButton, a.exportSettings)
+	a.aboutImport = a.button(T("cfg.import"), roleButton, a.importSettings)
 
 	a.building = -1
 	a.loadProxyPage()
@@ -995,6 +998,8 @@ func (a *App) layout() {
 		move(a.aboutText, x0, y+S(44), cw, ch-S(44)-S(90))
 		move(a.aboutCfg, x0, H-S(16)-S(80), cw, rowH)
 		move(a.aboutLink, x0, H-S(16)-S(46), S(420), S(34))
+		move(a.aboutExport, x0+S(430), H-S(16)-S(46), S(220), S(34))
+		move(a.aboutImport, x0+S(660), H-S(16)-S(46), S(220), S(34))
 	}
 	// Repaint the window and every child: a wrapped label that got narrower
 	// otherwise leaves the old text beside it (seen on the Service page).
