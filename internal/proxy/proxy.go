@@ -71,6 +71,10 @@ var (
 	// ErrLAN is returned when a destination resolves to a local-network
 	// address and the profile blocks the local network.
 	ErrLAN = errors.New(ReasonGuardLAN + ": destination resolves to a local address")
+	// ErrSinkhole: the name resolved to 0.0.0.0 or :: – how DNS filters
+	// (AdGuard DNS, Quad9, …) answer for a blocked domain. Still refused,
+	// but said for what it is.
+	ErrSinkhole = errors.New(ReasonGuardLAN + ": the DNS answer was 0.0.0.0/:: – the name is blocked by the DNS provider (sinkhole)")
 )
 
 const (
