@@ -148,8 +148,9 @@ Telemetry, accounts, cloud features, ads, subscriptions, TLS interception or roo
 ufw + fail2ban/sshguard for Windows, inside CLUCKIFY's own WFP sublayer. Not before 0.3.1 and the beginner tiers.
 - **Open doors page:** which programs listen on which ports, and whether Windows Firewall lets the LAN or the internet reach them (builds on "who is listening").
 - **Watch the open doors:** failed logons from Windows' Security log (event 4625: RDP, file sharing) and the OpenSSH server log.
+- **Door-knocker detection (sshguard-style, network level):** N dropped inbound attempts from one IP within X seconds (e.g. 5 in 10 s, any ports) = a scan. Source: WFP drop events (read-only subscription by the service), Windows Firewall log as fallback. The ban then also covers the ports that ARE open – that is the gain; closed ports dropped it anyway.
 - **Time-limited bans:** after N failures from one remote IP, the service blocks that IP for 10 minutes (configurable) with its own filter. Never touches Windows Firewall or other software's rules.
-- **Safety from day one:** LAN and own addresses are never banned, every ban expires, visible and removable with one click, emergency recovery clears them, no ban is ever hard.
+- **Safety from day one:** own addresses are never banned; LAN addresses are **warned, not banned** by default (a router or printer must never be locked out – but a LAN device scanning this PC is front-page news, e.g. a compromised camera or TV); every ban expires, visible and removable with one click, emergency recovery clears them, no ban is ever hard.
 - **Honest scope:** on a home PC behind NAT this only matters for doors the user opened (RDP, SSH server, game server, port forwarding). The Morning Cluck reports the bans.
 
 ## Idea: ports per program (owner, 2026-12-26) – planned for 0.4
