@@ -170,3 +170,8 @@ Context-menu entry per user (HKCU), off by default, removable with one click; on
 Discord voice uses UDP, which CLUCKIFY's proxy cannot carry yet (no SOCKS5 UDP ASSOCIATE) – text goes through
 the proxy, voice does not, and a lock would stop voice. Discord moves to a new `app-x.y.z` folder on every
 update, so a path lock must notice the new version and ask before locking it again.
+
+## Idea: CLUCKSILENCE – the silent chicken (owner brief, 2026-12-26)
+A philosophy and future profile: no unnecessary signals, answers or exposure – proven, never claimed. See
+[docs/CLUCKSILENCE.md](docs/CLUCKSILENCE.md) with a table of what already exists. After 0.3.x is stable.
+
