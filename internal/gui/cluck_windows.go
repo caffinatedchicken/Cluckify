@@ -40,7 +40,7 @@ func (a *App) buildCluck() {
 	c.dur = a.combo([]string{T("cluck.d15"), T("cluck.d1h"), T("cluck.d3h"), T("cluck.dstop")}, 2, nil)
 	c.start = a.button(T("cluck.start"), rolePrimary, a.toggleCluck)
 	c.show = a.button(T("cluck.show"), roleButton, func() { a.showPaper("") })
-	c.open = a.button(T("btn.openfolder"), roleButton, func() {
+	c.open = a.button(T("cluck.folder"), roleButton, func() {
 		if d, err := watch.NightsDir(); err == nil {
 			shellOpen(d)
 		}
