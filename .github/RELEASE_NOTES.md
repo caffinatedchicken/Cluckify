@@ -1,9 +1,21 @@
-**CLUCKIFY 0.3.1-rc.5 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.6 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.6 – test version
+**Both `Cluckify.exe` and `cluckify-svc.exe` changed** (the service now reports other software's hard loopback rules).
+- **Dashboard: "Where does the traffic go?"** One line per running port – the way out (e.g. *out via ProtonVPN
+  (bound)*), kill switch, DNS (encrypted or NOT) and the programs locked to it.
+- **CLUCKAUDIT names who keeps loopback open.** Measured on the owner's PC: the loopback gap comes from
+  *ProtonVPN permit IPv4 loopback*, a hard permit in ProtonVPN's kill switch, which wins over CLUCKIFY's soft blocks.
+  The self-test now finds such rules and says so: *cause: ProtonVPN permit IPv4 loopback (ProtonVPN Dynamic
+  Provider) – … CLUCKIFY does not override other software's rules.*
+- **Export / Import settings** (About page): one file with profiles, ports, block-list addresses, rules and remembered
+  locks – never proxy passwords. Import checks the file, asks, keeps a backup of your current settings, and closes
+  CLUCKIFY so you start it again with the new settings. For a new PC, or after one got grilled.
 
 ### 0.3.1-rc.5 – test version
 - **Fix:** rc.3/rc.4 showed raw text keys instead of words in a few places – the dashboard note after a lock was
