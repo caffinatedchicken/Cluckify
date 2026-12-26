@@ -76,6 +76,9 @@ func lanControl(network, address string, _ syscall.RawConn) error {
 		return err
 	}
 	if ip := net.ParseIP(h); ip != nil && LocalIP(ip) {
+		if ip.IsUnspecified() {
+			return ErrSinkhole
+		}
 		return fmt.Errorf("%w (%s)", ErrLAN, h)
 	}
 	return nil

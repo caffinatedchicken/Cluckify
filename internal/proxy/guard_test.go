@@ -84,8 +84,14 @@ func TestGuardRefusesNamesResolvingToLAN(t *testing.T) {
 }
 
 func TestLanControlAndLocalIP(t *testing.T) {
-	for _, a := range []string{"127.0.0.1:80", "10.1.2.3:443", "192.168.0.1:443", "172.16.5.5:1", "169.254.1.1:80", "[::1]:80", "[fe80::1]:80", "[fd00::1]:443", "0.0.0.0:80", "224.0.0.1:80"} {
+	for _, a := range []string{"127.0.0.1:80", "10.1.2.3:443", "192.168.0.1:443", "172.16.5.5:1", "169.254.1.1:80", "[::1]:80", "[fe80::1]:80", "[fd00::1]:443", "224.0.0.1:80"} {
 		if err := lanControl("tcp", a, nil); !errors.Is(err, ErrLAN) {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+	// A DNS filter's "blocked" answer is refused too, and named as such.
+	for _, a := range []string{"0.0.0.0:80", "[::]:443"} {
+		if err := lanControl("tcp", a, nil); !errors.Is(err, ErrSinkhole) {
 			t.Errorf("%s: %v", a, err)
 		}
 	}

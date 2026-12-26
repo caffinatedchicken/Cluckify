@@ -68,7 +68,12 @@ func (a *App) buildService() {
 		})
 	p.refresh = a.button(T("svc.refresh"), rolePrimary, a.svcRefresh)
 	p.install = a.button(T("svc.install"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "install --pause", "svc.install.confirm") })
-	p.uninstall = a.button(T("svc.uninstall"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "uninstall --pause", "svc.uninstall.confirm") })
+	p.uninstall = a.button(T("svc.uninstall"), roleButton, func() {
+		// Uninstalling removes the locks before the service disappears; do
+		// not mistake that moment for "the user removed the last lock".
+		a.svw.keepMemUntil = time.Now().Add(5 * time.Minute)
+		a.svcElevated(svcproto.ServiceExe, "uninstall --pause", "svc.uninstall.confirm")
+	})
 	p.rec = a.button(T("svc.recover"), roleButton, func() { a.svcElevated(svcproto.RecoverExe, "--list --all --pause", "") })
 	p.canary = a.label("", roleText)
 	p.cSafe = a.button(T("svc.c.safe"), roleButton, func() { a.svcElevated(svcproto.ServiceExe, "canary safe --pause", "svc.c.safe.confirm") })
@@ -371,6 +376,7 @@ type svcWatch struct {
 	sawDown, seenGood bool
 	restore           []config.RememberedLock
 	locked            []svcproto.AppStatus // the service's current blocks/locks (for the dashboard routes)
+	keepMemUntil      time.Time            // during an uninstall: never forget remembered locks
 }
 
 func (a *App) watchService() {
@@ -536,8 +542,9 @@ func (a *App) rememberLocks(c *svcproto.CanaryStatus) {
 	switch {
 	case len(mem) == 0:
 		w.restore = nil
-	case w.sawDown || !w.seenGood:
-		// Gone across a reinstall/stop (or while CLUCKIFY was closed): ask.
+	case w.sawDown || !w.seenGood || time.Now().Before(w.keepMemUntil):
+		// Gone across a reinstall/stop (or while CLUCKIFY was closed, or
+		// during an uninstall started here): ask.
 		w.restore = mem
 	case len(w.restore) == 0:
 		// The service ran the whole time and the last lock was removed:
