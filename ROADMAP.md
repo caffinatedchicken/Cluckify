@@ -143,3 +143,11 @@ Telemetry, accounts, cloud features, ads, subscriptions, TLS interception or roo
 - **BAWK Trust Root + Release Forge** (owner 2026-12-22): root key and release key (minisign/Ed25519), keys never in GitHub/CI/AI folders, CI builds unsigned candidates, Release Forge (key-ceremony wizard with tested recovery, small separate signer, review screen, Recovery Center, dashboard, independent builds in Windows Sandbox), rollback protection, recovery playbook. Design: docs/TRUST_ROOT.md. No keys generated yet.
 - **CLUCKGUARD for every program** (owner brief 2026-12-25): monitor-only → fingerprints → notify-on-blocked-first-attempt (true "ask" needs a kernel callout, so not that) → per-app OS-level enforcement → proxy/VPN-only → CLUCKPANIC emergency lockdown. Plan with limits: docs/CLUCKGUARD_PLAN.md. After 0.3.0.
 - **CLUCKAUDIT "who is listening"** (owner, 2026-12-25): a check that lists programs listening for incoming connections right now (TCP/UDP, IPv4/IPv6), and whether each is only local or reachable from the network – reported, not changed. Pairs with CLUCKGUARD's inbound default-deny.
+
+## Idea: CLUCKBAN Inbound – the doorman (owner idea, 2026-12-26)
+ufw + fail2ban/sshguard for Windows, inside CLUCKIFY's own WFP sublayer. Not before 0.3.1 and the beginner tiers.
+- **Open doors page:** which programs listen on which ports, and whether Windows Firewall lets the LAN or the internet reach them (builds on "who is listening").
+- **Watch the open doors:** failed logons from Windows' Security log (event 4625: RDP, file sharing) and the OpenSSH server log.
+- **Time-limited bans:** after N failures from one remote IP, the service blocks that IP for 10 minutes (configurable) with its own filter. Never touches Windows Firewall or other software's rules.
+- **Safety from day one:** LAN and own addresses are never banned, every ban expires, visible and removable with one click, emergency recovery clears them, no ban is ever hard.
+- **Honest scope:** on a home PC behind NAT this only matters for doors the user opened (RDP, SSH server, game server, port forwarding). The Morning Cluck reports the bans.
