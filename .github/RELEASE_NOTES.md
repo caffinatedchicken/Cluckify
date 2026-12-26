@@ -1,9 +1,16 @@
-**CLUCKIFY 0.3.1-rc.4 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.5 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.5 – test version
+- **Fix:** rc.3/rc.4 showed raw text keys instead of words in a few places – the dashboard note after a lock was
+  put back (`svc.lost.again%!(EXTRA …)`, found by the owner), the *Update all* button, the list age and the Morning
+  paper folder button. The translations were missing. A new test now checks that every text the window asks for
+  exists in both English and Danish, so this cannot ship again.
+- Only `Cluckify.exe` changed.
 
 ### 0.3.1-rc.4 – test version
 - After a lock was put back, the old note *"the lock of firefox.exe ended because the service was stopped"* no longer

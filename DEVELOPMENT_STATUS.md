@@ -2,8 +2,12 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
-## 0.3.1-rc.4 (2026-12-26) – implemented, not yet verified on Windows
+## 0.3.1-rc.5 (2026-12-26) – implemented, not yet verified on Windows
+- Missing translations added (svc.lost.again, lists.updateall, ago.*, cluck.folder) + test that every GUI key exists in en and da.
+
+## 0.3.1-rc.4 (2026-12-26)
 - Ended-lock note calm (Info) when the program is locked again.
+- **Owner test:** CLUCKAUDIT showed the ended-lock event as Info ("… og er aktiv igen") – verified. The dashboard showed the raw key `svc.lost.again%!(EXTRA …)` – translation missing, fixed in rc.5. Firefox unblocked and locked again by hand (5 of 5 filters).
 
 ## 0.3.1-rc.3 (2026-12-26)
 - Remembered locks + `cluckify-svc app restore`, lists "Update all" + age, service page title, full repaint after layout, Morning paper folder label/footer.
