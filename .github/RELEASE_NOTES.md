@@ -1,9 +1,24 @@
-**CLUCKIFY 0.3.1-rc.2 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.3 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.3 – test version
+**Both `Cluckify.exe` and `cluckify-svc.exe` changed** (the service has a new `app restore` command): replace both
+and reinstall the service from the Service page as usual. That also tests the first point:
+- **Locks are remembered across a service reinstall.** CLUCKIFY keeps a copy of which programs the service
+  blocks or locks (path, port, policy – never filters). If they are gone after a reinstall, or changed while
+  CLUCKIFY was closed, the dashboard shows a critical line *"You had 2 locks … they are NOT active now"* with
+  **Put locks back (admin)** – one UAC prompt – and **Forget them**. Removing your last lock yourself while the
+  service runs is simply forgotten, no nagging. The uninstall confirmation now says this.
+- **Block lists: "Update all"** updates every enabled list with a download address, and the *Updated* column shows
+  the age ("· 6 days ago"), counting a later check that found the same content.
+- **Service page:** the title no longer says "system-wide" (that is stage F) – it protects the programs you choose.
+  The window and its texts are fully repainted after every resize, against ghost text beside wrapped labels.
+- **Morning paper:** the folder button says "Open paper folder", and the footer reads "The Morning Cluck (via CLUCKIFY …)".
+- **rc.2 verified by the owner:** the Morning paper page (first real paper, 15 minutes).
 
 ### 0.3.1-rc.2 – test version
 - **New page: Morning paper (The Morning Cluck).** Start a read-only watch – 15 minutes, 1 hour, 3 hours or until

@@ -2,8 +2,12 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
-## 0.3.1-rc.2 (2026-12-26) – implemented, not yet verified on Windows
+## 0.3.1-rc.3 (2026-12-26) – implemented, not yet verified on Windows
+- Remembered locks + `cluckify-svc app restore`, lists "Update all" + age, service page title, full repaint after layout, Morning paper folder label/footer.
+
+## 0.3.1-rc.2 (2026-12-26)
 - Morning paper page (The Morning Cluck vendored from TheMorningCluck 53cae9d / alpha.4).
+- **Owner test on Windows:** a 15-minute watch from the page printed a full paper (Firefox locked: 21 loopback, 0 internet – agrees with CLUCKAUDIT; PING.EXE 87x traced by the owner to Filen's rclone monitor script) – verified.
 
 ## 0.3.1-rc.1 (2026-12-26)
 - Update check (button + optional start check, off by default), CLUCKAUDIT loopback row, same-process pairs skipped, restart hint, unchanged block-list downloads. Checklist: docs/NEXT_0.3.1.md.
