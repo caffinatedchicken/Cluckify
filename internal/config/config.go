@@ -362,6 +362,19 @@ type Config struct {
 	HardDeny []rules.Rule `json:"hardDeny,omitempty"`
 	// Ban configures CLUCKBAN (quarantine after repeated violations).
 	Ban Ban `json:"ban,omitempty"`
+	// RememberedLocks mirrors the programs the WFP service blocks or locks
+	// (path, kind, port – never filters), so CLUCKIFY can offer to put them
+	// back after the service was reinstalled. Written by the GUI only.
+	RememberedLocks  []RememberedLock `json:"rememberedLocks,omitempty"`
+	RememberedStrict bool             `json:"rememberedStrict,omitempty"`
+}
+
+// RememberedLock is one program the service blocked ("" kind) or locked to
+// a CLUCKIFY port ("proxy" kind, Endpoint set).
+type RememberedLock struct {
+	Path     string `json:"path"`
+	Kind     string `json:"kind,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
 // Ban is the CLUCKBAN configuration. Zero values mean defaults.

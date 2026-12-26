@@ -263,6 +263,8 @@ func appCmd(args []string) int {
 		sub = "unblock"
 	case "bind":
 		return bindCmd(args[1:])
+	case "restore":
+		return restoreCmd(args[1:])
 	case "block", "unblock":
 	default:
 		fmt.Println(`usage: cluckify-svc app block|unblock|unbind "C:\path\program.exe"  |  app bind [--strict] 127.0.0.1:PORT "C:\path\program.exe"  |  app reapply  |  app list`)
@@ -316,6 +318,72 @@ func appCmd(args []string) int {
 		printCanary(resp.Status.Canary)
 	}
 	return code
+}
+
+// restoreCmd: app restore [--strict] "KIND|ENDPOINT|PATH" … – puts back the
+// blocks and locks CLUCKIFY remembered (e.g. after a service reinstall).
+// KIND is "block" or "proxy"; ENDPOINT is empty for a block.
+func restoreCmd(args []string) int {
+	strict := false
+	if len(args) > 0 && strings.EqualFold(args[0], "--strict") {
+		strict, args = true, args[1:]
+	}
+	if len(args) == 0 {
+		fmt.Println(`usage: cluckify-svc app restore [--strict] "proxy|127.0.0.1:PORT|C:\path\program.exe" "block||C:\path\other.exe" …`)
+		return 1
+	}
+	if !elevated() {
+		fmt.Println("This needs administrator rights: run it from an elevated prompt.")
+		return 2
+	}
+	failed := 0
+	for _, a := range args {
+		parts := strings.SplitN(a, "|", 3)
+		if len(parts) != 3 || parts[2] == "" {
+			fmt.Println("SKIPPED (not KIND|ENDPOINT|PATH):", a)
+			failed++
+			continue
+		}
+		kind, ep, path := parts[0], parts[1], parts[2]
+		var resp *svcproto.Response
+		var err error
+		switch kind {
+		case "proxy":
+			op := svcproto.OpAppBind
+			if strict {
+				op = svcproto.OpAppBindStrict
+			}
+			resp, err = svcclient.QueryBind(op, path, ep)
+		case "block":
+			op := svcproto.OpAppBlock
+			if strict {
+				op = svcproto.OpAppBlockStrict
+			}
+			resp, err = svcclient.QueryPath(op, path)
+		default:
+			fmt.Println("SKIPPED (unknown kind):", a)
+			failed++
+			continue
+		}
+		switch {
+		case err != nil:
+			fmt.Printf("FAILED: %s: %v\n", path, err)
+			failed++
+		case !resp.OK:
+			fmt.Printf("FAILED: %s: %s\n", path, resp.Error)
+			failed++
+		case kind == "proxy":
+			fmt.Printf("OK: %s may again ONLY reach %s\n", path, ep)
+		default:
+			fmt.Printf("OK: %s is blocked again\n", path)
+		}
+	}
+	if failed > 0 {
+		fmt.Printf("%d of %d could not be restored.\n", failed, len(args))
+		return 1
+	}
+	fmt.Println("All restored.")
+	return 0
 }
 
 // bindCmd: app bind [--strict] ENDPOINT PATH

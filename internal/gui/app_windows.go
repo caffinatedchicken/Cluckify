@@ -149,7 +149,10 @@ type App struct {
 	dashTitle, dashNote HWND
 	dashAlert           HWND // unresolved critical warnings (kill switch, closed endpoints, service)
 	dashAck             HWND // acknowledge the service's loss / integrity warnings
-	alertRows           int  // text rows the alert needs (layout)
+	dashRestore         HWND // put remembered locks back after a service reinstall
+	dashForget          HWND // forget them
+	restoreShown        bool
+	alertRows           int // text rows the alert needs (layout)
 	ackShown            bool
 	ksSeen              map[string]bool // endpoint ID → tripped, for one notification per change
 	trayTip             string
@@ -525,6 +528,8 @@ func (a *App) build() {
 		a.svw.next = time.Time{} // re-check soon
 	})
 	a.dashUpdate = a.button(T("upd.check"), roleButton, func() { a.checkUpdate(true) })
+	a.dashRestore = a.button(T("svc.restore.btn"), rolePrimary, a.restoreLocks)
+	a.dashForget = a.button(T("svc.forget.btn"), roleButton, a.forgetLocks)
 	a.dashCopy = a.button(T("btn.copy"), roleButton, func() {
 		if addrs := a.d.Gateway.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, strings.Join(addrs, ", ")) {
 			a.notify(notify.Info, "copied", T("copied"), addrs[0], false)
@@ -791,6 +796,11 @@ func (a *App) layout() {
 			move(a.dashAck, x0, yy, S(260), S(32))
 			yy += S(40)
 		}
+		if len(a.svw.restore) > 0 {
+			move(a.dashRestore, x0, yy, S(260), S(32))
+			move(a.dashForget, x0+S(270), yy, S(170), S(32))
+			yy += S(40)
+		}
 		yy += S(6)
 		for i := range a.dashKeys {
 			move(a.dashKeys[i], x0, yy, S(300), rowH)
@@ -994,6 +1004,8 @@ func (a *App) showPage(p int) {
 	}
 	if p == pgDash {
 		show(a.dashAck, a.watchAckable())
+		show(a.dashRestore, len(a.svw.restore) > 0)
+		show(a.dashForget, len(a.svw.restore) > 0)
 	}
 	for _, h := range a.nav {
 		pInvalidateRect.Call(h, 0, 1)
@@ -2287,11 +2299,13 @@ func (a *App) killSwitchNotices() {
 		setText(a.dashAlert, "")
 		a.setTrayTip(version.Name)
 	}
-	ack := a.watchAckable()
-	if rows != a.alertRows || ack != a.ackShown {
-		a.alertRows, a.ackShown = rows, ack
+	ack, rest := a.watchAckable(), len(a.svw.restore) > 0
+	if rows != a.alertRows || ack != a.ackShown || rest != a.restoreShown {
+		a.alertRows, a.ackShown, a.restoreShown = rows, ack, rest
 		if a.page == pgDash {
 			show(a.dashAck, ack)
+			show(a.dashRestore, rest)
+			show(a.dashForget, rest)
 			a.layout()
 		}
 	}

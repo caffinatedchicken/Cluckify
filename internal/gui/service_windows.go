@@ -7,10 +7,12 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/audit"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
 	"github.com/caffinatedchicken/Cluckify/internal/appblock"
+	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/i18n"
 	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
@@ -363,6 +365,11 @@ type svcWatch struct {
 	broken     []string // blocks not fully in place
 	redirect   string   // redirecting software active while programs are locked
 	shown      map[string]bool
+	// Remembered locks: sawDown = the service was missing or stopped since
+	// the last good status (or CLUCKIFY just started, so we do not know);
+	// restore = remembered blocks/locks the service no longer has.
+	sawDown, seenGood bool
+	restore           []config.RememberedLock
 }
 
 func (a *App) watchService() {
@@ -402,6 +409,7 @@ func (a *App) watchResult(r svcResult) {
 	switch {
 	case r.state == svcclient.NotInstalled:
 		w.apps, w.strict, w.gone, w.unverified, w.lost, w.tamper, w.broken = nil, false, false, false, "", "", nil
+		w.sawDown = true
 	case r.state != svcclient.Running:
 		// The journal still lists the programs the service had blocked
 		// (Safe blocks are only cleared at the next service start), so this
@@ -414,6 +422,7 @@ func (a *App) watchResult(r svcResult) {
 		w.gone = len(w.apps) > 0 && !w.strict
 		w.unverified = len(w.apps) > 0 && w.strict
 		w.broken = nil
+		w.sawDown = true
 	case r.err == nil && r.resp != nil && r.resp.Status != nil && r.resp.Status.Canary != nil:
 		c := r.resp.Status.Canary
 		w.apps, w.broken = w.apps[:0], nil
@@ -426,6 +435,7 @@ func (a *App) watchResult(r svcResult) {
 		}
 		w.strict = c.AppMode == "strict"
 		w.lost, w.gone, w.unverified = lostText(c), false, false
+		a.rememberLocks(c)
 		w.redirect = ""
 		locks := false
 		for _, ap := range c.Apps {
@@ -459,6 +469,9 @@ func (a *App) watchResult(r svcResult) {
 	if w.redirect != "" {
 		evs = append(evs, watchEvent{"redirect:" + w.redirect, T("bind.redirect.title"), w.redirect})
 	}
+	if l := restoreLine(w.restore); l != "" {
+		evs = append(evs, watchEvent{"restore:" + l, T("svc.w.restore.title"), l})
+	}
 	now := map[string]bool{}
 	for _, e := range evs {
 		now[e.key] = true
@@ -490,7 +503,98 @@ func (a *App) watchLines() []string {
 	if w.redirect != "" {
 		out = append(out, w.redirect)
 	}
+	if l := restoreLine(w.restore); l != "" {
+		out = append(out, l)
+	}
 	return out
+}
+
+// rememberLocks keeps the config's copy of the service's blocks and locks
+// in step, and notices when they vanished with a service reinstall.
+func (a *App) rememberLocks(c *svcproto.CanaryStatus) {
+	w := &a.svw
+	defer func() { w.sawDown, w.seenGood = false, true }()
+	if len(c.Reapply) > 0 {
+		return // Safe rules that ended with the service: "Reapply" handles those
+	}
+	if len(c.Apps) > 0 {
+		w.restore = nil
+		var mem []config.RememberedLock
+		for _, ap := range c.Apps {
+			k := "block"
+			if ap.Kind == "proxy" {
+				k = "proxy"
+			}
+			mem = append(mem, config.RememberedLock{Path: ap.Path, Kind: k, Endpoint: ap.Endpoint})
+		}
+		a.saveRemembered(mem, c.AppMode == "strict")
+		return
+	}
+	mem := a.cfg.RememberedLocks
+	switch {
+	case len(mem) == 0:
+		w.restore = nil
+	case w.sawDown || !w.seenGood:
+		// Gone across a reinstall/stop (or while CLUCKIFY was closed): ask.
+		w.restore = mem
+	case len(w.restore) == 0:
+		// The service ran the whole time and the last lock was removed:
+		// the user did it, so forget.
+		a.saveRemembered(nil, false)
+	}
+}
+
+func (a *App) saveRemembered(mem []config.RememberedLock, strict bool) {
+	if reflect.DeepEqual(mem, a.cfg.RememberedLocks) && strict == a.cfg.RememberedStrict {
+		return
+	}
+	c := a.d.Store.Get()
+	c.RememberedLocks, c.RememberedStrict = mem, strict
+	if a.d.Store.Update(c) == nil {
+		a.cfg.RememberedLocks, a.cfg.RememberedStrict = mem, strict
+	}
+}
+
+func restoreLine(mem []config.RememberedLock) string {
+	if len(mem) == 0 {
+		return ""
+	}
+	var names []string
+	for _, m := range mem {
+		n := filepath.Base(m.Path)
+		if m.Kind == "proxy" {
+			n += " → " + m.Endpoint
+		}
+		names = append(names, n)
+	}
+	return fmt.Sprintf(i18n.T("svc.w.restore"), len(mem), strings.Join(names, ", "))
+}
+
+// restoreLocks puts the remembered blocks and locks back (one UAC prompt).
+func (a *App) restoreLocks() {
+	w := &a.svw
+	if len(w.restore) == 0 {
+		return
+	}
+	args := "app restore"
+	if a.cfg.RememberedStrict {
+		args += " --strict"
+	}
+	for _, m := range w.restore {
+		args += ` "` + m.Kind + "|" + m.Endpoint + "|" + m.Path + `"`
+	}
+	a.svcElevated(svcproto.ServiceExe, args, "svc.restore.confirm")
+	w.next = time.Time{} // look again soon
+}
+
+// forgetLocks drops the remembered list after the user said so.
+func (a *App) forgetLocks() {
+	if msgBox(a.hwnd, i18n.T("svc.forget.confirm"), version.Name, MB_YESNO|MB_ICONINFO) != IDYES {
+		return
+	}
+	a.svw.restore = nil
+	a.saveRemembered(nil, false)
+	a.tick()
 }
 
 // watchAckable reports whether the service keeps warnings that the user
