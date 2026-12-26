@@ -607,6 +607,7 @@ func lostText(c *svcproto.CanaryStatus) string {
 	if c == nil || c.Lost == "" {
 		return ""
 	}
+
 	if len(c.LostApps) == 0 {
 		return audit.TranslateEvent(c.Lost)
 	}
@@ -617,6 +618,9 @@ func lostText(c *svcproto.CanaryStatus) string {
 	key := "svc.lost.stop"
 	if c.LostUnclean {
 		key = "svc.lost.crash"
+	}
+	if audit.AllActiveAgain(c) {
+		key = "svc.lost.again" // put back since: say so calmly, keep "Acknowledge"
 	}
 	return fmt.Sprintf(i18n.T(key), strings.Join(names, ", "), c.LostAt.Local().Format("15:04"))
 }

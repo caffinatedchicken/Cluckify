@@ -965,7 +965,11 @@ func canaryChecks(c *svcproto.CanaryStatus, objects int) []Result {
 			if c.LostUnclean {
 				how = "the service ended uncleanly (crash or kill)"
 			}
-			add("WFP recovery", NotProtected, "unacknowledged: the block/lock of %s ended at %s because %s – not re-applied automatically", strings.Join(names, ", "), c.LostAt.Local().Format("2006-01-02 15:04"), tr(how))
+			if allActiveAgain(c) {
+				add("WFP recovery", Info, "the block/lock of %s ended at %s because %s, and is active again since – acknowledge on the dashboard to clear this note", strings.Join(names, ", "), c.LostAt.Local().Format("2006-01-02 15:04"), tr(how))
+			} else {
+				add("WFP recovery", NotProtected, "unacknowledged: the block/lock of %s ended at %s because %s – not re-applied automatically", strings.Join(names, ", "), c.LostAt.Local().Format("2006-01-02 15:04"), tr(how))
+			}
 		} else {
 			add("WFP recovery", NotProtected, "unacknowledged Safe Recovery reversion: %s", TranslateEvent(c.Lost))
 		}
@@ -1066,3 +1070,24 @@ func redirectorChecks(c *svcproto.CanaryStatus, active, idle []string) []Result 
 	}
 	return r
 }
+
+// allActiveAgain reports whether every program whose block/lock ended is
+// blocked or locked again now (e.g. put back after a service reinstall).
+func allActiveAgain(c *svcproto.CanaryStatus) bool {
+	if c == nil || len(c.LostApps) == 0 {
+		return false
+	}
+	active := map[string]bool{}
+	for _, ap := range c.Apps {
+		active[strings.ToLower(ap.Path)] = true
+	}
+	for _, p := range c.LostApps {
+		if !active[strings.ToLower(p)] {
+			return false
+		}
+	}
+	return true
+}
+
+// AllActiveAgain is allActiveAgain for the GUI.
+func AllActiveAgain(c *svcproto.CanaryStatus) bool { return allActiveAgain(c) }
