@@ -59,6 +59,7 @@ const (
 	pgProxy
 	pgNet
 	pgLogs
+	pgCluck
 	pgAbout
 	numPages
 )
@@ -123,6 +124,7 @@ type App struct {
 
 	brBg, brPanel, brEdit              HBRUSH
 	font, fontBold, fontTitle, fontBig HFONT
+	fontMono                           HFONT
 	iconBig, iconSmall                 HICON
 
 	nextID   uintptr
@@ -201,6 +203,7 @@ type App struct {
 
 	// logs
 	logNote, logSearch, logGo, logOpen, logOut HWND
+	cluck                                      cluckPage
 
 	// about
 	aboutText, aboutVer, aboutLink, aboutCfg HWND
@@ -493,7 +496,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.learn", "nav.service", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.learn", "nav.service", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.cluck", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -718,6 +721,10 @@ func (a *App) build() {
 	})
 	a.logOut = a.edit("", ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_HSCROLL)
 
+	// The Morning Cluck
+	a.building = pgCluck
+	a.buildCluck()
+
 	// About
 	a.building = pgAbout
 	a.aboutVer = a.label(version.Name+" "+version.Version, roleTitle)
@@ -740,6 +747,8 @@ func (a *App) fonts() {
 	a.fontBold = mk(14, 700)
 	a.fontBig = mk(15, 500)
 	a.fontTitle = mk(22, 700)
+	m, _, _ := pCreateFontW.Call(uintptr(uint32(int32(-a.S(13)))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0x31, u16p("Consolas"))
+	a.fontMono = m
 }
 
 // ---------------------------------------------------------------- layout
@@ -752,8 +761,11 @@ func (a *App) layout() {
 	side := S(200)
 
 	move(a.sidebar[0], S(20), S(18), side-S(30), S(32))
+	// Nav buttons shrink a little in low windows so the last one never
+	// runs under the start/stop button at the bottom.
+	step := min(S(40), max((H-S(64)-S(66))/len(a.nav), S(28)))
 	for i, h := range a.nav {
-		move(h, S(10), S(64)+i*S(40), side-S(20), S(35))
+		move(h, S(10), S(64)+i*step, side-S(20), step-S(5))
 	}
 	move(a.btnToggle, S(10), H-S(56), side-S(20), S(40))
 
@@ -956,6 +968,8 @@ func (a *App) layout() {
 		move(a.logGo, x0+S(330), y+S(30), S(110), S(30))
 		move(a.logOpen, x0+S(450), y+S(30), S(170), S(30))
 		move(a.logOut, x0, y+S(72), cw, ch-S(72))
+	case pgCluck:
+		a.layoutCluck(x0, y, cw, ch)
 	case pgAbout:
 		move(a.aboutVer, x0, y, cw, S(34))
 		move(a.aboutText, x0, y+S(44), cw, ch-S(44)-S(90))
@@ -1235,6 +1249,7 @@ func wndProc(hwnd HWND, msg uint32, wp, lp uintptr) (ret uintptr) {
 		a.exit()
 		return 0
 	case WM_DESTROY:
+		a.stopCluck() // a running watch ends cleanly, so its paper is complete
 		pShellNotifyIconW.Call(NIM_DELETE, uintptr(unsafe.Pointer(&a.tray)))
 		pPostQuitMessage.Call(0)
 		return 0
@@ -2106,6 +2121,7 @@ func (a *App) tick() {
 
 	a.pollLists()
 	a.pollUpdate()
+	a.pollCluck()
 	a.pollAudit()
 	if a.page == pgLearn {
 		a.refreshLearn(false)
