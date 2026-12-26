@@ -370,6 +370,7 @@ type svcWatch struct {
 	// restore = remembered blocks/locks the service no longer has.
 	sawDown, seenGood bool
 	restore           []config.RememberedLock
+	locked            []svcproto.AppStatus // the service's current blocks/locks (for the dashboard routes)
 }
 
 func (a *App) watchService() {
@@ -409,7 +410,7 @@ func (a *App) watchResult(r svcResult) {
 	switch {
 	case r.state == svcclient.NotInstalled:
 		w.apps, w.strict, w.gone, w.unverified, w.lost, w.tamper, w.broken = nil, false, false, false, "", "", nil
-		w.sawDown = true
+		w.sawDown, w.locked = true, nil
 	case r.state != svcclient.Running:
 		// The journal still lists the programs the service had blocked
 		// (Safe blocks are only cleared at the next service start), so this
@@ -422,7 +423,7 @@ func (a *App) watchResult(r svcResult) {
 		w.gone = len(w.apps) > 0 && !w.strict
 		w.unverified = len(w.apps) > 0 && w.strict
 		w.broken = nil
-		w.sawDown = true
+		w.sawDown, w.locked = true, nil
 	case r.err == nil && r.resp != nil && r.resp.Status != nil && r.resp.Status.Canary != nil:
 		c := r.resp.Status.Canary
 		w.apps, w.broken = w.apps[:0], nil
@@ -513,6 +514,7 @@ func (a *App) watchLines() []string {
 // in step, and notices when they vanished with a service reinstall.
 func (a *App) rememberLocks(c *svcproto.CanaryStatus) {
 	w := &a.svw
+	w.locked = c.Apps
 	defer func() { w.sawDown, w.seenGood = false, true }()
 	if len(c.Reapply) > 0 {
 		return // Safe rules that ended with the service: "Reapply" handles those
