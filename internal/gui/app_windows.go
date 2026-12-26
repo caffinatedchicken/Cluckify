@@ -24,6 +24,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/update"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"github.com/caffinatedchicken/Cluckify/internal/winapi"
 )
@@ -156,6 +157,9 @@ type App struct {
 	startAfterLoad      bool              // start/stop pressed while loading (toggles the start-up wish)
 	dashKeys, dashVals  []HWND
 	dashStart, dashCopy HWND
+	dashUpdate          HWND // "Check for update" / "Update available: …"
+	updBusy             bool
+	updAvail            update.Release
 
 	// connections
 	connSearchLbl, connSearch, connFilter HWND
@@ -183,6 +187,7 @@ type App struct {
 	pxProfile, pxName, pxNew, pxDel                               HWND
 	pxUpType, pxUpAddr, pxUser, pxPass, pxBind, pxKS, pxKSAdapter HWND
 	pxDNS, pxLAN, pxLog, pxRet, pxOmit, pxTray, pxAuto            HWND
+	pxUpdate                                                      HWND // check for updates at start
 	pxNotifyLbl, pxWinStart                                       HWND
 	pxNCat                                                        [4]HWND // info, blocked, security, critical
 	pxTheme, pxLang, pxApply, pxSaved                             HWND
@@ -308,6 +313,9 @@ func Run(d Deps) error {
 		msgBox(h, d.LoadErr.Error(), version.Name, MB_ICONWARNING)
 	}
 	a.startLoading()
+	if a.cfg.UI.CheckUpdates {
+		a.checkUpdate(false) // the user's choice; silent unless a newer release exists
+	}
 	a.tick()
 	pSetTimer.Call(h, timerID, 1000, 0)
 
@@ -513,6 +521,7 @@ func (a *App) build() {
 		a.svcElevated(svcproto.ServiceExe, "ack --pause", "dash.ack.confirm")
 		a.svw.next = time.Time{} // re-check soon
 	})
+	a.dashUpdate = a.button(T("upd.check"), roleButton, func() { a.checkUpdate(true) })
 	a.dashCopy = a.button(T("btn.copy"), roleButton, func() {
 		if addrs := a.d.Gateway.Addrs(); len(addrs) > 0 && copyToClipboard(a.hwnd, strings.Join(addrs, ", ")) {
 			a.notify(notify.Info, "copied", T("copied"), addrs[0], false)
@@ -666,6 +675,7 @@ func (a *App) build() {
 			setChecked(a.pxAuto, true) // starting with Windows is only useful with the proxy running
 		}
 	})
+	a.pxUpdate = a.check(T("upd.atstart"), nil)
 	lbl("proxy.theme")
 	a.pxTheme = a.combo([]string{T("theme.dark"), T("theme.light")}, 0, nil)
 	lbl("proxy.lang")
@@ -780,6 +790,7 @@ func (a *App) layout() {
 		yy += S(84)
 		move(a.dashStart, x0, yy, S(170), S(38))
 		move(a.dashCopy, x0+S(180), yy, S(190), S(38))
+		move(a.dashUpdate, x0+S(380), yy, S(260), S(38))
 	case pgConn:
 		move(a.connSearchLbl, x0, y+S(4), S(50), rowH)
 		move(a.connSearch, x0+S(55), y, S(300), rowH)
@@ -881,7 +892,7 @@ func (a *App) layout() {
 		move(a.pxLbls[7], rlx, yy+S(4), S(195), rowH)
 		move(a.pxRet, rfx, yy, S(80), rowH)
 		yy += S(34)
-		for _, c := range []HWND{a.pxOmit, a.pxTray, a.pxAuto, a.pxWinStart} {
+		for _, c := range []HWND{a.pxOmit, a.pxTray, a.pxAuto, a.pxWinStart, a.pxUpdate} {
 			move(c, rlx, yy, cw-(rlx-x0), rowH)
 			yy += S(30)
 		}
@@ -1717,6 +1728,7 @@ func (a *App) loadProxyPage() {
 	}
 	setChecked(a.pxTray, c.UI.MinimizeToTray)
 	setChecked(a.pxAuto, c.UI.StartProxy)
+	setChecked(a.pxUpdate, c.UI.CheckUpdates)
 	_, thisCopy := winapi.Autostart()
 	setChecked(a.pxWinStart, thisCopy)
 	th := 0
@@ -1830,6 +1842,7 @@ func (a *App) applyProxyPage() {
 	c.UI.Notifications = nc.Blocked
 	c.UI.MinimizeToTray = checked(a.pxTray)
 	c.UI.StartProxy = checked(a.pxAuto)
+	c.UI.CheckUpdates = checked(a.pxUpdate)
 	oldTheme, oldLang := c.UI.Theme, c.UI.Language
 	c.UI.Theme = []string{"dark", "light"}[max(comboSel(a.pxTheme), 0)]
 	c.UI.Language = []string{"", "en", "da"}[max(comboSel(a.pxLang), 0)]
@@ -2092,6 +2105,7 @@ func (a *App) tick() {
 	}
 
 	a.pollLists()
+	a.pollUpdate()
 	a.pollAudit()
 	if a.page == pgLearn {
 		a.refreshLearn(false)

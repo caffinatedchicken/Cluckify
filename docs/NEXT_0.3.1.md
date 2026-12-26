@@ -13,7 +13,7 @@ Next (from ROADMAP "Blocklists that look after themselves" and the owner's wishe
 - [ ] List age column ("6 days old", yellow after a week).
 - [ ] `$all` / `$document` adblock rules read as the whole domain.
 - [ ] Port and profile both in the log; warn when a port and a profile share a name.
-- [ ] "Check for update": a button (and an optional check at start, off by default) that asks GitHub for the latest release, shows what is new and opens the download page. No automatic install – self-update comes later, only with BAWK Trust Root signature verification.
+- [~] "Check for update" – implemented on this branch, not yet verified on Windows: dashboard button + setting "check when CLUCKIFY opens" (off by default); pre-releases offered only when running a pre-release; only release pages under github.com/caffinatedchicken/Cluckify/releases/ are opened; documented in SECURITY.md. Original note: a button (and an optional check at start, off by default) that asks GitHub for the latest release, shows what is new and opens the download page. No automatic install – self-update comes later, only with BAWK Trust Root signature verification.
 
 ## From the owner's 0.3.0 upgrade (2026-12-26)
 - [ ] Reinstalling the service removes every lock (correct: clean uninstall), and "Reapply ended Safe rules" is then empty. After a reinstall the owner's CluckingFiles lock was silently gone while the program still used the proxy. Remember the chosen programs (path + port + policy, not filters) outside the service journal and offer "You had 2 locks before the reinstall – apply again?". Until then: say it in the release notes and in the uninstall confirmation.
