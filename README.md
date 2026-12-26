@@ -3,10 +3,44 @@
 # CLUCKIFY – Privacy & Network Security Suite
 
 A lightweight, free and open-source privacy and network tool for **Windows 10/11 (x64)**.
-One small portable `.exe`, no installer, no drivers, no administrator rights, no telemetry.
+One small portable `.exe`, no installer, no drivers, no telemetry. An **optional** Windows service
+(administrator rights, no driver) can lock chosen programs to a CLUCKIFY port at OS level.
 
-> **Status: 0.1.0 – early MVP.** CLUCKIFY protects the applications you point at its proxy.
-> It does **not** (yet) force other programs through it. Read [What it does not do](#what-it-does-not-do).
+> **Status: 0.3 – a hobby project by one person, honestly labelled.** CLUCKIFY protects the
+> applications you point at its proxy, and – with the optional service – programs you lock to it.
+> It does **not** force every program through it. Read [Honest status](#honest-status) and
+> [What it does not do](#what-it-does-not-do) before you rely on it.
+
+## Honest status
+
+Please read this before trusting CLUCKIFY with anything important. Nothing here is meant to sell
+more than what is there.
+
+- **One maintainer, one test PC.** "Verified" in the self-test and the notes means *verified on the
+  maintainer's Windows 11 Pro* (with ESET, AdGuard, ProtonVPN and Windows Firewall) and in a clean
+  Windows Sandbox. Other machines, other antivirus, VPN or network software may behave differently.
+- **Mostly AI-written code, tested by a human, not independently reviewed.** Most of the code was
+  written with Claude (Anthropic); the maintainer designs, tests on Windows and decides. No security
+  professional has audited it yet. Reviews and second opinions are very welcome.
+- **The executables are not code-signed.** Windows SmartScreen will warn. Check the download against
+  the `.sha256` file from the same release page. Signed releases are planned (BAWK Trust Root).
+- **Coverage is partial by design.** The proxy protects programs that use it; the optional service
+  locks the programs you choose. Everything else goes around CLUCKIFY – the self-test counts those
+  connections and the System monitor lists them as *not protected*.
+- **Known bypasses are documented, not hidden:** software with its own redirecting network driver
+  (measured: Proxifier while running) can take traffic before CLUCKIFY's rules; loopback is **not** covered – a locked program can reach other programs on the
+  same PC (measured), so an unlocked local proxy or relay is a way around the lock; IPv6, LAN and QUIC
+  blocking are not measured on the test PC; Windows' DNS client can resolve names for locked programs
+  unless they use remote DNS through the proxy. Details: [docs/GUIDE.md](docs/GUIDE.md).
+- **The self-test says what it knows:** *verified* (measured now), *simulated* (proven in a controlled
+  test), *unstable* (passed only after a retry), *assumed* (cannot be measured locally). An honest
+  "assumed" is better than a green tick that is not true.
+- **It complements an antivirus; it does not replace one.**
+
+**Testers welcome.** If you try CLUCKIFY on your own PC – especially with a different antivirus,
+VPN or network setup – please report what worked and what did not as a
+[GitHub issue](https://github.com/caffinatedchicken/Cluckify/issues). No account with anyone else,
+no telemetry: issues are the only feedback channel.
 
 ## Modules
 
@@ -46,13 +80,13 @@ Settings live in `%APPDATA%\Cluckify\config.json`. Upstream passwords are encryp
 
 ## What it does not do
 
-- It does **not** change Windows Firewall, routing, DNS or proxy settings, and installs **no drivers or services**.
+- It does **not** change Windows Firewall, routing, DNS or proxy settings, and installs **no drivers**. The portable `.exe` installs nothing; the optional service is installed only when you run `cluckify-svc install` yourself, and `cluckify-svc uninstall` removes it and all of CLUCKIFY's own filters (third-party filters are never touched).
 - Applications that are not configured to use CLUCKPROXY are **not filtered**. The *System monitor* shows them as **"Bypasses proxy – NOT protected"**, and the dashboard counts them.
 - The kill switch protects **proxied** traffic only. It closes and refuses proxy connections when your VPN adapter goes down; it cannot stop other apps from using the normal network.
 - UDP through SOCKS5 (`UDP ASSOCIATE`) is not supported yet.
 - Host names are resolved by the profile's DNS choice: encrypted DoH (fail-closed) or Windows DNS; with an upstream proxy the upstream resolves them. Apps that resolve names themselves (e.g. SOCKS5 without "Proxy DNS") bypass this. Details in [SECURITY.md](SECURITY.md).
 
-System-wide enforcement through the Windows Filtering Platform is the next big milestone. See [ROADMAP.md](ROADMAP.md).
+Per-program locks through the Windows Filtering Platform arrived in 0.3 (optional service). System-wide enforcement for every program is planned – see [ROADMAP.md](ROADMAP.md).
 
 ## Building
 

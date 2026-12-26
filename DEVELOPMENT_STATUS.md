@@ -1,6 +1,32 @@
 # Development status
 
-_Last updated: 2026-12-17 · version 0.2.0_
+_Last updated: 2026-12-26 · version 0.3.0_
+
+## Loopback finding (owner, 0.3.0, 2026-12-26)
+- Firefox locked to 127.0.0.1:3687 (Safe), restarted after the lock: CLUCKAUDIT "WFP proxy enforcement" VERIFIED (158 connections, all to 3687).
+- But a PowerShell listener on 127.0.0.1:8000 received a connection from firefox.exe (PID shown by Get-NetTCPConnection) when http://127.0.0.1:8000 was opened (Firefox does not proxy localhost by default). **Loopback is not covered by a lock.** Documented in GUIDE/GUIDE_DA/README as a measured limit. Cause not yet proven (suspect: Windows loopback permit vs. CLUCKIFY's soft blocks).
+- Earlier the same day the enforcement check reported 127.0.0.1:9706/9707 (Firefox internal pair from before the lock) as a bypass – a wrong label for an old connection, but the loopback reachability itself is real.
+
+## 0.3.0 – stable (2026-12-26)
+- Same code as 0.3.0-rc.5; version number only. Owner gave the go for release on 2026-12-26 after the rc week.
+
+## Release check for stable 0.3.0 – passed (owner, Windows Sandbox, 2026-12-25)
+- Upgrade alpha.24 → rc.3: service reinstalled, settings kept.
+- rc.5 Blocklists page: profile row on its own line at ~1160 px; the note shows all three lines.
+- rc.5 endpoint 127.0.0.1:3686 running with DoH Quad9 (encrypted DNS) and three block lists.
+- Clean uninstall: "no CLUCKIFY WFP objects exist… Service removed. The log in %ProgramData%\CLUCKIFY was kept"; no CLUCKIFY service left in services.msc. Reinstall afterwards: installed to C:\Program Files\CLUCKIFY (admin-only), recovery tool installed, service running.
+- rc week on the owner's own PC: owner reports no service crash – "har kørt upåklageligt".
+
+## 0.3.0-rc.5 – layout only (2026-12-25)
+- Owner's rc.4 check: on the Blocklists page at ~1150 px wide, Profile + "Use / stop using" were off-page; the note was cut after two lines. Profile row now wraps to its own line when buttons + row do not fit; note gets three lines.
+
+## 0.3.0-rc.4 – text only (2026-12-25)
+- Owner's rc.3 check in Windows Sandbox: **upgrade alpha.24 → rc.3 passed** (service reinstalled, settings kept, service "0.3.0-rc.3, stage E"); the four rc.3 fixes seen on the profile page. Four more right-column labels were cut (LAN access "– frarådes", critical warnings "– anbefales", security events, LEARNING) → shortened in DA/EN.
+- Noted for 0.3.1 (cosmetic): a *disabled* checkbox (DNS fallback while Windows DNS is chosen) is drawn with Windows' classic etched text, which looks blurry on the dark theme.
+
+## 0.3.0-rc.3 – layout only (2026-12-25)
+- Owner chose an rc.3 for the clipped texts seen on his rc.2 profile page (2026-12-22): DNS note (a warning) given room, direct-connections checkbox wraps (BS_MULTILINE), shorter "bind to adapter" label, CLUCKGUARD note kept inside the page. No logic changed.
+- **Before stable 0.3.0:** clean uninstall in Windows Sandbox (the upgrade passed with rc.3).
 
 ## rc observation (owner, 2026-12-23)
 - CLUCKAUDIT on endpoint 127.0.0.1:3688 (ProtonVPN binding, kill switch, DoH AdGuard DNS, six block lists): one run marked **HTTP "unstable" – worked on attempt 2 of 3, earlier attempts interrupted by something on the PC**; the next three runs were all verified. Reported honestly as designed (retries never hide instability). Suspects if it recurs: AdGuard or ESET inspecting loopback traffic (same family as the CluckNS loopback mystery). Block lists verified with live samples; "programs around the proxy" warning shows 31–36 established connections not using CLUCKIFY (expected for unbound programs).

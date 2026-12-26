@@ -85,19 +85,34 @@ func (a *App) layoutLists(x0, y, cw, ch int) {
 	S := a.S
 	p := &a.lp
 	rowH := S(26)
-	move(p.note, x0, y, cw, S(44))
+	noteH := S(64) // three lines: it was cut after two (rc.4 check)
+	move(p.note, x0, y, cw, noteH)
+	top := y + noteH + S(8)
+	// The profile row sits next to the buttons when there is room, otherwise
+	// on its own line below them (it was pushed off the page in narrow windows).
+	btnW := len(p.btns) * S(158)
+	profW := S(10) + S(120) + S(210) + S(170)
+	ownLine := btnW+profW > cw
 	formH := S(160)
-	lh := ch - S(52) - formH
-	move(p.list.h, x0, y+S(52), cw, lh)
-	fy := y + S(52) + lh + S(12)
+	if ownLine {
+		formH += S(44)
+	}
+	lh := ch - (top - y) - formH
+	move(p.list.h, x0, top, cw, lh)
+	fy := top + lh + S(12)
 	bx := x0
 	for _, b := range p.btns {
 		move(b, bx, fy, S(150), S(32))
 		bx += S(158)
 	}
-	move(p.profLbl, bx+S(10), fy+S(6), S(120), rowH)
-	move(p.prof, bx+S(130), fy+S(2), S(200), S(260))
-	move(p.profToggle, bx+S(340), fy, S(170), S(32))
+	px := bx
+	if ownLine {
+		fy += S(44)
+		px = x0 - S(10)
+	}
+	move(p.profLbl, px+S(10), fy+S(6), S(120), rowH)
+	move(p.prof, px+S(130), fy+S(2), S(200), S(260))
+	move(p.profToggle, px+S(340), fy, S(170), S(32))
 	fy += S(44)
 	move(p.sugLbl, x0, fy+S(4), S(150), rowH)
 	move(p.sug, x0+S(155), fy, S(420), S(200))
