@@ -818,9 +818,11 @@ func (a *App) layout() {
 		yy += S(8)
 		move(a.dashRoutesT, x0, yy, cw, S(24))
 		yy += S(26)
+		// Each port's line can wrap to two lines (lock states are long):
+		// give every port two lines so nothing is clipped.
 		n := max(a.runningPorts(), 1)
-		move(a.dashRoutes, x0, yy, cw, S(24)*n)
-		yy += S(24)*n + S(10)
+		move(a.dashRoutes, x0, yy, cw, S(44)*n)
+		yy += S(44)*n + S(10)
 		move(a.dashNote, x0, yy, min(cw, S(820)), S(70))
 		yy += S(84)
 		move(a.dashStart, x0, yy, S(170), S(38))

@@ -516,10 +516,37 @@ func (a *App) watchLines() []string {
 	if l := restoreLine(w.restore); l != "" {
 		out = append(out, l)
 	}
-	for _, p := range a.preLockAlive() {
-		out = append(out, fmt.Sprintf(i18n.T("svc.w.prelock"), p, w.preLockUptime))
+	if alive := a.preLockAlive(); len(alive) > 0 {
+		if w.preLockUptime > 600 { // the service was restarted, not Windows
+			out = append(out, fmt.Sprintf(i18n.T("svc.w.prelock.svc"), groupNames(alive)))
+		} else {
+			out = append(out, fmt.Sprintf(i18n.T("svc.w.prelock"), groupNames(alive), w.preLockUptime))
+		}
 	}
 	return out
+}
+
+// groupNames turns ["firefox.exe (PID 1)", "firefox.exe (PID 2)"] into
+// "firefox.exe (2 processes)".
+func groupNames(disp []string) string {
+	count := map[string]int{}
+	var order []string
+	for _, d := range disp {
+		n := strings.SplitN(d, " (PID", 2)[0]
+		if count[n] == 0 {
+			order = append(order, n)
+		}
+		count[n]++
+	}
+	var out []string
+	for _, n := range order {
+		if count[n] > 1 {
+			out = append(out, fmt.Sprintf(i18n.T("svc.procs"), n, count[n]))
+		} else {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // preLockAlive lists the programs that were running before their lock came
