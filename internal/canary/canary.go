@@ -231,6 +231,10 @@ type AppRule struct {
 	ModTime time.Time `json:"modTime,omitempty"`
 	// IdentityChanged is set once the file no longer matches SHA256.
 	IdentityChanged bool `json:"identityChanged,omitempty"`
+	// Signer is who validly signed the program file (Authenticode), "" if
+	// unsigned. A changed file with a valid signature from the SAME signer
+	// is a trusted update: the identity is refreshed with a calm note.
+	Signer string `json:"signer,omitempty"`
 }
 
 // KindProxy marks a proxy binding.

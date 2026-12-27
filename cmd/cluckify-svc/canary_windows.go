@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/caffinatedchicken/Cluckify/internal/authenticode"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,13 +202,31 @@ func (c *canaryMgr) checkIdentityLocked() bool {
 		if a.IdentityChanged {
 			continue
 		}
-		if ch, why := canary.IdentityChanged(*a); ch {
-			a.IdentityChanged = true
-			msg := canary.IdentityWarning(filepath.Base(a.Path), a.Endpoint, why)
-			c.j.Tamper, c.j.TamperAt, c.j.LastEvent = msg, time.Now().UTC(), msg
-			c.log.printf("integrity: %s", msg)
-			changed = true
+		ch, why := canary.IdentityChanged(*a)
+		if !ch {
+			// Locks made before signers were recorded learn theirs now,
+			// while the file is still the one that was bound.
+			if a.Kind == canary.KindProxy && a.Signer == "" && a.SHA256 != "" {
+				if sg, err := authenticode.Signer(a.Path); err == nil {
+					a.Signer = sg
+					changed = true
+				}
+			}
+			continue
 		}
+		if ok, note := trustedUpdate(a); ok {
+			c.j.LastEvent = note
+			c.log.printf("identity: %s", note)
+			changed = true
+			continue
+		} else if note != "" {
+			why += " – " + note
+		}
+		a.IdentityChanged = true
+		msg := canary.IdentityWarning(filepath.Base(a.Path), a.Endpoint, why)
+		c.j.Tamper, c.j.TamperAt, c.j.LastEvent = msg, time.Now().UTC(), msg
+		c.log.printf("integrity: %s", msg)
+		changed = true
 	}
 	return changed
 }
@@ -232,8 +251,10 @@ func (c *canaryMgr) reapply() error {
 	var problems []string
 	for _, r := range rules {
 		if ch, why := canary.IdentityChanged(r); ch {
-			problems = append(problems, r.Path+": "+why+" – not re-applied")
-			continue
+			if ok, _ := trustedUpdate(&r); !ok {
+				problems = append(problems, r.Path+": "+why+" – not re-applied")
+				continue
+			}
 		}
 		if err := c.appAdd(r.Path, canary.ModeSafe, r.Endpoint); err != nil && !strings.Contains(err.Error(), "already") {
 			problems = append(problems, r.Path+": "+err.Error())
@@ -254,6 +275,54 @@ func (c *canaryMgr) reapply() error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// autoReapply puts back the Safe Recovery rules that ended with a CLEAN
+// service stop (shutdown, restart, service stop) – owner's choice A,
+// 2026-12-27. After an unclean end (crash, kill) nothing is re-applied
+// automatically: that is what Safe Recovery is for, so the user decides.
+// Programs whose file changed since they were bound are left out and stay
+// reported. Every outcome is written as the last event.
+func (c *canaryMgr) autoReapply() {
+	c.mu.Lock()
+	unlock, err := c.lock()
+	if err != nil {
+		c.mu.Unlock()
+		return
+	}
+	c.reload()
+	if c.err != nil || len(c.j.LostRules) == 0 || c.j.LostUnclean {
+		unlock()
+		c.mu.Unlock()
+		return
+	}
+	var names []string
+	for _, r := range c.j.LostRules {
+		names = append(names, filepath.Base(r.Path))
+	}
+	unlock()
+	c.mu.Unlock()
+
+	err = c.reapply()
+	msg := "Safe Recovery rule(s) re-applied automatically after a clean stop: " + strings.Join(names, ", ")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	unlock, lerr := c.lock()
+	if lerr != nil {
+		return
+	}
+	defer unlock()
+	c.reload()
+	if c.err != nil {
+		return
+	}
+	if err != nil {
+		msg = "automatic re-apply after a clean stop was incomplete – " + err.Error() + " – these programs are NOT protected until you lock them again"
+		c.j.Lost, c.j.LostAt, c.j.LostUnclean = msg, time.Now().UTC(), false
+	}
+	c.j.LastEvent = msg
+	c.log.printf("canary: %s", msg)
+	c.save()
 }
 
 // ack acknowledges the loss and integrity warnings kept in the journal.
@@ -537,6 +606,7 @@ func (c *canaryMgr) appAdd(path string, mode canary.Mode, endpoint string) error
 			return fmt.Errorf("%s: cannot read the program file: %w", clean, err)
 		}
 		rule.Kind, rule.Endpoint, rule.SHA256, rule.Size, rule.ModTime = canary.KindProxy, endpoint, sum, size, mod
+		rule.Signer, _ = authenticode.Signer(clean) // "" if unsigned
 		what = "program bound to " + endpoint
 	}
 	if mode == canary.ModeStrict {
@@ -739,4 +809,36 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 			Kind: a.Kind, Endpoint: a.Endpoint, IdentityChanged: a.IdentityChanged})
 	}
 	return st
+}
+
+// trustedUpdate decides whether a changed program file is a normal update:
+// it must carry a valid Authenticode signature (checked offline) from the
+// same signer that was recorded when it was locked. If so, the stored
+// identity is refreshed and a calm note is returned. Otherwise ok is false
+// and note says why (for the integrity warning).
+func trustedUpdate(a *canary.AppRule) (ok bool, note string) {
+	if a.Kind != canary.KindProxy || a.Signer == "" {
+		return false, ""
+	}
+	sg, err := authenticode.Signer(a.Path)
+	switch {
+	case err != nil:
+		return false, "the new file has no valid signature (" + err.Error() + ")"
+	case sg != a.Signer:
+		return false, "the new file is signed by " + sg + ", not by " + a.Signer
+	}
+	sum, size, mod, err := canary.Identity(a.Path)
+	if err != nil {
+		return false, ""
+	}
+	old := a.SHA256
+	a.SHA256, a.Size, a.ModTime = sum, size, mod
+	return true, filepath.Base(a.Path) + " was updated – signed by " + sg + ", the same as when it was locked – lock kept, identity updated (SHA-256 " + shortSum(old) + " → " + shortSum(sum) + ")"
+}
+
+func shortSum(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
 }
