@@ -313,13 +313,14 @@ func (c *canaryMgr) autoReapply() {
 	uptime := uptimeSeconds()
 	running := runningAmong(paths)
 	err = c.reapply()
-	msg := fmt.Sprintf("Safe Recovery rule(s) re-applied automatically after a clean stop, %d s after Windows started: %s", uptime, strings.Join(names, ", "))
+	when := fmt.Sprintf("%d s after Windows started", uptime)
+	if uptime > 600 {
+		// Not a Windows start: the service itself was restarted or updated.
+		when = fmt.Sprintf("when the service started again (Windows has been running %d min)", uptime/60)
+	}
+	msg := fmt.Sprintf("Safe Recovery rule(s) re-applied automatically after a clean stop, %s: %s", when, strings.Join(names, ", "))
 	if len(running) > 0 {
-		var disp []string
-		for _, r := range running {
-			disp = append(disp, strings.SplitN(r, "|", 2)[0])
-		}
-		msg += " – already running before the lock came back (connections they opened before stay uncovered until they are restarted): " + strings.Join(disp, ", ")
+		msg += " – already running before the lock came back, restart to cover all its connections: " + groupRunning(running)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -908,4 +909,27 @@ func runningAmong(paths []string) []string {
 		}
 	}
 	return out
+}
+
+// groupRunning turns "name (PID n)|path" entries into "firefox.exe (12
+// processes), discord.exe".
+func groupRunning(entries []string) string {
+	count := map[string]int{}
+	var order []string
+	for _, e := range entries {
+		n := strings.SplitN(strings.SplitN(e, "|", 2)[0], " (PID", 2)[0]
+		if count[n] == 0 {
+			order = append(order, n)
+		}
+		count[n]++
+	}
+	var out []string
+	for _, n := range order {
+		if count[n] > 1 {
+			out = append(out, fmt.Sprintf("%s (%d processes)", n, count[n]))
+		} else {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, ", ")
 }
