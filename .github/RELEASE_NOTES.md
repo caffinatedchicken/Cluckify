@@ -1,9 +1,20 @@
-**CLUCKIFY 0.3.1-rc.8 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.9 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.9 – test version
+**Both files changed.** From the owner's first rc.8 run:
+- The startup-window note listed every Firefox process by PID and was cut off. It now says *"firefox.exe (12 processes)"*.
+- It also said "2326 s after Windows started" when it was the **service** that restarted (installing rc.8). It now tells the
+  two apart: *"when the service started again (Windows has been running 38 min)"* – and the dashboard explains that
+  connections opened while the service was away are not covered until the program is restarted.
+- Dashboard *Where does the traffic go?*: two lines per port, so a long lock state no longer cuts off the next port.
+- **rc.8 verified by the owner:** after installing the new service, Firefox was locked again automatically and shown as
+  *locked (enforced, 5 of 5 filters) · verified*; CLUCKIFY correctly reported that Firefox had been running before the
+  lock came back.
 
 ### 0.3.1-rc.8 – test version
 **Both `Cluckify.exe` and `cluckify-svc.exe` changed.** Test plan: docs/TEST_SAFE_STARTUP.md.

@@ -2,7 +2,11 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
-## 0.3.1-rc.8 (2026-12-27) – implemented, not yet verified on Windows
+## 0.3.1-rc.9 (2026-12-27) – implemented, not yet verified on Windows
+- Startup-window note grouped by program, service restart vs Windows start, routes two lines per port.
+
+## 0.3.1-rc.8 (2026-12-27)
+- **Owner test (service update while Firefox ran):** the clean stop of the old service and start of the rc.8 service re-applied the Firefox lock automatically; routes view showed "firefox.exe låst (håndhævet, 5 af 5 filtre) · verificeret"; the service reported Firefox as already running before the lock came back – correct, the note was too long (every PID) and said "after Windows started" for a service restart – fixed in rc.9. Automatic re-apply after a clean stop: verified. Windows restart: not yet tested.
 - Automatic re-apply of Safe locks after a clean stop (owner's choice A), startup window measured (uptime, already-running programs), per-lock states in the routes view, trusted updates (offline Authenticode: same subject and issuer). Owner's requirements of 10:11 addressed; test plan docs/TEST_SAFE_STARTUP.md.
 
 ## 0.3.1-rc.7 (2026-12-26)
