@@ -22,18 +22,37 @@ var (
 	procWTHelperGetProvSignerFromChain = wintrust.NewProc("WTHelperGetProvSignerFromChain")
 )
 
-// certNameSimpleDisplay is CERT_NAME_SIMPLE_DISPLAY_TYPE.
-const certNameSimpleDisplay = 4
+// certNameSimpleDisplay is CERT_NAME_SIMPLE_DISPLAY_TYPE; certNameIssuer
+// is CERT_NAME_ISSUER_FLAG.
+const (
+	certNameSimpleDisplay = 4
+	certNameIssuer        = 1
+)
+
+// Info is who signed a file: the signing certificate's subject and the
+// certificate authority that issued it. Both come from a signature that
+// WinVerifyTrust has verified – never from the file's metadata.
+type Info struct {
+	Subject string
+	Issuer  string
+}
 
 // ErrUnsigned means the file has no valid signature.
 var ErrUnsigned = errors.New("no valid signature")
 
-// Signer returns the display name of the certificate that validly signed
-// the file at path, or ErrUnsigned (wrapped with the Windows reason).
+// Signer returns the subject of the certificate that validly signed the
+// file at path, or ErrUnsigned (wrapped with the Windows reason).
 func Signer(path string) (string, error) {
+	i, err := Verify(path)
+	return i.Subject, err
+}
+
+// Verify checks the file's Authenticode signature offline and returns who
+// signed it. An error means it is not validly signed.
+func Verify(path string) (Info, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return "", err
+		return Info{}, err
 	}
 	file := windows.WinTrustFileInfo{FilePath: p}
 	file.Size = uint32(unsafe.Sizeof(file))
@@ -52,15 +71,15 @@ func Signer(path string) (string, error) {
 		windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data)
 	}()
 	if verr != nil {
-		return "", fmt.Errorf("%w: %v", ErrUnsigned, verr)
+		return Info{}, fmt.Errorf("%w: %v", ErrUnsigned, verr)
 	}
 	prov, _, _ := procWTHelperProvDataFromStateData.Call(uintptr(data.StateData))
 	if prov == 0 {
-		return "", errors.New("signature verified, but the signer could not be read")
+		return Info{}, errors.New("signature verified, but the signer could not be read")
 	}
 	sgnr, _, _ := procWTHelperGetProvSignerFromChain.Call(prov, 0, 0, 0)
 	if sgnr == 0 {
-		return "", errors.New("signature verified, but the signer could not be read")
+		return Info{}, errors.New("signature verified, but the signer could not be read")
 	}
 	// CRYPT_PROVIDER_SGNR: cbStruct DWORD, sftVerifyAsOf FILETIME,
 	// csCertChain DWORD, pasCertChain *CRYPT_PROVIDER_CERT (offset 16 on
@@ -78,16 +97,23 @@ func Signer(path string) (string, error) {
 	}
 	sg := (*providerSgnr)(unsafe.Pointer(sgnr))
 	if sg.chainLen == 0 || sg.certChain == 0 {
-		return "", errors.New("signature verified, but it has no certificate chain")
+		return Info{}, errors.New("signature verified, but it has no certificate chain")
 	}
 	pc := (*providerCert)(unsafe.Pointer(sg.certChain))
 	if pc.cert == nil {
-		return "", errors.New("signature verified, but it has no signing certificate")
+		return Info{}, errors.New("signature verified, but it has no signing certificate")
 	}
-	buf := make([]uint16, 512)
-	n := windows.CertGetNameString(pc.cert, certNameSimpleDisplay, 0, nil, &buf[0], uint32(len(buf)))
-	if n <= 1 {
-		return "", errors.New("signature verified, but the signer has no name")
+	name := func(flags uint32) string {
+		buf := make([]uint16, 512)
+		n := windows.CertGetNameString(pc.cert, certNameSimpleDisplay, flags, nil, &buf[0], uint32(len(buf)))
+		if n <= 1 {
+			return ""
+		}
+		return windows.UTF16ToString(buf[:n])
 	}
-	return windows.UTF16ToString(buf[:n]), nil
+	i := Info{Subject: name(0), Issuer: name(certNameIssuer)}
+	if i.Subject == "" {
+		return Info{}, errors.New("signature verified, but the signer has no name")
+	}
+	return i, nil
 }

@@ -377,6 +377,9 @@ type svcWatch struct {
 	restore           []config.RememberedLock
 	locked            []svcproto.AppStatus // the service's current blocks/locks (for the dashboard routes)
 	keepMemUntil      time.Time            // during an uninstall: never forget remembered locks
+	reapply           []svcproto.AppStatus // Safe rules that ended and wait for "Reapply"
+	preLock           []string             // "name (PID n)|path": running before an automatic re-apply
+	preLockUptime     int64
 }
 
 func (a *App) watchService() {
@@ -513,6 +516,30 @@ func (a *App) watchLines() []string {
 	if l := restoreLine(w.restore); l != "" {
 		out = append(out, l)
 	}
+	for _, p := range a.preLockAlive() {
+		out = append(out, fmt.Sprintf(i18n.T("svc.w.prelock"), p, w.preLockUptime))
+	}
+	return out
+}
+
+// preLockAlive lists the programs that were running before their lock came
+// back automatically and still run as the same process: connections they
+// opened before are not covered until they are restarted.
+func (a *App) preLockAlive() []string {
+	var out []string
+	for _, e := range a.svw.preLock {
+		disp, path, _ := strings.Cut(e, "|")
+		var pid int
+		if i := strings.Index(disp, "(PID "); i >= 0 {
+			fmt.Sscanf(disp[i:], "(PID %d)", &pid)
+		}
+		if pid == 0 {
+			continue
+		}
+		if n, _ := winapi.ProcessName(pid); n != "" && strings.EqualFold(n, filepath.Base(path)) {
+			out = append(out, disp)
+		}
+	}
 	return out
 }
 
@@ -521,6 +548,7 @@ func (a *App) watchLines() []string {
 func (a *App) rememberLocks(c *svcproto.CanaryStatus) {
 	w := &a.svw
 	w.locked = c.Apps
+	w.reapply, w.preLock, w.preLockUptime = c.Reapply, c.PreLockRunning, c.ReappliedUptime
 	defer func() { w.sawDown, w.seenGood = false, true }()
 	if len(c.Reapply) > 0 {
 		return // Safe rules that ended with the service: "Reapply" handles those
