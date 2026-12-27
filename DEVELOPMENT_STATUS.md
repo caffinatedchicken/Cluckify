@@ -2,8 +2,9 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
-## 0.3.1-rc.9 (2026-12-27) – implemented, not yet verified on Windows
+## 0.3.1-rc.9 (2026-12-27)
 - Startup-window note grouped by program, service restart vs Windows start, routes two lines per port.
+- **Owner test:** files replaced; Firefox had not fully exited yet (its processes linger a few seconds), so the service reported it as running before the lock came back; after Firefox was closed completely (checked in Task Manager) and started again, the warning disappeared by itself and Firefox was locked as before – verified. Still open: a real Windows restart (TEST_SAFE_STARTUP step 1) and a trusted Firefox update (step 5).
 
 ## 0.3.1-rc.8 (2026-12-27)
 - **Owner test (service update while Firefox ran):** the clean stop of the old service and start of the rc.8 service re-applied the Firefox lock automatically; routes view showed "firefox.exe låst (håndhævet, 5 af 5 filtre) · verificeret"; the service reported Firefox as already running before the lock came back – correct, the note was too long (every PID) and said "after Windows started" for a service restart – fixed in rc.9. Automatic re-apply after a clean stop: verified. Windows restart: not yet tested.
