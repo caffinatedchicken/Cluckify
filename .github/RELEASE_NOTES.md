@@ -1,9 +1,27 @@
-**CLUCKIFY 0.3.1-rc.7 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1-rc.8 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1-rc.8 – test version
+**Both `Cluckify.exe` and `cluckify-svc.exe` changed.** Test plan: docs/TEST_SAFE_STARTUP.md.
+- **Safe locks come back after a clean stop** (owner's choice). After a shutdown, restart or service stop the service
+  puts the Safe Recovery locks back by itself when it starts. After a crash or kill it does not – then you decide, as
+  Safe Recovery promises. Between shutdown and that moment the program is not locked; that window is documented,
+  measured (seconds after Windows started) and shown.
+- **Startup race made visible.** WFP does not cut connections that are already open. If a locked program started
+  before its lock came back, CLUCKIFY names it – *"was already running when its lock came back … restart it"* – until
+  it is restarted. For programs that must never be online unlocked: Strict Lockdown.
+- **Locks show what they really are.** *Where does the traffic go?* says per lock: *enforced (5 of 5 filters)*,
+  *verified* (its traffic went only to its port), *running since before the lock – restart it*, *NOT enforced*,
+  *lock ended – NOT active* or *only remembered – NOT active*. Never "locked" before the filters are in place.
+- **Trusted updates.** A Firefox/Chrome self-update no longer raises the red "PROGRAM FILE CHANGED" when the new file
+  carries a valid signature – verified offline by Windows (WinVerifyTrust, revocation lookups off) – from the same
+  subject **and** issuing certificate authority as when it was locked. Anything else keeps the red warning, with the
+  reason. The lock stays in force either way.
+- **rc.7 verified by the owner:** remembered locks (Put locks back after the PC was off overnight) and the routes view.
 
 ### 0.3.1-rc.7 – test version
 Only `Cluckify.exe` changed (the rc.6 service stays).
