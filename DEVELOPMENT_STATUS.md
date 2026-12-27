@@ -2,8 +2,10 @@
 
 _Last updated: 2026-12-26 · version 0.3.0_
 
-## 0.3.1-rc.7 (2026-12-26) – implemented, not yet verified on Windows
+## 0.3.1-rc.7 (2026-12-26)
 - DNS sinkhole named; remembered locks kept during an uninstall started from the GUI.
+- **Owner test on Windows (2026-12-27 morning):** after the PC was shut down overnight, the Safe Recovery lock of Firefox had ended with the service (by design). At start the dashboard showed *"Du havde 1 lås/blokering(er) … firefox.exe → 127.0.0.1:3687 – de er IKKE aktive nu"* with **Put locks back** / **Forget them**; pressing Put locks back (one UAC prompt) brought the lock back – Firefox connections all via 127.0.0.1:3687 again. **Remembered locks: verified.** "Where does the traffic go?" showed both ports out via ProtonVPN (bound), kill switch on, DoH d.adguard-dns.com (encrypted) – verified.
+- Finding: with Safe Recovery a lock ends at every shutdown, so Firefox is unlocked each morning until put back.
 
 ## 0.3.1-rc.6 (2026-12-26) – implemented, not yet verified on Windows
 - Dashboard routes view, CLUCKAUDIT hard-loopback cause (service reports HardLoopback), export/import settings.
