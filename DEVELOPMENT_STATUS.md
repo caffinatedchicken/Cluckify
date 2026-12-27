@@ -9,6 +9,9 @@ _Last updated: 2026-12-27 · version 0.3.1_
   `Cluckify.exe` was still running in the tray while the file on disk was already rc.9 (hash checked:
   identical to the release). After a restart of the program the button was there. Idea for 0.3.2: tell the
   user when the file on disk is newer than the running program.
+- **Owner test (20:5x):** *Check for update* in rc.9 found 0.3.1 (test version → stable) – verified. After the
+  upgrade and service reinstall the Firefox lock came back by itself; CLUCKIFY asked for Firefox to be restarted
+  (it was running before the lock returned – as designed); after that everything fell into place.
 
 ## 0.3.1-rc.9 (2026-12-27)
 - Startup-window note grouped by program, service restart vs Windows start, routes two lines per port.
