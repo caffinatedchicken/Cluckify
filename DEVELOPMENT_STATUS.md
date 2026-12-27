@@ -1,6 +1,14 @@
 # Development status
 
-_Last updated: 2026-12-26 · version 0.3.0_
+_Last updated: 2026-12-27 · version 0.3.1_
+
+## 0.3.1 – stable (2026-12-27)
+- Same code as 0.3.1-rc.9; version number only. rc.9 ran all day on the owner's PC (on since the morning,
+  including a Windows restart) without problems; owner gave the go on 2026-12-27 20:38.
+- The one surprise of the day was not a bug: the "Update all" button seemed missing because an older
+  `Cluckify.exe` was still running in the tray while the file on disk was already rc.9 (hash checked:
+  identical to the release). After a restart of the program the button was there. Idea for 0.3.2: tell the
+  user when the file on disk is newer than the running program.
 
 ## 0.3.1-rc.9 (2026-12-27)
 - Startup-window note grouped by program, service restart vs Windows start, routes two lines per port.

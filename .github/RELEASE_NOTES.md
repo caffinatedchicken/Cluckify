@@ -1,9 +1,32 @@
-**CLUCKIFY 0.3.1-rc.9 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.1 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.1 – stable
+The same build as **0.3.1-rc.9**, only the version number changed. It ran through the day on the owner's PC –
+including a Windows restart, a trusted self-update of a locked program and an unsigned replacement – without problems.
+**Both `Cluckify.exe` and `cluckify-svc.exe` changed since 0.3.0:** replace both and reinstall the service from the
+Service page. Your locks are remembered and put back.
+
+**What 0.3.1 brings** (details in the rc notes below):
+- **Locks come back by themselves after a clean stop** (shutdown, restart, service update) – Safe Recovery only puts
+  them back after a *clean* stop; after a crash you decide. The short unprotected window at startup is measured and
+  shown (owner's PC: 7 s after Windows started), and a program that was already running is named – *restart it*.
+- **Locks say what they really are:** enforced, verified, remembered, ended – never "locked" before the filters are in place.
+- **Trusted updates:** a signed self-update (Firefox, Chrome, PuTTY …) keeps its lock without a red alarm, but only
+  when Windows verifies the new signature offline and it comes from the same subject **and** issuing authority. An
+  unsigned or differently signed file keeps the integrity warning.
+- **Locks survive a service reinstall** (remembered, *Put locks back*), **Update all** for block lists, list age.
+- **Dashboard: Where does the traffic go?** per port, **CLUCKAUDIT names who keeps loopback open** (measured:
+  ProtonVPN's own hard loopback permit), DNS sinkhole answers named, **Export / Import settings**.
+- **Morning paper page** (The Morning Cluck, read-only) and **Check for update** (off by default, nothing installed).
+
+Honest limits as in 0.3.0 (one maintainer, one test PC, mostly AI-written, not code-signed, no system-wide kill switch yet).
+
+## Release candidates for 0.3.1
 
 ### 0.3.1-rc.9 – test version
 **Both files changed.** From the owner's first rc.8 run:
