@@ -51,6 +51,7 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 	}
 	// Crash/restart/reboot check of the canary before accepting requests.
 	s.can.start()
+	s.can.autoReapply() // Safe locks that ended with a clean stop come back
 	go p.serve()
 	// Periodic integrity check of Strict Lockdown (stage D).
 	done := make(chan struct{})

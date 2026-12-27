@@ -197,8 +197,15 @@ type Journal struct {
 	// They are never re-applied automatically; the user can re-apply them
 	// explicitly (app reapply), after the program identity is re-checked.
 	LostRules []AppRule `json:"lostRules,omitempty"`
-	LostAt    time.Time `json:"lostAt,omitempty"`
-	LastEvent string    `json:"lastEvent,omitempty"`
+	// Startup window of the last automatic re-apply after a clean stop:
+	// when it happened, how long after Windows started, and which locked
+	// programs were already running (their earlier connections are not
+	// covered until they are restarted).
+	ReappliedAt     time.Time `json:"reappliedAt,omitempty"`
+	ReappliedUptime int64     `json:"reappliedUptime,omitempty"` // seconds since Windows started
+	PreLockRunning  []string  `json:"preLockRunning,omitempty"`
+	LostAt          time.Time `json:"lostAt,omitempty"`
+	LastEvent       string    `json:"lastEvent,omitempty"`
 	// Apps are programs blocked by CLUCKIFY, all under the same policy:
 	// AppMode "" / "safe" = Safe Recovery (stage C, dynamic, dies with the
 	// service); "strict" = Strict Lockdown (stage D, persistent + boot-time,
@@ -231,6 +238,13 @@ type AppRule struct {
 	ModTime time.Time `json:"modTime,omitempty"`
 	// IdentityChanged is set once the file no longer matches SHA256.
 	IdentityChanged bool `json:"identityChanged,omitempty"`
+	// Signer is who validly signed the program file (Authenticode), "" if
+	// unsigned. A changed file with a valid signature from the SAME signer
+	// is a trusted update: the identity is refreshed with a calm note.
+	Signer string `json:"signer,omitempty"`
+	// SignerIssuer is the certificate authority that issued Signer's
+	// certificate; a trusted update must match both.
+	SignerIssuer string `json:"signerIssuer,omitempty"`
 }
 
 // KindProxy marks a proxy binding.

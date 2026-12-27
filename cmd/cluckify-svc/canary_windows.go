@@ -5,11 +5,14 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/caffinatedchicken/Cluckify/internal/authenticode"
+	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/caffinatedchicken/Cluckify/internal/canary"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
@@ -201,13 +204,31 @@ func (c *canaryMgr) checkIdentityLocked() bool {
 		if a.IdentityChanged {
 			continue
 		}
-		if ch, why := canary.IdentityChanged(*a); ch {
-			a.IdentityChanged = true
-			msg := canary.IdentityWarning(filepath.Base(a.Path), a.Endpoint, why)
-			c.j.Tamper, c.j.TamperAt, c.j.LastEvent = msg, time.Now().UTC(), msg
-			c.log.printf("integrity: %s", msg)
-			changed = true
+		ch, why := canary.IdentityChanged(*a)
+		if !ch {
+			// Locks made before signers were recorded learn theirs now,
+			// while the file is still the one that was bound.
+			if a.Kind == canary.KindProxy && (a.Signer == "" || a.SignerIssuer == "") && a.SHA256 != "" {
+				if si, err := authenticode.Verify(a.Path); err == nil {
+					a.Signer, a.SignerIssuer = si.Subject, si.Issuer
+					changed = true
+				}
+			}
+			continue
 		}
+		if ok, note := trustedUpdate(a); ok {
+			c.j.LastEvent = note
+			c.log.printf("identity: %s", note)
+			changed = true
+			continue
+		} else if note != "" {
+			why += " – " + note
+		}
+		a.IdentityChanged = true
+		msg := canary.IdentityWarning(filepath.Base(a.Path), a.Endpoint, why)
+		c.j.Tamper, c.j.TamperAt, c.j.LastEvent = msg, time.Now().UTC(), msg
+		c.log.printf("integrity: %s", msg)
+		changed = true
 	}
 	return changed
 }
@@ -232,8 +253,10 @@ func (c *canaryMgr) reapply() error {
 	var problems []string
 	for _, r := range rules {
 		if ch, why := canary.IdentityChanged(r); ch {
-			problems = append(problems, r.Path+": "+why+" – not re-applied")
-			continue
+			if ok, _ := trustedUpdate(&r); !ok {
+				problems = append(problems, r.Path+": "+why+" – not re-applied")
+				continue
+			}
 		}
 		if err := c.appAdd(r.Path, canary.ModeSafe, r.Endpoint); err != nil && !strings.Contains(err.Error(), "already") {
 			problems = append(problems, r.Path+": "+err.Error())
@@ -254,6 +277,69 @@ func (c *canaryMgr) reapply() error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// autoReapply puts back the Safe Recovery rules that ended with a CLEAN
+// service stop (shutdown, restart, service stop) – owner's choice A,
+// 2026-12-27. After an unclean end (crash, kill) nothing is re-applied
+// automatically: that is what Safe Recovery is for, so the user decides.
+// Programs whose file changed since they were bound are left out and stay
+// reported. Every outcome is written as the last event.
+func (c *canaryMgr) autoReapply() {
+	c.mu.Lock()
+	unlock, err := c.lock()
+	if err != nil {
+		c.mu.Unlock()
+		return
+	}
+	c.reload()
+	if c.err != nil || len(c.j.LostRules) == 0 || c.j.LostUnclean {
+		unlock()
+		c.mu.Unlock()
+		return
+	}
+	var names, paths []string
+	for _, r := range c.j.LostRules {
+		names = append(names, filepath.Base(r.Path))
+		paths = append(paths, r.Path)
+	}
+	unlock()
+	c.mu.Unlock()
+
+	// Measure the startup window before the filters go in: how long after
+	// Windows started, and which locked programs are already running. WFP
+	// does not cut connections that are already open, so those programs
+	// are only fully covered once they are restarted.
+	uptime := uptimeSeconds()
+	running := runningAmong(paths)
+	err = c.reapply()
+	msg := fmt.Sprintf("Safe Recovery rule(s) re-applied automatically after a clean stop, %d s after Windows started: %s", uptime, strings.Join(names, ", "))
+	if len(running) > 0 {
+		var disp []string
+		for _, r := range running {
+			disp = append(disp, strings.SplitN(r, "|", 2)[0])
+		}
+		msg += " – already running before the lock came back (connections they opened before stay uncovered until they are restarted): " + strings.Join(disp, ", ")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	unlock, lerr := c.lock()
+	if lerr != nil {
+		return
+	}
+	defer unlock()
+	c.reload()
+	if c.err != nil {
+		return
+	}
+	if err != nil {
+		msg = "automatic re-apply after a clean stop was incomplete – " + err.Error() + " – these programs are NOT protected until you lock them again"
+		c.j.Lost, c.j.LostAt, c.j.LostUnclean = msg, time.Now().UTC(), false
+	}
+	c.j.ReappliedAt, c.j.ReappliedUptime, c.j.PreLockRunning = time.Now().UTC(), uptime, running
+	c.j.LastEvent = msg
+	c.log.printf("canary: %s", msg)
+	c.save()
 }
 
 // ack acknowledges the loss and integrity warnings kept in the journal.
@@ -277,6 +363,7 @@ func (c *canaryMgr) ack() error {
 	c.j.Lost, c.j.LostApps, c.j.LostUnclean, c.j.LostAt = "", nil, false, time.Time{}
 	c.j.LostRules = nil
 	c.j.Tamper, c.j.TamperAt = "", time.Time{}
+	c.j.PreLockRunning = nil
 	c.j.LastEvent = "warnings acknowledged at " + time.Now().UTC().Format(time.RFC3339)
 	c.log.printf("ack: loss/integrity warnings acknowledged")
 	return c.save()
@@ -537,6 +624,9 @@ func (c *canaryMgr) appAdd(path string, mode canary.Mode, endpoint string) error
 			return fmt.Errorf("%s: cannot read the program file: %w", clean, err)
 		}
 		rule.Kind, rule.Endpoint, rule.SHA256, rule.Size, rule.ModTime = canary.KindProxy, endpoint, sum, size, mod
+		if si, err := authenticode.Verify(clean); err == nil { // offline; "" if unsigned
+			rule.Signer, rule.SignerIssuer = si.Subject, si.Issuer
+		}
 		what = "program bound to " + endpoint
 	}
 	if mode == canary.ModeStrict {
@@ -716,6 +806,7 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 	st.Mode, st.AppID, st.Applied = string(c.j.Mode), c.j.AppID, c.j.Applied
 	st.Lost, st.LostAt, st.LastEvent = c.j.Lost, c.j.LostAt, c.j.LastEvent
 	st.LostApps, st.LostUnclean = c.j.LostApps, c.j.LostUnclean
+	st.ReappliedAt, st.ReappliedUptime, st.PreLockRunning = c.j.ReappliedAt, c.j.ReappliedUptime, c.j.PreLockRunning
 	st.AppMode, st.Tamper, st.TamperAt = string(c.j.AppMode), c.j.Tamper, c.j.TamperAt
 	for _, r := range c.j.LostRules {
 		st.Reapply = append(st.Reapply, svcproto.AppStatus{Path: r.Path, Kind: r.Kind, Endpoint: r.Endpoint})
@@ -739,4 +830,82 @@ func (c *canaryMgr) status(raw *wfpread.Raw) *svcproto.CanaryStatus {
 			Kind: a.Kind, Endpoint: a.Endpoint, IdentityChanged: a.IdentityChanged})
 	}
 	return st
+}
+
+// trustedUpdate decides whether a changed program file is a normal update:
+// it must carry a valid Authenticode signature (checked offline) from the
+// same signer that was recorded when it was locked. If so, the stored
+// identity is refreshed and a calm note is returned. Otherwise ok is false
+// and note says why (for the integrity warning).
+func trustedUpdate(a *canary.AppRule) (ok bool, note string) {
+	if a.Kind != canary.KindProxy || a.Signer == "" || a.SignerIssuer == "" {
+		return false, ""
+	}
+	// A real, offline signature verification – never a name read from the
+	// file's version information.
+	si, err := authenticode.Verify(a.Path)
+	switch {
+	case err != nil:
+		return false, "the new file has no valid signature (" + err.Error() + ")"
+	case si.Subject != a.Signer || si.Issuer != a.SignerIssuer:
+		return false, "the new file is signed by " + si.Subject + " (issued by " + si.Issuer + "), not by " + a.Signer + " (issued by " + a.SignerIssuer + ")"
+	}
+	sg := si.Subject
+	sum, size, mod, err := canary.Identity(a.Path)
+	if err != nil {
+		return false, ""
+	}
+	old := a.SHA256
+	a.SHA256, a.Size, a.ModTime = sum, size, mod
+	return true, filepath.Base(a.Path) + " was updated – signed by " + sg + ", the same as when it was locked – lock kept, identity updated (SHA-256 " + shortSum(old) + " → " + shortSum(sum) + ")"
+}
+
+func shortSum(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
+}
+
+var procGetTickCount64 = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount64")
+
+// uptimeSeconds is how long Windows has been running.
+func uptimeSeconds() int64 {
+	ms, _, _ := procGetTickCount64.Call()
+	return int64(ms / 1000)
+}
+
+// runningAmong returns "name (PID n)|path" for running processes whose
+// image is one of paths (case-insensitive).
+func runningAmong(paths []string) []string {
+	want := map[string]bool{}
+	for _, p := range paths {
+		want[strings.ToLower(p)] = true
+	}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snap)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	var out []string
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, e.ProcessID)
+		if err != nil {
+			continue
+		}
+		buf := make([]uint16, 1024)
+		n := uint32(len(buf))
+		qerr := windows.QueryFullProcessImageName(h, 0, &buf[0], &n)
+		windows.CloseHandle(h)
+		if qerr != nil {
+			continue
+		}
+		p := windows.UTF16ToString(buf[:n])
+		if want[strings.ToLower(p)] {
+			out = append(out, fmt.Sprintf("%s (PID %d)|%s", filepath.Base(p), e.ProcessID, p))
+		}
+	}
+	return out
 }

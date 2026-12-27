@@ -230,7 +230,11 @@ type CanaryStatus struct {
 	// Reapply lists Safe Recovery rules that ended with the service and can
 	// be re-applied on request (never automatically).
 	Reapply []AppStatus `json:"reapply,omitempty"`
-	Error   string      `json:"error,omitempty"`
+	// Startup window of the last automatic re-apply (see canary.Journal).
+	ReappliedAt     time.Time `json:"reappliedAt,omitempty"`
+	ReappliedUptime int64     `json:"reappliedUptime,omitempty"`
+	PreLockRunning  []string  `json:"preLockRunning,omitempty"`
+	Error           string    `json:"error,omitempty"`
 }
 
 // FirewallState is the Windows Firewall (Defender Firewall) profile state as
