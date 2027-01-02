@@ -74,6 +74,14 @@ Found while using ten lists in daily browsing. Blocking itself worked; no leak w
 - Risky choices explain briefly what you lose before they are applied.
 - The tier only changes what is *shown*; protection works the same in every tier. Switching tier never changes settings.
 
+## 0.3.2 – CLUCKMIRROR (look-alike domains) – in 0.3.2-rc.2
+- The proxy already sees the name every connection goes to. CLUCKMIRROR compares it with the user's own list of
+  important domains: look-alike characters (Cyrillic/Greek letters, rn→m, vv→w, 0→o, punycode decoded) are
+  blocked; the protected name used elsewhere (mitid-dk.com, mitid.dk.x.net, mitid.com) or one letter off a long
+  name (borgr.dk) is reported and allowed, or blocked with "block all". Approved names, own sister domains. Local
+  only, no lists from others, no lookups. Owner's idea from the 2026-12-29 brainstorm.
+- Later: a CLUCKAUDIT check for it; Danish explanations in the notice (today the reason text is English).
+
 ## 0.4 – Smarter visibility
 - Domain attribution for non-proxied traffic via the DNS-Client ETW provider (no driver)
 - Per-app traffic graphs; trusted-network profiles that switch automatically by Wi-Fi SSID/gateway

@@ -24,6 +24,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/ban"
 	"github.com/caffinatedchicken/Cluckify/internal/config"
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
+	"github.com/caffinatedchicken/Cluckify/internal/mirror"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/rules"
@@ -108,7 +109,9 @@ type Server struct {
 
 	settings atomic.Pointer[Settings]
 	rules    atomic.Pointer[rules.Engine]
-	hard     atomic.Pointer[rules.Engine] // HARD DENY tier, shared by all endpoints
+	hard     atomic.Pointer[rules.Engine]  // HARD DENY tier, shared by all endpoints
+	mirrorH  atomic.Pointer[mirror.Holder] // CLUCKMIRROR, shared by all endpoints
+	mirrorAt sync.Map                      // host → unix time of the last CLUCKMIRROR event
 	ban      atomic.Pointer[banHolder]
 	learn    atomic.Pointer[learnHolder]
 	tripped  atomic.Bool
@@ -167,6 +170,22 @@ func (s *Server) SetObserver(o Observer) {
 // SetHardDeny sets the HARD DENY engine (nil = none). It is evaluated before
 // everything else; its rules can only block.
 func (s *Server) SetHardDeny(e *rules.Engine) { s.hard.Store(e) }
+
+// SetMirror sets the shared CLUCKMIRROR holder (nil = off).
+func (s *Server) SetMirror(h *mirror.Holder) { s.mirrorH.Store(h) }
+
+// ReasonMirror prefixes CLUCKMIRROR refusals and warnings.
+const ReasonMirror = "CLUCKMIRROR"
+
+// mirrorEvent reports a look-alike at most once every 10 minutes per host.
+func (s *Server) mirrorEvent(host, msg string) {
+	now := time.Now().Unix()
+	if v, ok := s.mirrorAt.Load(host); ok && now-v.(int64) < 600 {
+		return
+	}
+	s.mirrorAt.Store(host, now)
+	s.Mon.Event(monitor.EventMirror, msg)
+}
 
 // SetQuarantine sets the CLUCKBAN manager (nil = none).
 func (s *Server) SetQuarantine(q Quarantine) {
@@ -560,6 +579,20 @@ func (s *Server) authorize(mc *monitor.Conn) (blocked bool, reason string) {
 	if h := s.hard.Load(); h != nil {
 		if d := h.Evaluate(req); d.Action == rules.Block {
 			return true, ReasonHardDeny + ": " + d.Reason
+		}
+	}
+	// 1b. CLUCKMIRROR – a name that imitates one of the user's important
+	// domains. Confusable characters are refused; other look-alikes are
+	// refused only with "block all", otherwise reported and allowed.
+	if h := s.mirrorH.Load(); h != nil {
+		if c := h.Get(); c != nil {
+			if m, ok := c.Check(mc.Host); ok {
+				if c.Blocks(m) {
+					s.mirrorEvent(m.Host, ReasonMirror+": "+m.Why+" – blocked")
+					return true, ReasonMirror + ": " + m.Why
+				}
+				s.mirrorEvent(m.Host, ReasonMirror+": "+m.Why+" – allowed, be careful")
+			}
 		}
 	}
 	// 2. CLUCKBAN quarantine.

@@ -367,6 +367,17 @@ type Config struct {
 	// back after the service was reinstalled. Written by the GUI only.
 	RememberedLocks  []RememberedLock `json:"rememberedLocks,omitempty"`
 	RememberedStrict bool             `json:"rememberedStrict,omitempty"`
+	// Mirror configures CLUCKMIRROR (look-alike domains). On by default.
+	Mirror Mirror `json:"mirror,omitempty"`
+}
+
+// Mirror is the CLUCKMIRROR configuration. Zero value = on, default list,
+// confusable look-alikes blocked, other look-alikes only warned about.
+type Mirror struct {
+	Off       bool     `json:"off,omitempty"`
+	BlockAll  bool     `json:"blockAll,omitempty"`  // also block "name" and "typo" look-alikes
+	Protected []string `json:"protected,omitempty"` // empty = mirror.DefaultProtected
+	Allowed   []string `json:"allowed,omitempty"`   // names the user approved
 }
 
 // RememberedLock is one program the service blocked ("" kind) or locked to

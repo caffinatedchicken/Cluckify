@@ -32,6 +32,20 @@ Safe and Strict cannot be mixed at the same time; remove one before using the ot
 
 **When a program updates,** its file changes. CLUCKIFY notices (it checks the file's SHA-256) and shows an integrity warning. Lock the new file again to confirm it. If the program moved to a new folder, remove the old lock and lock the new path.
 
+## CLUCKMIRROR – look-alike domains
+
+Page **CLUCKMIRROR**. List the domains that matter to you (your bank, mitid.dk, borger.dk …; one per line – extra
+words on a line are that domain's own other domains). CLUCKIFY then stops names that only *look* like them:
+
+- **Blocked:** look-alike characters – `rnicrosoft.com` ("rn" looks like "m"), `gіthub.com` with a Cyrillic "і",
+  `pr0ton.me`.
+- **Reported, allowed** (blocked if you tick *block all*): the name used elsewhere – `mitid-dk.com`,
+  `mitid.dk.refund-now.net`, `mitid.com` – or one letter off a long name – `borgr.dk`.
+- A harmless site that gets caught: put it under *Approved names*. *Try a name* shows what would happen.
+
+It only knows your list and only checks names: it cannot spot a fake of a site you did not list, or a real site
+that was hacked.
+
 ## Checking that it works
 
 Run the **self-test** while the program is in use. Look for *WFP proxy enforcement – verified: observed N connection(s) … all to 127.0.0.1:PORT*. The **Connections** page shows each connection the program makes through CLUCKIFY.

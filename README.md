@@ -35,6 +35,9 @@ more than what is there.
 - **The self-test says what it knows:** *verified* (measured now), *simulated* (proven in a controlled
   test), *unstable* (passed only after a retry), *assumed* (cannot be measured locally). An honest
   "assumed" is better than a green tick that is not true.
+- **CLUCKMIRROR only knows your list.** It stops names that imitate the domains *you* list (look-alike
+  characters are blocked; a name used elsewhere or one letter off is reported). It cannot recognise a fake
+  of a site you did not list, or a real site that was hacked. It checks names, never page contents.
 - **It complements an antivirus; it does not replace one.**
 
 **Testers welcome.** If you try CLUCKIFY on your own PC – especially with a different antivirus,

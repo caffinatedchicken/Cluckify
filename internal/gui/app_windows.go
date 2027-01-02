@@ -53,6 +53,7 @@ const (
 	pgAudit
 	pgRules
 	pgProtect
+	pgMirror
 	pgLearn
 	pgService
 	pgLists
@@ -219,6 +220,7 @@ type App struct {
 	lp                                                        listsPage
 	au                                                        auditPage
 	pp                                                        protectPage
+	mp                                                        mirrorPage
 	lp2                                                       learnPage
 	sv                                                        servicePage
 	statuses                                                  []gateway.Status
@@ -503,7 +505,7 @@ func (a *App) build() {
 	a.building = -1
 	a.sidebar = append(a.sidebar, a.label("CLUCKIFY", roleSidebar))
 	send(a.sidebar[0], WM_SETFONT, a.fontTitle, 1)
-	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.learn", "nav.service", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.cluck", "nav.about"}
+	navKeys := []string{"nav.dashboard", "nav.endpoints", "nav.connections", "nav.system", "nav.audit", "nav.rules", "nav.protect", "nav.mirror", "nav.learn", "nav.service", "nav.lists", "nav.proxy", "nav.network", "nav.logs", "nav.cluck", "nav.about"}
 	for i, k := range navKeys {
 		i := i
 		a.nav[i] = a.button(T(k), roleNav, func() { a.showPage(i) })
@@ -626,6 +628,8 @@ func (a *App) build() {
 	a.building = pgProtect
 	a.buildProtect()
 
+	a.building = pgMirror
+	a.buildMirror()
 	a.building = pgLearn
 	a.buildLearn()
 
@@ -977,6 +981,8 @@ func (a *App) layout() {
 		a.layoutLists(x0, y, cw, ch)
 	case pgProtect:
 		a.layoutProtect(x0, y, cw, ch)
+	case pgMirror:
+		a.layoutMirror(x0, y, cw, ch)
 	case pgLearn:
 		a.layoutLearn(x0, y, cw, ch)
 	case pgService:
@@ -1047,6 +1053,8 @@ func (a *App) showPage(p int) {
 		a.refreshLists()
 	case pgProtect:
 		a.refreshProtect()
+	case pgMirror:
+		a.refreshMirror()
 	case pgLearn:
 		a.refreshLearn(true)
 	case pgService:
@@ -2196,6 +2204,8 @@ func (a *App) tick() {
 			a.notify(notify.Security, "learn", T("learn.notify"), e.Message, false)
 		case monitor.EventBanWarn:
 			a.notify(notify.Security, "banwarn", T("ban.warn.notify"), a.banEventText(e.Message), true)
+		case monitor.EventMirror:
+			a.notify(notify.Security, "mirror", T("mirror.notify"), e.Message, true)
 		case monitor.EventError:
 			a.notify(notify.Security, "error", version.Name, e.Message, true)
 		case monitor.EventBlocked:

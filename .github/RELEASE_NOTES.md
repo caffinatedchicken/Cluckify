@@ -1,9 +1,24 @@
-**CLUCKIFY 0.3.2-rc.1 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.2-rc.2 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.2-rc.2 – test version: CLUCKMIRROR
+**Only `Cluckify.exe` changed** – the service does not need to be reinstalled.
+
+**CLUCKMIRROR – look-alike domains** (new page in the menu). The proxy sees the name of every site a program goes to.
+CLUCKMIRROR compares it with *your* list of important domains (starts with mitid.dk, borger.dk, skat.dk, sundhed.dk,
+e-boks.dk, Proton, GitHub, Filen and Bitwarden – add your bank):
+- **Blocked:** look-alike characters – `rnicrosoft.com` ("rn" looks like "m"), `gіthub.com` with a Cyrillic "і",
+  `pr0ton.me`, also when hidden as punycode (`xn--…`).
+- **Reported, allowed** (or blocked with *block all*): the name used elsewhere – `mitid-dk.com`,
+  `mitid.dk.refund-now.net` – or one letter off a long name – `borgr.dk`.
+- Every notice says *why*: *"rnicrosoft.com looks like microsoft.com but is not ("rn" looks like "m")"*.
+- **Approved names** for harmless sites that get caught, and **Try a name** to see what would happen.
+- Local only: no lists from anyone else, no lookups. It only knows your list and only checks names – it cannot spot
+  a fake of a site you did not list, or a real site that was hacked.
 
 ### 0.3.2-rc.1 – test version
 Small test version on top of 0.3.1. **Only `Cluckify.exe` changed** – the service does not need to be reinstalled.

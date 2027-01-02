@@ -94,6 +94,7 @@ const (
 	EventBan        EventKind = "ban"     // CLUCKBAN quarantine started
 	EventBanWarn    EventKind = "banwarn" // CLUCKBAN warning (shared client, not blocked)
 	EventLearn      EventKind = "learn"   // LEARNING: new connection blocked, waiting for approval
+	EventMirror     EventKind = "mirror"  // CLUCKMIRROR: a look-alike of a protected domain
 )
 
 // Event is something the UI may want to notify the user about.

@@ -32,6 +32,20 @@ Safe og Strict kan ikke blandes samtidig; fjern den ene, før du bruger den ande
 
 **Når et program opdateres,** ændres dets fil. CLUCKIFY opdager det (den tjekker filens SHA-256) og viser en integritetsadvarsel. Lås den nye fil igen for at godkende den. Er programmet flyttet til en ny mappe, så fjern den gamle lås og lås den nye sti.
 
+## CLUCKMIRROR – dobbeltgænger-domæner
+
+Siden **CLUCKMIRROR**. Skriv de domæner, der betyder noget for dig (din bank, mitid.dk, borger.dk …; ét pr.
+linje – flere ord på en linje er domænets egne andre domæner). Så stopper CLUCKIFY navne, der kun *ligner* dem:
+
+- **Blokeret:** forvekslelige tegn – `rnicrosoft.com` ("rn" ligner "m"), `gіthub.com` med et kyrillisk "і",
+  `pr0ton.me`.
+- **Meldt, tilladt** (blokeret, hvis du sætter flueben i *bloker også*): navnet brugt et andet sted –
+  `mitid-dk.com`, `mitid.dk.refund-now.net`, `mitid.com` – eller én stavefejl fra et langt navn – `borgr.dk`.
+- En uskyldig side, der bliver fanget: skriv den under *Godkendte navne*. *Afprøv et navn* viser, hvad der ville ske.
+
+Den kender kun din liste og tjekker kun navne: den kan ikke se en forfalskning af en side, du ikke har skrevet
+på, eller en rigtig side, der er blevet hacket.
+
 ## Tjek at det virker
 
 Kør **selvtesten**, mens programmet er i brug. Se efter *WFP-proxyhåndhævelse – verificeret: observerede N forbindelse(r) … alle til 127.0.0.1:PORT*. Siden **Forbindelser** viser hver forbindelse, programmet laver gennem CLUCKIFY.

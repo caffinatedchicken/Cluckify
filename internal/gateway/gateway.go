@@ -28,6 +28,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/dns"
 	"github.com/caffinatedchicken/Cluckify/internal/filter"
 	"github.com/caffinatedchicken/Cluckify/internal/learn"
+	"github.com/caffinatedchicken/Cluckify/internal/mirror"
 	"github.com/caffinatedchicken/Cluckify/internal/monitor"
 	"github.com/caffinatedchicken/Cluckify/internal/netinfo"
 	"github.com/caffinatedchicken/Cluckify/internal/proxy"
@@ -86,7 +87,8 @@ type Gateway struct {
 	engines  map[string]*rules.Engine // one engine per profile (shared hit counters)
 	wanted   bool                     // whether endpoints should be running
 
-	hard *rules.Engine // HARD DENY tier shared by all endpoints
+	hard   *rules.Engine // HARD DENY tier shared by all endpoints
+	mirror mirror.Holder // CLUCKMIRROR shared by all endpoints
 	// listFail: per profile, selected blocklists that could not be loaded.
 	listFail map[string][]string
 	// Learn records connections for LEARNING-mode profiles.
@@ -189,6 +191,21 @@ func (g *Gateway) HardDeny() *rules.Engine {
 	return g.hard
 }
 
+// MirrorChecker builds the CLUCKMIRROR checker from the configuration
+// (nil when the user turned it off).
+func MirrorChecker(m config.Mirror) *mirror.Checker {
+	if m.Off {
+		return nil
+	}
+	prot := m.Protected
+	if len(prot) == 0 {
+		prot = mirror.DefaultProtected
+	}
+	c := mirror.New(prot, m.Allowed)
+	c.BlockAll = m.BlockAll
+	return c
+}
+
 // BanSettings converts the configuration to CLUCKBAN settings.
 func BanSettings(b config.Ban) ban.Settings {
 	return ban.Settings{Enabled: b.Enabled, Threshold: b.Threshold, Window: time.Duration(b.WindowSec) * time.Second,
@@ -229,6 +246,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 	}
 	g.hard.Set(rules.Allow, hd)
 	g.Ban.Configure(BanSettings(cfg.Ban))
+	g.mirror.Set(MirrorChecker(cfg.Mirror))
 
 	// Rule engines per profile: reuse to keep hit counters.
 	seen := map[string]bool{}
@@ -345,6 +363,7 @@ func (g *Gateway) Apply(cfg *config.Config, run bool) {
 		in.srv.SetSettings(st)
 		in.srv.SetRules(g.engines[p.Name])
 		in.srv.SetHardDeny(g.hard)
+		in.srv.SetMirror(&g.mirror)
 		in.srv.SetQuarantine(g.Ban)
 		in.srv.SetObserver(g.Learn)
 

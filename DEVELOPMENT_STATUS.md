@@ -2,6 +2,13 @@
 
 _Last updated: 2026-12-27 · version 0.3.1_
 
+## 0.3.2-rc.2 – CLUCKMIRROR (2027-01-02)
+- `internal/mirror`: look-alike check against the user's own list – confusable characters (a reviewed subset of Unicode TR39 for Cyrillic, Greek, digits; rn/vv/cl sequences), punycode decoded (RFC 3492, own decoder, vectors from Python's codec), the protected name used elsewhere, one letter off a long name (≥ 6 letters); own sister domains and approved names never reported. Default list: mitid.dk, borger.dk, skat.dk, sundhed.dk, e-boks.dk, proton, github, filen.io, bitwarden.
+- Proxy: checked right after HARD DENY (HARD DENY still wins – tested). Confusables refused; others reported and allowed unless *block all*. One notice per host per 10 minutes, as a security notification.
+- GUI: new page **CLUCKMIRROR** – on/off, block all, the two lists, *Try a name*.
+- Tests: checker cases incl. real punycode, the reason names the trick, proxy block/warn/repeat/block-all/off/order. **Not verified on Windows yet.**
+- Not yet: a CLUCKAUDIT check; the reason text in notices is English.
+
 ## 0.3.2-rc.1 (2027-01-02)
 - **Owner (17:08):** 0.3.2-rc.1 installed, Firefox restarted (asked for by the lock as designed), running fine.
 - **Owner report 2027-01-02:** the About page said "CLUCKIFY 0.3.0-rc.2" while the service was 0.3.1. Not a version bug – the window was an old 0.3.0-rc.2 `Cluckify.exe` still running (no *Morning paper* page, no *Export/Import* buttons), the second "ghost window" in a week. Now the Service page and the About page say so plainly when the window is older than the service ("close it, also in the tray, and start Cluckify.exe from the new folder").
