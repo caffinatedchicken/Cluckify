@@ -17,6 +17,7 @@ import (
 	"github.com/caffinatedchicken/Cluckify/internal/notify"
 	"github.com/caffinatedchicken/Cluckify/internal/svcclient"
 	"github.com/caffinatedchicken/Cluckify/internal/svcproto"
+	"github.com/caffinatedchicken/Cluckify/internal/update"
 	"github.com/caffinatedchicken/Cluckify/internal/version"
 	"github.com/caffinatedchicken/Cluckify/internal/winapi"
 )
@@ -203,7 +204,15 @@ func (a *App) showService(r svcResult) {
 		setText(p.detail, r.err.Error())
 	default:
 		st := r.resp.Status
-		setText(p.state, fmt.Sprintf(T("svc.st.running"), st.ServiceVersion, r.resp.Stage))
+		state := fmt.Sprintf(T("svc.st.running"), st.ServiceVersion, r.resp.Stage)
+		// This window is older than the service: usually an old Cluckify.exe still running
+		// from another folder or the tray (found twice by the owner). Say it plainly.
+		if st.ServiceVersion != "" && update.Newer(version.Version, st.ServiceVersion) {
+			warn := fmt.Sprintf(T("svc.gui.older"), version.Version, st.ServiceVersion)
+			state += "  ·  " + warn
+			setText(a.aboutVer, version.Name+" "+version.Version+"  ·  "+warn)
+		}
+		setText(p.state, state)
 		var parts []string
 		if st.WFP != nil {
 			w := st.WFP

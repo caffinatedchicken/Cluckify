@@ -46,6 +46,7 @@ var en = map[string]string{
 	"svc.st.stopped":                 "Service: installed, not running",
 	"svc.st.error":                   "Service: no valid answer",
 	"svc.st.running":                 "Service: running – version %s, stage %s",
+	"svc.gui.older":                  "this window is an older CLUCKIFY (%s) than the service (%s) – close it (also in the tray) and start Cluckify.exe from the new folder",
 	"svc.portable":                   "CLUCKIFY runs in portable proxy mode (no system-wide enforcement). That is fine – the service is optional.",
 	"svc.wfp":                        "%d WFP filters from %d providers · CLUCKIFY's own WFP objects: %d",
 	"svc.protonvpn":                  "ProtonVPN filters found",
@@ -408,7 +409,7 @@ var en = map[string]string{
 	"btn.openfolder": "Open log folder",
 	"logs.disabled":  "Disk logging is disabled. Nothing has been written.",
 
-	"about.text": "CLUCKIFY – Privacy & Network Security Suite\r\n\r\nFree and open-source software under the GNU GPL v3.\r\nNo telemetry. No analytics. No accounts. No ads. No external connections except the ones you make through the proxy.\r\n\r\nModules in this version:\r\n• CLUCKPROXY – local HTTP/HTTPS/SOCKS5 proxy with upstream chaining, adapter binding and fail-closed kill switch. No TLS interception.\r\n• CLUCKBLOCKER – proxy-level per-app/host/port rules, allowlist and blocklist modes, temporary permissions, profile import/export.\r\n• CLUCKMONITOR – live proxied connections, read-only system-wide connection view, optional privacy-friendly logs.\r\n• CLUCKBOX – planned (see ROADMAP.md).\r\n\r\nWhat CLUCKIFY does NOT do (yet): it does not install drivers, does not change Windows Firewall, and cannot block applications that ignore the proxy. See SECURITY.md and THREAT_MODEL.md.",
+	"about.text": "CLUCKIFY – Privacy & Network Security Suite\r\n\r\nFree and open-source software under the GNU GPL v3.\r\nNo telemetry. No analytics. No accounts. No ads. No external connections except the ones you make through the proxy.\r\n\r\nModules in this version:\r\n• CLUCKIFY service (optional) – locks up to 4 chosen programs to the proxy with Windows Filtering Platform; Safe Recovery or Strict Lockdown.\r\n• CLUCKPROXY – local HTTP/HTTPS/SOCKS5 proxy with upstream chaining, adapter binding and fail-closed kill switch. No TLS interception.\r\n• CLUCKBLOCKER – proxy-level per-app/host/port rules, allowlist and blocklist modes, temporary permissions, profile import/export.\r\n• CLUCKMONITOR – live proxied connections, read-only system-wide connection view, optional privacy-friendly logs.\r\n• CLUCKBOX – planned (see ROADMAP.md).\r\n\r\nWhat CLUCKIFY does NOT do: it does not install drivers and does not change or override Windows Firewall or other security software. Programs that ignore the proxy are only stopped if you lock them with the optional service (Windows Filtering Platform, up to 4 programs). No system-wide kill switch yet. See SECURITY.md and THREAT_MODEL.md.",
 
 	"tray.show":           "Show CLUCKIFY",
 	"tray.toggle":         "Start/stop proxy",
@@ -573,6 +574,7 @@ var da = map[string]string{
 	"svc.st.stopped":                 "Tjeneste: installeret, kører ikke",
 	"svc.st.error":                   "Tjeneste: intet gyldigt svar",
 	"svc.st.running":                 "Tjeneste: kører – version %s, trin %s",
+	"svc.gui.older":                  "dette vindue er en ældre CLUCKIFY (%s) end tjenesten (%s) – luk det (også i bakken), og start Cluckify.exe fra den nye mappe",
 	"svc.portable":                   "CLUCKIFY kører i portabel proxy-tilstand (ingen håndhævelse for hele systemet). Det er helt fint – tjenesten er valgfri.",
 	"svc.wfp":                        "%d WFP-filtre fra %d udbydere · CLUCKIFYs egne WFP-objekter: %d",
 	"svc.protonvpn":                  "ProtonVPN-filtre fundet",
@@ -933,7 +935,7 @@ var da = map[string]string{
 	"btn.openfolder": "Åbn logmappe",
 	"logs.disabled":  "Disklogning er slået fra. Intet er blevet skrevet.",
 
-	"about.text": "CLUCKIFY – Privacy & Network Security Suite\r\n\r\nFri og open source-software under GNU GPL v3.\r\nIngen telemetri. Ingen analyse. Ingen konti. Ingen reklamer. Ingen udgående forbindelser ud over dem, du selv laver gennem proxyen.\r\n\r\nModuler i denne version:\r\n• CLUCKPROXY – lokal HTTP/HTTPS/SOCKS5-proxy med upstream-kæder, adapterbinding og fail-closed kill switch. Ingen TLS-aflytning.\r\n• CLUCKBLOCKER – regler på proxyniveau pr. program/vært/port, blokerings- og tilladelseslister, midlertidige tilladelser, import/eksport af profiler.\r\n• CLUCKMONITOR – live-visning af proxyforbindelser, skrivebeskyttet visning af alle systemforbindelser, valgfri privatlivsvenlig logning.\r\n• CLUCKBOX – planlagt (se ROADMAP.md).\r\n\r\nHvad CLUCKIFY (endnu) IKKE gør: installerer ingen drivere, ændrer ikke Windows Firewall og kan ikke blokere programmer, der ignorerer proxyen. Se SECURITY.md og THREAT_MODEL.md.",
+	"about.text": "CLUCKIFY – Privacy & Network Security Suite\r\n\r\nFri og open source-software under GNU GPL v3.\r\nIngen telemetri. Ingen analyse. Ingen konti. Ingen reklamer. Ingen udgående forbindelser ud over dem, du selv laver gennem proxyen.\r\n\r\nModuler i denne version:\r\n• CLUCKIFY-tjenesten (valgfri) – låser op til 4 valgte programmer til proxyen med Windows Filtering Platform; Safe Recovery eller Strict Lockdown.\r\n• CLUCKPROXY – lokal HTTP/HTTPS/SOCKS5-proxy med upstream-kæder, adapterbinding og fail-closed kill switch. Ingen TLS-aflytning.\r\n• CLUCKBLOCKER – regler på proxyniveau pr. program/vært/port, blokerings- og tilladelseslister, midlertidige tilladelser, import/eksport af profiler.\r\n• CLUCKMONITOR – live-visning af proxyforbindelser, skrivebeskyttet visning af alle systemforbindelser, valgfri privatlivsvenlig logning.\r\n• CLUCKBOX – planlagt (se ROADMAP.md).\r\n\r\nHvad CLUCKIFY IKKE gør: installerer ingen drivere og ændrer eller tilsidesætter ikke Windows Firewall eller andre sikkerhedsprogrammer. Programmer, der ignorerer proxyen, stoppes kun, hvis du låser dem med den valgfri tjeneste (Windows Filtering Platform, op til 4 programmer). Endnu ingen kill switch for hele systemet. Se SECURITY.md og THREAT_MODEL.md.",
 
 	"tray.show":           "Vis CLUCKIFY",
 	"tray.toggle":         "Start/stop proxy",

@@ -2,6 +2,10 @@
 
 _Last updated: 2026-12-27 · version 0.3.1_
 
+## Unreleased (for the next test version)
+- **Owner report 2027-01-02:** the About page said "CLUCKIFY 0.3.0-rc.2" while the service was 0.3.1. Not a version bug – the window was an old 0.3.0-rc.2 `Cluckify.exe` still running (no *Morning paper* page, no *Export/Import* buttons), the second "ghost window" in a week. Now the Service page and the About page say so plainly when the window is older than the service ("close it, also in the tray, and start Cluckify.exe from the new folder").
+- The About text still said CLUCKIFY "cannot block applications that ignore the proxy" – out of date since the service (0.3.0). Rewritten: the optional service locks up to 4 chosen programs with WFP; no system-wide kill switch yet; never changes Windows Firewall or other security software.
+
 ## 0.3.1 – stable (2026-12-27)
 - Same code as 0.3.1-rc.9; version number only. rc.9 ran all day on the owner's PC (on since the morning,
   including a Windows restart) without problems; owner gave the go on 2026-12-27 20:38.
