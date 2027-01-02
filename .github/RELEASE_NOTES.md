@@ -1,9 +1,19 @@
-**CLUCKIFY 0.3.1 – Privacy Gateway for Windows 10/11 (x64)**
+**CLUCKIFY 0.3.2-rc.1 – Privacy Gateway for Windows 10/11 (x64)**
 
 Download `Cluckify.exe` below and run it. No installer, no drivers, no telemetry. The optional WFP service
 (`cluckify-svc install`, administrator) is only needed for program locks.
 Windows SmartScreen may warn because the file is not code-signed: *More info → Run anyway*.
 Verify the download with `Cluckify.exe.sha256`.
+
+### 0.3.2-rc.1 – test version
+Small test version on top of 0.3.1. **Only `Cluckify.exe` changed** – the service does not need to be reinstalled.
+- **The ghost window is caught.** Twice in a week an old `Cluckify.exe` kept running in the tray after the file had
+  been replaced, and showed old pages and an old version on *About* while the service was new. Now the *Service* and
+  *About* pages say it plainly when this window is older than the service: *close it (also in the tray) and start
+  Cluckify.exe from the new folder*.
+- **About text brought up to date.** It still said CLUCKIFY cannot block programs that ignore the proxy – the
+  optional service can, for up to 4 chosen programs. It now also says plainly: no system-wide kill switch yet, and
+  CLUCKIFY never changes or overrides Windows Firewall or other security software.
 
 ### 0.3.1 – stable
 The same build as **0.3.1-rc.9**, only the version number changed. It ran through the day on the owner's PC –
